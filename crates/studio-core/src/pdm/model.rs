@@ -1357,6 +1357,9 @@ pub struct WorkItemQuery {
     pub kind: Option<String>,
     pub state: Option<String>,
     pub issue_type: Option<String>,
+    pub has_attachments: Option<bool>,
+    pub attachment_path: Option<String>,
+    pub attachment_content_type: Option<String>,
     pub limit: Option<u32>,
     pub offset: Option<u32>,
 }
@@ -1368,6 +1371,13 @@ impl WorkItemQuery {
         push_opt(&mut query, "kind", &self.kind);
         push_opt(&mut query, "state", &self.state);
         push_opt(&mut query, "issue_type", &self.issue_type);
+        push_opt(&mut query, "has_attachments", &self.has_attachments);
+        push_opt(&mut query, "attachment_path", &self.attachment_path);
+        push_opt(
+            &mut query,
+            "attachment_content_type",
+            &self.attachment_content_type,
+        );
         push_opt(&mut query, "limit", &self.limit);
         push_opt(&mut query, "offset", &self.offset);
         query

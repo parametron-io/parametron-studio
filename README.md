@@ -46,9 +46,14 @@ heartbeat/transfer/release/expiry plus safe metadata cleanup in
 inbox (`NotificationInbox`) and `NotificationService` connect to PDM's
 authenticated SSE stream with reconnect/backoff/heartbeat handling, dedupe live
 events, list/filter/paginate recipient notifications with read-state
-actions/unread counters, and surface empty/error/offline/unauthorized states;
-WorkItems/PR screens, 3D/Office/PDF viewers, CAD launching, and packaging are
-added by the following Phase tasks.
+actions/unread counters, and surface empty/error/offline/unauthorized states.
+The Work Items screen (`WorkItemsWorkspace`) and `WorkflowService` implement
+WorkItem list/detail/filter views, typed field display and validation
+diagnostics, comments, relations, linked paths, attachment listing/upload via
+presigned targets/download via cache/metadata-only delete with quota/RBAC
+feedback, and pull request review/release foundations with explicit
+merge-conflict resolution and sanitized policy diagnostics. 3D/Office/PDF
+viewers, CAD launching, and packaging are added by the following Phase tasks.
 
 ## Technology
 
@@ -80,6 +85,7 @@ Studio phases on top of this foundation.
 - [ADR 0005: Read-Only Repository Browsing UI and Cached File Preview](docs/decisions/0005-read-only-repository-browsing-ui.md)
 - [ADR 0006: Safe Local Workspace Checkout, Check-In, and Lock Lifecycle](docs/decisions/0006-workspace-checkout-checkin-and-locks.md)
 - [ADR 0007: Notification SSE Stream, In-App Inbox, and Read-State UX](docs/decisions/0007-notification-sse-inbox-and-read-state.md)
+- [ADR 0008: WorkItem, Attachment, and Pull-Request Workflow Foundations](docs/decisions/0008-workitem-attachment-pr-workflow-foundations.md)
 
 Canonical product documentation stays in
 [`parametron-docs`](https://github.com/parametron-io/parametron-docs):

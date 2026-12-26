@@ -32,6 +32,8 @@ design manifest live in `parametron-docs`:
 | Workspace checkout/append/check-in/lock guide and opt-in real PDM test | [Workspace Flows](workspace-flows.md) |
 | Notification SSE stream, in-app inbox, filters, and read-state UX | [ADR 0007](../decisions/0007-notification-sse-inbox-and-read-state.md) |
 | Notifications integration guide and verification | [Notifications Guide](notifications.md) |
+| WorkItem/attachment/pull-request workflow ADR | [ADR 0008](../decisions/0008-workitem-attachment-pr-workflow-foundations.md) |
+| WorkItem, attachment, and pull-request workflow guide | [Work Items and Pull Requests Guide](work-items-and-pull-requests.md) |
 
 ## Ownership notes
 

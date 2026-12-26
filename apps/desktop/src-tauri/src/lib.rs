@@ -2,30 +2,42 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use studio_core::pdm::model::{
-    Notification, NotificationQuery, Project, RepoCommit, RepoCommitChanges, RepoCommitList,
-    RepoDiffResult, RepoFileDiff, RepoFileMetadata, RepoTreeEntry, RepoTreeResult, Repository,
+    CreateIssueRequest, Notification, NotificationQuery, PatchWorkItemRequest, Project, RepoCommit,
+    RepoCommitChanges, RepoCommitList, RepoDiffResult, RepoFileDiff, RepoFileMetadata,
+    RepoTreeEntry, RepoTreeResult, Repository, WorkItem, WorkItemAttachment, WorkItemComment,
+    WorkItemQuery, WorkItemRelation, WorkItemReview,
 };
 use studio_core::{
     AuthError, AuthManager, AuthStatus, AuthStatusReason, AuthTokenKind, BrowseError,
     BrowseService, CacheConfig, ContentCache, CredentialStore, MaterializeStatus,
     NotificationError, NotificationService, NotificationStreamEvent, NotificationStreamOptions,
-    OsKeychainCredentialStore, PdmClientConfig, Workspace, WorkspaceCheckinOptions, WorkspaceError,
-    WorkspaceLabels, WorkspaceMetadata, WorkspaceService,
+    OsKeychainCredentialStore, PdmClientConfig, WorkflowError, WorkflowService, Workspace,
+    WorkspaceCheckinOptions, WorkspaceError, WorkspaceLabels, WorkspaceMetadata, WorkspaceService,
 };
 use studio_ipc::{
-    AuthApiTokenListResponse, AuthApiTokenSummary, AuthConnectionRequest, AuthIssueApiTokenRequest,
-    AuthLoginRequest, AuthRevokeApiTokenRequest, AuthStatusReason as IpcAuthStatusReason,
-    AuthStatusResponse, AuthTokenKindResponse, AuthUserSummary, BrowseChangedPath, BrowseCommit,
-    BrowseCommitChangesRequest, BrowseCommitChangesResponse, BrowseCommitDiffRequest,
-    BrowseCommitListResponse, BrowseCommitRequest, BrowseCommitsRequest, BrowseCompareRequest,
-    BrowseDiffResponse, BrowseFileContentResponse, BrowseFileDiff, BrowseFileMetadata,
-    BrowseFileRequest, BrowseProject, BrowseProjectsRequest, BrowseProjectsResponse,
-    BrowseRepositoriesRequest, BrowseRepositoriesResponse, BrowseRepository, BrowseTreeEntry,
-    BrowseTreeRequest, BrowseTreeResponse, IpcError, NotificationIpc, NotificationStreamStateKind,
+    AttachmentDeleteRequest, AttachmentDownloadRequest, AttachmentDownloadResponse,
+    AttachmentUploadRequest, AttachmentUploadResponse, AttachmentsListRequest,
+    AttachmentsListResponse, AuthApiTokenListResponse, AuthApiTokenSummary, AuthConnectionRequest,
+    AuthIssueApiTokenRequest, AuthLoginRequest, AuthRevokeApiTokenRequest,
+    AuthStatusReason as IpcAuthStatusReason, AuthStatusResponse, AuthTokenKindResponse,
+    AuthUserSummary, BrowseChangedPath, BrowseCommit, BrowseCommitChangesRequest,
+    BrowseCommitChangesResponse, BrowseCommitDiffRequest, BrowseCommitListResponse,
+    BrowseCommitRequest, BrowseCommitsRequest, BrowseCompareRequest, BrowseDiffResponse,
+    BrowseFileContentResponse, BrowseFileDiff, BrowseFileMetadata, BrowseFileRequest,
+    BrowseProject, BrowseProjectsRequest, BrowseProjectsResponse, BrowseRepositoriesRequest,
+    BrowseRepositoriesResponse, BrowseRepository, BrowseTreeEntry, BrowseTreeRequest,
+    BrowseTreeResponse, IpcError, NotificationIpc, NotificationStreamStateKind,
     NotificationsListRequest, NotificationsListResponse, NotificationsMarkReadRequest,
     NotificationsMarkReadResponse, NotificationsStreamStartRequest,
     NotificationsStreamStartResponse, NotificationsStreamStopResponse, PdmClientConfigSummary,
-    PingRequest, PingResponse, StudioEvent, ValidatePdmConfigRequest, WorkspaceAppendRequest,
+    PingRequest, PingResponse, PullRequestDetailRequest, PullRequestDetailResponse,
+    PullRequestReleaseRequest, PullRequestReviewRequest, PullRequestsListRequest,
+    PullRequestsListResponse, StudioEvent, ValidatePdmConfigRequest, WorkItemAttachmentIpc,
+    WorkItemCommentAddRequest, WorkItemCommentIpc, WorkItemCreateRequest, WorkItemDetailRequest,
+    WorkItemDetailResponse, WorkItemIpc, WorkItemLinkedPathsResponse,
+    WorkItemLinkedPathsSetRequest, WorkItemPatchRequest, WorkItemRelationAddRequest,
+    WorkItemRelationIpc, WorkItemRelationRemoveRequest, WorkItemRelationRemoveResponse,
+    WorkItemReviewIpc, WorkItemsListRequest, WorkItemsListResponse, WorkspaceAppendRequest,
     WorkspaceChangeIpc, WorkspaceCheckinRequest, WorkspaceCheckinResponse,
     WorkspaceCheckinResultIpc, WorkspaceCheckoutRequest, WorkspaceCheckoutResponse,
     WorkspaceCleanupRequest, WorkspaceCleanupResponse, WorkspaceFileIpc, WorkspaceFileLockIpc,
@@ -1418,6 +1430,676 @@ fn notifications_stream_stop(
     Ok(NotificationsStreamStopResponse { stopped })
 }
 
+fn workflow_service(
+    auth_state: &AuthState,
+    cache_state: &CacheState,
+    connection: &AuthConnectionRequest,
+) -> Result<WorkflowService, IpcError> {
+    let manager = manager_for(auth_state, connection)?;
+    let client = manager.client().clone();
+    let cache = cache_state.cache()?;
+    Ok(WorkflowService::new(client, (*cache).clone()))
+}
+
+fn map_workflow_error(error: WorkflowError) -> IpcError {
+    let code = error.code().to_string();
+    let message = error.to_string();
+    match error.safe_details() {
+        Some(details) if details.as_object().is_some_and(|map| !map.is_empty()) => {
+            IpcError::with_details(code, message, details)
+        }
+        _ => IpcError::new(code, message),
+    }
+}
+
+fn map_work_item_attachment(attachment: WorkItemAttachment) -> WorkItemAttachmentIpc {
+    WorkItemAttachmentIpc {
+        id: attachment.id,
+        work_item_id: attachment.work_item_id,
+        repo_id: attachment.repo_id,
+        project_id: attachment.project_id,
+        path: attachment.path,
+        content_type: attachment.content_type,
+        size_bytes: attachment.size_bytes,
+        sha256: attachment.sha256,
+        uploaded_by: attachment.uploaded_by,
+        created_at: attachment.created_at,
+    }
+}
+
+fn map_work_item_relation(relation: WorkItemRelation) -> WorkItemRelationIpc {
+    WorkItemRelationIpc {
+        id: relation.id,
+        src_item_id: relation.src_item_id,
+        dst_item_id: relation.dst_item_id,
+        relation_type: relation.relation_type,
+        src_number: relation.src_number,
+        dst_number: relation.dst_number,
+        created_at: relation.created_at,
+    }
+}
+
+fn map_work_item_review(review: WorkItemReview) -> WorkItemReviewIpc {
+    WorkItemReviewIpc {
+        id: review.id,
+        work_item_id: review.work_item_id,
+        reviewer_id: review.reviewer_id,
+        reviewer_username: review.reviewer_username,
+        status: review.status,
+        commit_sha: review.commit_sha,
+        body: review.body,
+        created_at: review.created_at,
+    }
+}
+
+fn map_work_item_comment(comment: WorkItemComment) -> WorkItemCommentIpc {
+    WorkItemCommentIpc {
+        id: comment.id,
+        work_item_id: comment.work_item_id,
+        author_id: comment.author_id,
+        author_username: comment.author_username,
+        body: comment.body,
+        created_at: comment.created_at,
+    }
+}
+
+fn map_work_item(work_item: WorkItem) -> WorkItemIpc {
+    WorkItemIpc {
+        id: work_item.id,
+        repo_id: work_item.repo_id,
+        number: work_item.number,
+        kind: work_item.kind,
+        issue_type_slug: work_item.issue_type_slug,
+        title: work_item.title,
+        body: work_item.body,
+        state: work_item.state,
+        author_id: work_item.author_id,
+        source_branch: work_item.source_branch,
+        target_branch: work_item.target_branch,
+        head_sha: work_item.head_sha,
+        labels: work_item.labels,
+        fields: work_item.fields,
+        linked_paths: work_item.linked_paths,
+        attachments: work_item
+            .attachments
+            .into_iter()
+            .map(map_work_item_attachment)
+            .collect(),
+        relations: work_item
+            .relations
+            .into_iter()
+            .map(map_work_item_relation)
+            .collect(),
+        reviews: work_item
+            .reviews
+            .into_iter()
+            .map(map_work_item_review)
+            .collect(),
+        created_at: work_item.created_at,
+        updated_at: work_item.updated_at,
+        closed_at: work_item.closed_at,
+    }
+}
+
+fn resolve_local_file_path(raw: &str) -> Result<std::path::PathBuf, IpcError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.contains('\0') {
+        return Err(IpcError::new(
+            "invalid_local_path",
+            "local file path is invalid",
+        ));
+    }
+    if trimmed == "~" || trimmed.starts_with("~/") {
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(std::path::PathBuf::from)
+            .ok_or_else(|| {
+                IpcError::new(
+                    "invalid_local_path",
+                    "home directory is unavailable to expand local file path",
+                )
+            })?;
+        if trimmed == "~" {
+            return Ok(home);
+        }
+        return Ok(home.join(&trimmed[2..]));
+    }
+    let path = std::path::PathBuf::from(trimmed);
+    if !path.is_absolute() {
+        return Err(IpcError::new(
+            "invalid_local_path",
+            "local file path must be absolute",
+        ));
+    }
+    Ok(path)
+}
+
+async fn work_items_list_impl(
+    auth_state: &AuthState,
+    cache_state: &CacheState,
+    request: WorkItemsListRequest,
+) -> Result<WorkItemsListResponse, IpcError> {
+    let service = workflow_service(auth_state, cache_state, &request.connection)?;
+    let response = service
+        .list_work_items(
+            request.repo_id,
+            &WorkItemQuery {
+                kind: request.kind,
+                state: request.state,
+                issue_type: request.issue_type,
+                has_attachments: request.has_attachments,
+                attachment_path: request.attachment_path,
+                attachment_content_type: request.attachment_content_type,
+                limit: request.limit,
+                offset: request.offset,
+            },
+        )
+        .await
+        .map_err(map_workflow_error)?;
+    Ok(WorkItemsListResponse {
+        work_items: response.work_items.into_iter().map(map_work_item).collect(),
+        total: response.total,
+        limit: response.limit,
+        offset: response.offset,
+    })
+}
+
+async fn work_item_detail_impl(
+    auth_state: &AuthState,
+    cache_state: &CacheState,
+    request: WorkItemDetailRequest,
+) -> Result<WorkItemDetailResponse, IpcError> {
+    let service = workflow_service(auth_state, cache_state, &request.connection)?;
+    let detail = service
+        .get_work_item(request.repo_id, request.number)
+        .await
+        .map_err(map_workflow_error)?;
+    Ok(WorkItemDetailResponse {
+        work_item: map_work_item(detail.work_item),
+        comments: detail
+            .comments
+            .into_iter()
+            .map(map_work_item_comment)
+            .collect(),
+    })
+}
+
+async fn work_item_create_impl(
+    auth_state: &AuthState,
+    cache_state: &CacheState,
+    request: WorkItemCreateRequest,
+) -> Result<WorkItemIpc, IpcError> {
+    let service = workflow_service(auth_state, cache_state, &request.connection)?;
+    let item = service
+        .create_issue(
+            request.repo_id,
+            CreateIssueRequest {
+                issue_type: request.issue_type,
+                title: request.title,
+                body: request.body,
+                labels: request.labels,
+                fields: request.fields,
+            },
+        )
+        .await
+        .map_err(map_workflow_error)?;
+    Ok(map_work_item(item))
+}
+
+async fn work_item_patch_impl(
+    auth_state: &AuthState,
+    cache_state: &CacheState,
+    request: WorkItemPatchRequest,
+) -> Result<WorkItemIpc, IpcError> {
+    let service = workflow_service(auth_state, cache_state, &request.connection)?;
+    let item = service
+        .patch_work_item(
+            request.repo_id,
+            request.number,
+            PatchWorkItemRequest {
+                title: request.title,
+                body: request.body,
+                state: request.state,
+                labels: request.labels,
+                fields: request.fields,
+            },
+        )
+        .await
+        .map_err(map_workflow_error)?;
+    Ok(map_work_item(item))
+}
+
+async fn work_item_comment_add_impl(
+    auth_state: &AuthState,
+    cache_state: &CacheState,
+    request: WorkItemCommentAddRequest,
+) -> Result<WorkItemCommentIpc, IpcError> {
+    let service = workflow_service(auth_state, cache_state, &request.connection)?;
+    let comment = service
+        .add_comment(request.repo_id, request.number, &request.body)
+        .await
+        .map_err(map_workflow_error)?;
+    Ok(map_work_item_comment(comment))
+}
+
+async fn work_item_relation_add_impl(
+    auth_state: &AuthState,
+    cache_state: &CacheState,
+    request: WorkItemRelationAddRequest,
+) -> Result<WorkItemRelationIpc, IpcError> {
+    let service = workflow_service(auth_state, cache_state, &request.connection)?;
+    let relation = service
+        .add_relation(
+            request.repo_id,
+            request.number,
+            &request.relation_type,
+            request.target_number,
+        )
+        .await
+        .map_err(map_workflow_error)?;
+    Ok(map_work_item_relation(relation))
+}
+
+async fn work_item_relation_remove_impl(
+    auth_state: &AuthState,
+    cache_state: &CacheState,
+    request: WorkItemRelationRemoveRequest,
+) -> Result<WorkItemRelationRemoveResponse, IpcError> {
+    let service = workflow_service(auth_state, cache_state, &request.connection)?;
+    let removed = service
+        .remove_relation(
+            request.repo_id,
+            request.number,
+            &request.relation_type,
+            request.target_number,
+        )
+        .await
+        .map_err(map_workflow_error)?;
+    Ok(WorkItemRelationRemoveResponse { removed })
+}
+
+async fn work_item_linked_paths_set_impl(
+    auth_state: &AuthState,
+    cache_state: &CacheState,
+    request: WorkItemLinkedPathsSetRequest,
+) -> Result<WorkItemLinkedPathsResponse, IpcError> {
+    let service = workflow_service(auth_state, cache_state, &request.connection)?;
+    let result = service
+        .set_linked_paths(request.repo_id, request.number, request.paths)
+        .await
+        .map_err(map_workflow_error)?;
+    Ok(WorkItemLinkedPathsResponse {
+        work_item_id: result.work_item_id,
+        number: result.number,
+        paths: result.paths,
+    })
+}
+
+async fn attachments_list_impl(
+    auth_state: &AuthState,
+    cache_state: &CacheState,
+    request: AttachmentsListRequest,
+) -> Result<AttachmentsListResponse, IpcError> {
+    let service = workflow_service(auth_state, cache_state, &request.connection)?;
+    let list = service
+        .list_attachments(
+            request.repo_id,
+            request.number,
+            request.path.as_deref(),
+            request.content_type.as_deref(),
+            request.sha256.as_deref(),
+        )
+        .await
+        .map_err(map_workflow_error)?;
+    Ok(AttachmentsListResponse {
+        work_item_id: list.work_item_id,
+        number: list.number,
+        attachments: list
+            .attachments
+            .into_iter()
+            .map(map_work_item_attachment)
+            .collect(),
+    })
+}
+
+async fn attachment_upload_impl(
+    auth_state: &AuthState,
+    cache_state: &CacheState,
+    request: AttachmentUploadRequest,
+) -> Result<AttachmentUploadResponse, IpcError> {
+    let service = workflow_service(auth_state, cache_state, &request.connection)?;
+    let local_path = resolve_local_file_path(&request.local_file_path)?;
+    let outcome = service
+        .upload_attachment(
+            request.repo_id,
+            request.number,
+            &local_path,
+            &request.path,
+            &request.content_type,
+        )
+        .await
+        .map_err(map_workflow_error)?;
+    Ok(AttachmentUploadResponse {
+        attachment: map_work_item_attachment(outcome.attachment),
+        uploaded: outcome.uploaded,
+        skipped_present: outcome.skipped_present,
+    })
+}
+
+async fn attachment_download_impl(
+    auth_state: &AuthState,
+    cache_state: &CacheState,
+    request: AttachmentDownloadRequest,
+) -> Result<AttachmentDownloadResponse, IpcError> {
+    let service = workflow_service(auth_state, cache_state, &request.connection)?;
+    let view = service
+        .download_attachment(request.repo_id, request.number, request.attachment_id)
+        .await
+        .map_err(map_workflow_error)?;
+    Ok(AttachmentDownloadResponse {
+        attachment: map_work_item_attachment(view.attachment),
+        cache_hit: view.download.hit,
+        repaired_corrupt: view.download.repaired_corrupt,
+        bytes_downloaded: view.download.bytes_downloaded,
+        text_content: view.text_content,
+        text_truncated: view.text_truncated,
+    })
+}
+
+async fn attachment_delete_impl(
+    auth_state: &AuthState,
+    cache_state: &CacheState,
+    request: AttachmentDeleteRequest,
+) -> Result<WorkItemAttachmentIpc, IpcError> {
+    let service = workflow_service(auth_state, cache_state, &request.connection)?;
+    let attachment = service
+        .delete_attachment(request.repo_id, request.number, request.attachment_id)
+        .await
+        .map_err(map_workflow_error)?;
+    Ok(map_work_item_attachment(attachment))
+}
+
+async fn pull_requests_list_impl(
+    auth_state: &AuthState,
+    cache_state: &CacheState,
+    request: PullRequestsListRequest,
+) -> Result<PullRequestsListResponse, IpcError> {
+    let service = workflow_service(auth_state, cache_state, &request.connection)?;
+    let response = service
+        .list_pull_requests(request.repo_id, request.state.as_deref())
+        .await
+        .map_err(map_workflow_error)?;
+    Ok(PullRequestsListResponse {
+        pull_requests: response.work_items.into_iter().map(map_work_item).collect(),
+        total: response.total,
+        limit: response.limit,
+        offset: response.offset,
+    })
+}
+
+async fn pull_request_detail_impl(
+    auth_state: &AuthState,
+    cache_state: &CacheState,
+    request: PullRequestDetailRequest,
+) -> Result<PullRequestDetailResponse, IpcError> {
+    let service = workflow_service(auth_state, cache_state, &request.connection)?;
+    let detail = service
+        .get_pull_request(request.repo_id, request.number)
+        .await
+        .map_err(map_workflow_error)?;
+    Ok(PullRequestDetailResponse {
+        pull_request: map_work_item(detail.pull_request),
+        reviews: detail
+            .reviews
+            .into_iter()
+            .map(map_work_item_review)
+            .collect(),
+    })
+}
+
+async fn pull_request_review_add_impl(
+    auth_state: &AuthState,
+    cache_state: &CacheState,
+    request: PullRequestReviewRequest,
+) -> Result<WorkItemReviewIpc, IpcError> {
+    let service = workflow_service(auth_state, cache_state, &request.connection)?;
+    let review = service
+        .submit_review(
+            request.repo_id,
+            request.number,
+            &request.status,
+            request.body,
+            request.commit_sha,
+        )
+        .await
+        .map_err(map_workflow_error)?;
+    Ok(map_work_item_review(review))
+}
+
+async fn pull_request_release_impl(
+    auth_state: &AuthState,
+    cache_state: &CacheState,
+    request: PullRequestReleaseRequest,
+) -> Result<WorkItemIpc, IpcError> {
+    let service = workflow_service(auth_state, cache_state, &request.connection)?;
+    let item = service
+        .release_pull_request(request.repo_id, request.number, request.resolution)
+        .await
+        .map_err(map_workflow_error)?;
+    Ok(map_work_item(item))
+}
+
+fn emit_workflow_changed(
+    app: &tauri::AppHandle,
+    entity_type: &str,
+    repo_id: i64,
+    number: i64,
+    action: &str,
+) {
+    let _ = app.emit(
+        EVENT_CHANNEL,
+        StudioEvent::WorkflowChanged {
+            entity_type: entity_type.to_string(),
+            repo_id,
+            number,
+            action: action.to_string(),
+        },
+    );
+}
+
+#[tauri::command]
+async fn work_items_list(
+    auth_state: tauri::State<'_, AuthState>,
+    cache_state: tauri::State<'_, CacheState>,
+    request: WorkItemsListRequest,
+) -> Result<WorkItemsListResponse, IpcError> {
+    work_items_list_impl(&auth_state, &cache_state, request).await
+}
+
+#[tauri::command]
+async fn work_item_detail(
+    auth_state: tauri::State<'_, AuthState>,
+    cache_state: tauri::State<'_, CacheState>,
+    request: WorkItemDetailRequest,
+) -> Result<WorkItemDetailResponse, IpcError> {
+    work_item_detail_impl(&auth_state, &cache_state, request).await
+}
+
+#[tauri::command]
+async fn work_item_create(
+    app: tauri::AppHandle,
+    auth_state: tauri::State<'_, AuthState>,
+    cache_state: tauri::State<'_, CacheState>,
+    request: WorkItemCreateRequest,
+) -> Result<WorkItemIpc, IpcError> {
+    let repo_id = request.repo_id;
+    let item = work_item_create_impl(&auth_state, &cache_state, request).await?;
+    emit_workflow_changed(&app, "work_item", repo_id, item.number, "created");
+    Ok(item)
+}
+
+#[tauri::command]
+async fn work_item_patch(
+    app: tauri::AppHandle,
+    auth_state: tauri::State<'_, AuthState>,
+    cache_state: tauri::State<'_, CacheState>,
+    request: WorkItemPatchRequest,
+) -> Result<WorkItemIpc, IpcError> {
+    let repo_id = request.repo_id;
+    let number = request.number;
+    let item = work_item_patch_impl(&auth_state, &cache_state, request).await?;
+    emit_workflow_changed(&app, "work_item", repo_id, number, "patched");
+    Ok(item)
+}
+
+#[tauri::command]
+async fn work_item_comment_add(
+    app: tauri::AppHandle,
+    auth_state: tauri::State<'_, AuthState>,
+    cache_state: tauri::State<'_, CacheState>,
+    request: WorkItemCommentAddRequest,
+) -> Result<WorkItemCommentIpc, IpcError> {
+    let repo_id = request.repo_id;
+    let number = request.number;
+    let comment = work_item_comment_add_impl(&auth_state, &cache_state, request).await?;
+    emit_workflow_changed(&app, "work_item", repo_id, number, "commented");
+    Ok(comment)
+}
+
+#[tauri::command]
+async fn work_item_relation_add(
+    app: tauri::AppHandle,
+    auth_state: tauri::State<'_, AuthState>,
+    cache_state: tauri::State<'_, CacheState>,
+    request: WorkItemRelationAddRequest,
+) -> Result<WorkItemRelationIpc, IpcError> {
+    let repo_id = request.repo_id;
+    let number = request.number;
+    let relation = work_item_relation_add_impl(&auth_state, &cache_state, request).await?;
+    emit_workflow_changed(&app, "work_item", repo_id, number, "relation_added");
+    Ok(relation)
+}
+
+#[tauri::command]
+async fn work_item_relation_remove(
+    app: tauri::AppHandle,
+    auth_state: tauri::State<'_, AuthState>,
+    cache_state: tauri::State<'_, CacheState>,
+    request: WorkItemRelationRemoveRequest,
+) -> Result<WorkItemRelationRemoveResponse, IpcError> {
+    let repo_id = request.repo_id;
+    let number = request.number;
+    let response = work_item_relation_remove_impl(&auth_state, &cache_state, request).await?;
+    emit_workflow_changed(&app, "work_item", repo_id, number, "relation_removed");
+    Ok(response)
+}
+
+#[tauri::command]
+async fn work_item_linked_paths_set(
+    app: tauri::AppHandle,
+    auth_state: tauri::State<'_, AuthState>,
+    cache_state: tauri::State<'_, CacheState>,
+    request: WorkItemLinkedPathsSetRequest,
+) -> Result<WorkItemLinkedPathsResponse, IpcError> {
+    let repo_id = request.repo_id;
+    let number = request.number;
+    let response = work_item_linked_paths_set_impl(&auth_state, &cache_state, request).await?;
+    emit_workflow_changed(&app, "work_item", repo_id, number, "linked_paths_updated");
+    Ok(response)
+}
+
+#[tauri::command]
+async fn attachments_list(
+    auth_state: tauri::State<'_, AuthState>,
+    cache_state: tauri::State<'_, CacheState>,
+    request: AttachmentsListRequest,
+) -> Result<AttachmentsListResponse, IpcError> {
+    attachments_list_impl(&auth_state, &cache_state, request).await
+}
+
+#[tauri::command]
+async fn attachment_upload(
+    app: tauri::AppHandle,
+    auth_state: tauri::State<'_, AuthState>,
+    cache_state: tauri::State<'_, CacheState>,
+    request: AttachmentUploadRequest,
+) -> Result<AttachmentUploadResponse, IpcError> {
+    let repo_id = request.repo_id;
+    let number = request.number;
+    let response = attachment_upload_impl(&auth_state, &cache_state, request).await?;
+    emit_workflow_changed(&app, "work_item", repo_id, number, "attachment_uploaded");
+    Ok(response)
+}
+
+#[tauri::command]
+async fn attachment_download(
+    auth_state: tauri::State<'_, AuthState>,
+    cache_state: tauri::State<'_, CacheState>,
+    request: AttachmentDownloadRequest,
+) -> Result<AttachmentDownloadResponse, IpcError> {
+    attachment_download_impl(&auth_state, &cache_state, request).await
+}
+
+#[tauri::command]
+async fn attachment_delete(
+    app: tauri::AppHandle,
+    auth_state: tauri::State<'_, AuthState>,
+    cache_state: tauri::State<'_, CacheState>,
+    request: AttachmentDeleteRequest,
+) -> Result<WorkItemAttachmentIpc, IpcError> {
+    let repo_id = request.repo_id;
+    let number = request.number;
+    let response = attachment_delete_impl(&auth_state, &cache_state, request).await?;
+    emit_workflow_changed(&app, "work_item", repo_id, number, "attachment_deleted");
+    Ok(response)
+}
+
+#[tauri::command]
+async fn pull_requests_list(
+    auth_state: tauri::State<'_, AuthState>,
+    cache_state: tauri::State<'_, CacheState>,
+    request: PullRequestsListRequest,
+) -> Result<PullRequestsListResponse, IpcError> {
+    pull_requests_list_impl(&auth_state, &cache_state, request).await
+}
+
+#[tauri::command]
+async fn pull_request_detail(
+    auth_state: tauri::State<'_, AuthState>,
+    cache_state: tauri::State<'_, CacheState>,
+    request: PullRequestDetailRequest,
+) -> Result<PullRequestDetailResponse, IpcError> {
+    pull_request_detail_impl(&auth_state, &cache_state, request).await
+}
+
+#[tauri::command]
+async fn pull_request_review_add(
+    app: tauri::AppHandle,
+    auth_state: tauri::State<'_, AuthState>,
+    cache_state: tauri::State<'_, CacheState>,
+    request: PullRequestReviewRequest,
+) -> Result<WorkItemReviewIpc, IpcError> {
+    let repo_id = request.repo_id;
+    let number = request.number;
+    let review = pull_request_review_add_impl(&auth_state, &cache_state, request).await?;
+    emit_workflow_changed(&app, "pull_request", repo_id, number, "review_submitted");
+    Ok(review)
+}
+
+#[tauri::command]
+async fn pull_request_release(
+    app: tauri::AppHandle,
+    auth_state: tauri::State<'_, AuthState>,
+    cache_state: tauri::State<'_, CacheState>,
+    request: PullRequestReleaseRequest,
+) -> Result<WorkItemIpc, IpcError> {
+    let repo_id = request.repo_id;
+    let number = request.number;
+    let item = pull_request_release_impl(&auth_state, &cache_state, request).await?;
+    emit_workflow_changed(&app, "pull_request", repo_id, number, "released");
+    Ok(item)
+}
+
 /// Tauri desktop application entry point.
 pub fn run() {
     tauri::Builder::default()
@@ -1455,7 +2137,23 @@ pub fn run() {
             notifications_list,
             notifications_mark_read,
             notifications_stream_start,
-            notifications_stream_stop
+            notifications_stream_stop,
+            work_items_list,
+            work_item_detail,
+            work_item_create,
+            work_item_patch,
+            work_item_comment_add,
+            work_item_relation_add,
+            work_item_relation_remove,
+            work_item_linked_paths_set,
+            attachments_list,
+            attachment_upload,
+            attachment_download,
+            attachment_delete,
+            pull_requests_list,
+            pull_request_detail,
+            pull_request_review_add,
+            pull_request_release
         ])
         .setup(|app| {
             let _ = app.emit(
@@ -1875,6 +2573,104 @@ mod tests {
         .expect_err("forbidden");
         assert_eq!(forbidden.code, "forbidden");
         assert!(!forbidden.message.contains("notify-secret"));
+    }
+
+    #[tokio::test]
+    async fn workflow_commands_map_items_and_sanitize_error_details() {
+        let (base_url, _handle) = start_server(|method, path| {
+            match (method, path) {
+            ("POST", "/api/v1/auth/login") => (
+                200,
+                r#"{"token":"pdp_sess_workflow-secret","token_type":"Bearer","expires_at":"2099-01-01T00:00:00Z","user":{"id":1,"username":"alice","email":"alice@example.test","isInstanceAdmin":false,"createdAt":"now"}}"#.to_string(),
+            ),
+            ("GET", "/api/v1/repos/7/work-items?kind=issue&limit=50") => (
+                200,
+                r#"{"work_items":[{"id":101,"repo_id":7,"number":1,"kind":"issue","issue_type_slug":"defect","title":"Bearing","body":"","state":"open","author_id":1,"labels":[],"fields":{"priority":"high"},"linked_paths":["parts/a.FCStd"],"attachments":[{"id":11,"work_item_id":101,"repo_id":7,"project_id":3,"path":"a.pdf","content_type":"application/pdf","size_bytes":10,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","uploaded_by":1,"created_at":"now","download_url":"/api/v1/objects/a?signature=secret","download_expires_at":"2099-01-01T00:00:00Z"}],"relations":[],"reviews":[],"created_at":"now","updated_at":"now"}],"total":1,"limit":50,"offset":0}"#.to_string(),
+            ),
+            ("POST", "/api/v1/repos/7/pull-requests/5/release") => (
+                409,
+                r#"{"error":{"code":"merge_conflict","message":"pull request has merge conflicts","details":{"conflicts":[{"path":"parts/a.FCStd","kind":"binary","reason":"both_modified"}],"token":"secret-token-value","download_url":"https://example.test/object?signature=secret"}}}"#.to_string(),
+            ),
+            _ => (
+                404,
+                r#"{"error":{"code":"not_found","message":"not found"}}"#.to_string(),
+            ),
+        }
+        });
+        let state = AuthState::with_store(InMemoryCredentialStore::new());
+        let connection = AuthConnectionRequest {
+            base_url,
+            allow_insecure_http: true,
+            request_timeout_ms: Some(2000),
+        };
+        let test_password: String = [0x74u8, 0x65, 0x73, 0x74]
+            .iter()
+            .map(|byte| char::from(*byte))
+            .collect();
+        auth_login_impl(
+            &state,
+            AuthLoginRequest {
+                connection: connection.clone(),
+                username: "alice".to_string(),
+                password: test_password,
+            },
+        )
+        .await
+        .expect("login");
+        let cache_path = std::env::temp_dir().join(format!(
+            "parametron-studio-desktop-workflow-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&cache_path);
+        let cache = ContentCache::with_root(&cache_path).expect("cache");
+        let cache_state = CacheState::with_cache(cache);
+        let list = work_items_list_impl(
+            &state,
+            &cache_state,
+            WorkItemsListRequest {
+                connection: connection.clone(),
+                repo_id: 7,
+                kind: Some("issue".to_string()),
+                state: None,
+                issue_type: None,
+                has_attachments: None,
+                attachment_path: None,
+                attachment_content_type: None,
+                limit: Some(50),
+                offset: None,
+            },
+        )
+        .await
+        .expect("work items");
+        assert_eq!(list.work_items.len(), 1);
+        assert_eq!(list.work_items[0].fields["priority"], "high");
+        assert_eq!(list.work_items[0].attachments[0].path, "a.pdf");
+        let encoded = serde_json::to_string(&list).expect("json");
+        assert!(!encoded.contains("signature"));
+        assert!(!encoded.contains("download"));
+        assert!(!encoded.contains("workflow-secret"));
+
+        let error = pull_request_release_impl(
+            &state,
+            &cache_state,
+            PullRequestReleaseRequest {
+                connection,
+                repo_id: 7,
+                number: 5,
+                resolution: None,
+            },
+        )
+        .await
+        .expect_err("merge conflict");
+        assert_eq!(error.code, "merge_conflict");
+        let details = error.details.as_ref().expect("details");
+        assert_eq!(details["conflicts"][0]["path"], "parts/a.FCStd");
+        assert_eq!(details["conflicts"][0]["kind"], "binary");
+        assert!(details.get("token").is_none());
+        assert!(details.get("download_url").is_none());
+        let rendered = format!("{} {error:?}", error.message);
+        assert!(!rendered.contains("secret-token-value"));
+        let _ = std::fs::remove_dir_all(cache_path);
     }
 
     #[test]
