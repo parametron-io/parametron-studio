@@ -41,15 +41,35 @@ client fast, deterministic, and honest about its PDM/Engine boundaries.
 +-------------------------------------------------------------+
 ```
 
-### Current bootstrap layer
+### Current scaffold layer
 
-The bootstrap commit provides `scripts/check_repository.py`, which checks
-required repository files, Markdown local links/fences, and the documentation
-map without external services:
+The scaffold provides hermetic checks with no external services:
+
+- Rust unit tests for `studio-core` product identity, `studio-ipc` typed
+  request/response/event serde contracts, and `studio-desktop` `ping` command
+  success/error paths (no display server or Tauri runtime needed).
+- Frontend Vitest tests for the typed `ipc` wrapper (mocked Tauri `invoke`/
+  `listen` contract) and the `App` shell backend handshake/error states.
+- Bootstrap documentation/link checks with
+  `nix develop --command python3 scripts/check_repository.py`.
+
+Canonical commands:
 
 ```bash
+nix develop --command pnpm --dir apps/desktop/web install --frozen-lockfile
+nix develop --command pnpm --dir apps/desktop/web lint
+nix develop --command pnpm --dir apps/desktop/web typecheck
+nix develop --command pnpm --dir apps/desktop/web test
+nix develop --command pnpm --dir apps/desktop/web build
+nix develop --command cargo fmt --check
+nix develop --command cargo clippy --workspace --all-targets -- -D warnings
+nix develop --command cargo test --workspace
+nix develop --command cargo build --workspace
 nix develop --command python3 scripts/check_repository.py
 ```
+
+CI job `Studio test suite` runs these checks (with Markdown-only PR skip) and
+matches the repository ruleset required check context.
 
 ### Planned Phase layers
 
@@ -69,9 +89,10 @@ nix develop --command python3 scripts/check_repository.py
 
 ## Verification commands
 
-Bootstrap verification is documented above. As each Phase task lands, update
-this document and [Local Development](local-development.md) with the canonical
-commands (`cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D
-warnings`, `cargo test --workspace`, frontend lint/typecheck/test/build) and
-keep CI job `Studio test suite` aligned with the repository ruleset required
-check context.
+The canonical current commands are listed under
+[Current scaffold layer](#current-scaffold-layer). As each Phase task lands,
+update this document and [Local Development](local-development.md) with new
+focused and full commands, and keep CI job `Studio test suite` aligned with the
+repository ruleset required check context. Do not replace the hermetic default
+suite with external PDM/network/CAD dependencies; opt-in integration tests must
+be explicit and documented.
