@@ -1,46 +1,135 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./lib/ipc", () => ({
   ping: vi.fn(),
   onStudioEvent: vi.fn(),
+  authStatus: vi.fn(),
+  authLogin: vi.fn(),
+  authLogout: vi.fn(),
+}));
+
+vi.mock("./lib/browse", () => ({
+  browseCommit: vi.fn(),
+  browseCommitChanges: vi.fn(),
+  browseCommitDiff: vi.fn(),
+  browseCommits: vi.fn(),
+  browseFileContent: vi.fn(),
+  browseFileMetadata: vi.fn(),
+  browseProjects: vi.fn(),
+  browseRepositories: vi.fn(),
+  browseTree: vi.fn(),
 }));
 
 import { App } from "./App";
-import { onStudioEvent, ping } from "./lib/ipc";
+import { browseProjects } from "./lib/browse";
+import { authLogin, authStatus, onStudioEvent, ping } from "./lib/ipc";
 
 const mockedPing = vi.mocked(ping);
 const mockedOnStudioEvent = vi.mocked(onStudioEvent);
+const mockedAuthStatus = vi.mocked(authStatus);
+const mockedAuthLogin = vi.mocked(authLogin);
+const mockedBrowseProjects = vi.mocked(browseProjects);
 
-describe("App shell", () => {
+describe("App shell and PDM connection/auth boundary", () => {
   beforeEach(() => {
-    mockedPing.mockReset();
-    mockedOnStudioEvent.mockReset();
-    mockedOnStudioEvent.mockResolvedValue(() => undefined);
-  });
-
-  it("renders the desktop workspace shell and backend handshake", async () => {
+    window.localStorage.clear();
+    vi.clearAllMocks();
     mockedPing.mockResolvedValue({
       pong: true,
       service: "parametron-studio",
       version: "0.1.0",
       echo: "web",
     });
-
-    render(<App />);
-
-    expect(screen.getByRole("heading", { name: "Desktop workspace foundation" })).toBeVisible();
-    expect(screen.getByText("Checking the desktop backend...")).toBeVisible();
-    expect(await screen.findByText("parametron-studio")).toBeVisible();
-    expect(screen.getByText("0.1.0")).toBeVisible();
-    expect(screen.getByText("web")).toBeVisible();
+    mockedOnStudioEvent.mockResolvedValue(() => undefined);
+    mockedBrowseProjects.mockResolvedValue({ projects: [] });
+    mockedAuthStatus.mockResolvedValue({
+      authenticated: true,
+      baseUrl: "http://127.0.0.1:8080",
+      user: {
+        id: 1,
+        username: "alice",
+        email: "alice@example.test",
+        isInstanceAdmin: false,
+        disabled: false,
+        createdAt: "now",
+      },
+      tokenKind: "session",
+      expiresAt: "2099-01-01T00:00:00Z",
+    });
   });
 
-  it("surfaces backend command errors without crashing the shell", async () => {
-    mockedPing.mockRejectedValue(new Error("backend unavailable"));
-
+  it("renders the repository browser shell with authenticated connection details", async () => {
     render(<App />);
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("backend unavailable");
+    expect(screen.getByRole("heading", { name: "Repository browser" })).toBeVisible();
+    expect(screen.getByLabelText("PDM server URL")).toHaveValue("http://127.0.0.1:8080");
+    expect(await screen.findByText(/Signed in as/)).toHaveTextContent("alice");
+    expect(await screen.findByText("No projects available")).toBeInTheDocument();
+    expect(screen.getByText("Backend v0.1.0")).toBeInTheDocument();
+  });
+
+  it("applies connection settings and logs in through typed auth IPC", async () => {
+    mockedAuthStatus.mockResolvedValue({
+      authenticated: false,
+      baseUrl: "http://127.0.0.1:8080",
+      reason: "logged_out",
+    });
+    mockedAuthLogin.mockResolvedValue({
+      authenticated: true,
+      baseUrl: "https://pdm.example.test",
+      user: {
+        id: 1,
+        username: "alice",
+        email: "alice@example.test",
+        isInstanceAdmin: false,
+        disabled: false,
+        createdAt: "now",
+      },
+      tokenKind: "session",
+      expiresAt: "2099-01-01T00:00:00Z",
+    });
+    render(<App />);
+
+    fireEvent.change(screen.getByLabelText("PDM server URL"), {
+      target: { value: "https://pdm.example.test" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Apply connection" }));
+    await waitFor(() => {
+      expect(mockedAuthStatus).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          baseUrl: "https://pdm.example.test",
+          allowInsecureHttp: false,
+        }),
+      );
+    });
+    expect(window.localStorage.getItem("parametron-studio:connection")).toContain(
+      "https://pdm.example.test",
+    );
+
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "alice" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "secret" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText(/Signed in as/)).toHaveTextContent("alice");
+    expect(mockedAuthLogin).toHaveBeenCalledWith({
+      connection: expect.objectContaining({
+        baseUrl: "https://pdm.example.test",
+        allowInsecureHttp: false,
+      }),
+      username: "alice",
+      password: "secret",
+    });
+    expect(window.localStorage.getItem("parametron-studio:connection")).not.toContain("secret");
+  });
+
+  it("surfaces connection errors without crashing the shell", async () => {
+    mockedAuthStatus.mockRejectedValue({
+      code: "insecure_http_rejected",
+      message: "insecure http",
+    });
+    render(<App />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("HTTPS is required");
+    expect(screen.getByText("Sign in to browse PDM repositories")).toBeInTheDocument();
   });
 });

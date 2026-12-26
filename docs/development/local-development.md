@@ -153,6 +153,24 @@ let report = cache.gc(&GcOptions::default())?;
 - Presigned downloads use `PdmClient::presigned_get_stream` without bearer auth
   and without buffering whole large objects in memory.
 
+## Repository browser
+
+The desktop web UI opens the read-only repository browser:
+
+- Configure the PDM server URL (HTTPS by default; enable insecure HTTP only for
+  local development) and sign in. Raw tokens remain in the Rust OS-secure store.
+- Select a project and repository; Files shows a paginated/virtualized tree and
+  file metadata. Loading a text preview or caching a binary file calls
+  `browse_file_content`, which uses the local content cache via PDM presigned
+  download targets (no presigned URL or bearer token reaches the webview).
+- History shows paginated/virtualized commits with changed paths and
+  text/binary-aware diff views, including `binarySummary`/`truncated` markers.
+- Selection state (project/repository/branch/tab/tree path/file/commit) is
+  non-secret and persisted in localStorage; nothing sensitive is stored there.
+- For manual verification run `nix develop --command pnpm --dir apps/desktop/web dev`
+  and `nix develop --command cargo run -p studio-desktop` alongside a PDM
+  server; automated coverage lives in the hermetic Vitest/Rust fake-PDM tests.
+
 ## Application layout
 
 ```text

@@ -1,16 +1,84 @@
-import { useEffect, useState } from "react";
+/* eslint-disable react-hooks/set-state-in-effect -- auth status effects synchronize async IPC results and connection state. */
+import { useEffect, useState, type FormEvent } from "react";
 
-import { onStudioEvent, ping, type PingResponse } from "./lib/ipc";
+import { BrowserWorkspace } from "./features/browser/BrowserWorkspace";
+import {
+  authLogin,
+  authLogout,
+  authStatus,
+  onStudioEvent,
+  ping,
+  type AuthConnectionRequest,
+  type AuthStatusResponse,
+  type PingResponse,
+} from "./lib/ipc";
 import "./App.css";
+
+const CONNECTION_STORAGE_KEY = "parametron-studio:connection";
+const DEFAULT_CONNECTION: AuthConnectionRequest = {
+  baseUrl: "http://127.0.0.1:8080",
+  allowInsecureHttp: false,
+  requestTimeoutMs: 15000,
+};
 
 type BackendState =
   | { phase: "checking" }
   | { phase: "ready"; response: PingResponse }
   | { phase: "error"; message: string };
 
+function loadConnection(): AuthConnectionRequest {
+  try {
+    const raw = window.localStorage.getItem(CONNECTION_STORAGE_KEY);
+    if (!raw) {
+      return DEFAULT_CONNECTION;
+    }
+    const parsed = JSON.parse(raw) as Partial<AuthConnectionRequest>;
+    return {
+      baseUrl: typeof parsed.baseUrl === "string" ? parsed.baseUrl : DEFAULT_CONNECTION.baseUrl,
+      allowInsecureHttp: Boolean(parsed.allowInsecureHttp),
+      requestTimeoutMs:
+        typeof parsed.requestTimeoutMs === "number"
+          ? parsed.requestTimeoutMs
+          : DEFAULT_CONNECTION.requestTimeoutMs,
+    };
+  } catch {
+    return DEFAULT_CONNECTION;
+  }
+}
+
+function saveConnection(connection: AuthConnectionRequest) {
+  try {
+    window.localStorage.setItem(CONNECTION_STORAGE_KEY, JSON.stringify(connection));
+  } catch {
+    // Connection settings are non-secret and persistence is best-effort.
+  }
+}
+
+function connectionError(error: unknown): string {
+  if (typeof error === "object" && error !== null) {
+    const candidate = error as { code?: unknown; message?: unknown };
+    const code = typeof candidate.code === "string" ? candidate.code : "";
+    const message =
+      typeof candidate.message === "string" ? candidate.message : "PDM connection failed.";
+    if (code === "insecure_http_rejected") {
+      return "HTTPS is required unless insecure HTTP is explicitly enabled for this connection.";
+    }
+    return message;
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
 export function App() {
   const [backend, setBackend] = useState<BackendState>({ phase: "checking" });
-  const [backendEvent, setBackendEvent] = useState<string | null>(null);
+  const [connection, setConnection] = useState<AuthConnectionRequest>(() => loadConnection());
+  const [draftConnection, setDraftConnection] = useState<AuthConnectionRequest>(() =>
+    loadConnection(),
+  );
+  const [auth, setAuth] = useState<AuthStatusResponse | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -29,12 +97,56 @@ export function App() {
         }
       });
 
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (!connection.baseUrl.trim()) {
+      setAuth(null);
+      return;
+    }
+    authStatus(connection)
+      .then((status) => {
+        if (active) {
+          setAuth(status);
+          setAuthError(null);
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setAuth(null);
+          setAuthError(connectionError(error));
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [connection]);
+
+  useEffect(() => {
+    let active = true;
     const unlistenPromise = onStudioEvent((event) => {
-      if (active && event.kind === "backend-ready") {
-        setBackendEvent(event.version);
+      if (!active) {
+        return;
+      }
+      if (event.kind === "auth-changed") {
+        void authStatus(connection)
+          .then((status) => {
+            if (active) {
+              setAuth(status);
+            }
+          })
+          .catch((error: unknown) => {
+            if (active) {
+              setAuth(null);
+              setAuthError(connectionError(error));
+            }
+          });
       }
     }).catch(() => undefined);
-
     return () => {
       active = false;
       void unlistenPromise.then((unlisten) => {
@@ -43,7 +155,50 @@ export function App() {
         }
       });
     };
-  }, []);
+  }, [connection]);
+
+  const applyConnection = (event: FormEvent) => {
+    event.preventDefault();
+    const normalized: AuthConnectionRequest = {
+      baseUrl: draftConnection.baseUrl.trim(),
+      allowInsecureHttp: Boolean(draftConnection.allowInsecureHttp),
+      requestTimeoutMs: draftConnection.requestTimeoutMs ?? DEFAULT_CONNECTION.requestTimeoutMs,
+    };
+    saveConnection(normalized);
+    setConnection(normalized);
+    setAuthError(null);
+  };
+
+  const submitLogin = async (event: FormEvent) => {
+    event.preventDefault();
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const status = await authLogin({ connection, username, password });
+      setAuth(status);
+      setPassword("");
+    } catch (error: unknown) {
+      setAuthError(connectionError(error));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const submitLogout = async () => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const status = await authLogout(connection);
+      setAuth(status);
+      setPassword("");
+    } catch (error: unknown) {
+      setAuthError(connectionError(error));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const authenticated = Boolean(auth?.authenticated);
 
   return (
     <div className="studio-shell">
@@ -56,102 +211,129 @@ export function App() {
           </div>
         </div>
         <nav className="studio-nav" aria-label="Primary">
-          <span className="studio-nav-item studio-nav-item-active">Overview</span>
-          <span className="studio-nav-item">Projects</span>
-          <span className="studio-nav-item">Repositories</span>
+          <span className="studio-nav-item studio-nav-item-active">Repository browser</span>
+          <span className="studio-nav-item">Checkout</span>
           <span className="studio-nav-item">Notifications</span>
           <span className="studio-nav-item">Work Items</span>
         </nav>
         <div className="studio-sidebar-footer">
           <span className="studio-status-dot" aria-hidden="true" />
-          Desktop foundation
+          {backend.phase === "ready"
+            ? `Backend v${backend.response.version}`
+            : backend.phase === "error"
+              ? "Backend unavailable"
+              : "Checking backend"}
         </div>
       </aside>
 
       <main className="studio-main">
         <header className="studio-header">
           <p className="studio-eyebrow">PARAMETRON STUDIO</p>
-          <h1>Desktop workspace foundation</h1>
+          <h1>Repository browser</h1>
           <p className="studio-lead">
-            Tauri v2 desktop shell with a Rust backend and a typed React and TypeScript
-            workspace interface. Product workflows are added by the following Phase tasks.
+            Read-only project, repository, file, history, and diff browsing against PDM.
+            Checkout, editing, notifications, and Work Items screens follow in later tasks.
           </p>
         </header>
 
-        <section className="studio-card" aria-labelledby="backend-status-title">
+        <section className="studio-card studio-connection" aria-label="PDM connection and account">
           <div className="studio-card-header">
             <div>
-              <h2 id="backend-status-title">Backend connection</h2>
-              <p>Typed IPC handshake between the web frontend and the Rust backend.</p>
+              <h2>PDM connection</h2>
+              <p>Authentication tokens stay in the Rust backend OS-secure store.</p>
             </div>
-            <span className={`studio-badge studio-badge-${backend.phase}`}>
-              {backend.phase === "checking"
-                ? "Checking"
-                : backend.phase === "ready"
-                  ? "Ready"
-                  : "Unavailable"}
+            <span className="studio-badge studio-badge-ready">
+              {authenticated ? "Signed in" : "Signed out"}
             </span>
           </div>
 
-          {backend.phase === "checking" && (
-            <p className="studio-muted" role="status">
-              Checking the desktop backend...
-            </p>
-          )}
+          <form className="studio-connection-form" onSubmit={applyConnection}>
+            <label className="studio-field">
+              <span>PDM server URL</span>
+              <input
+                aria-label="PDM server URL"
+                type="url"
+                value={draftConnection.baseUrl}
+                onChange={(event) =>
+                  setDraftConnection((previous) => ({
+                    ...previous,
+                    baseUrl: event.target.value,
+                  }))
+                }
+                placeholder="https://pdm.example.com"
+              />
+            </label>
+            <label className="studio-checkbox">
+              <input
+                type="checkbox"
+                checked={Boolean(draftConnection.allowInsecureHttp)}
+                onChange={(event) =>
+                  setDraftConnection((previous) => ({
+                    ...previous,
+                    allowInsecureHttp: event.target.checked,
+                  }))
+                }
+              />
+              Allow insecure HTTP (local development only)
+            </label>
+            <button type="submit" className="studio-button">
+              Apply connection
+            </button>
+          </form>
 
-          {backend.phase === "ready" && (
-            <dl className="studio-details">
-              <div>
-                <dt>Service</dt>
-                <dd>{backend.response.service}</dd>
-              </div>
-              <div>
-                <dt>Backend version</dt>
-                <dd>{backend.response.version}</dd>
-              </div>
-              <div>
-                <dt>IPC echo</dt>
-                <dd>{backend.response.echo}</dd>
-              </div>
-              {backendEvent && (
-                <div>
-                  <dt>Backend event</dt>
-                  <dd>Backend ready v{backendEvent}</dd>
-                </div>
-              )}
-            </dl>
-          )}
-
-          {backend.phase === "error" && (
+          {authError && (
             <p className="studio-error" role="alert">
-              {backend.message}
+              {authError}
             </p>
+          )}
+
+          {authenticated && auth?.user ? (
+            <div className="studio-auth-row">
+              <span>
+                Signed in as <strong>{auth.user.username}</strong> ({auth.user.email})
+              </span>
+              <button
+                type="button"
+                className="studio-button studio-button-secondary"
+                disabled={authBusy}
+                onClick={() => void submitLogout()}
+              >
+                Sign out
+              </button>
+            </div>
+          ) : (
+            <form className="studio-login-form" onSubmit={(event) => void submitLogin(event)}>
+              <label className="studio-field">
+                <span>Username</span>
+                <input
+                  aria-label="Username"
+                  autoComplete="username"
+                  value={username}
+                  onChange={(event) => setUsername(event.target.value)}
+                />
+              </label>
+              <label className="studio-field">
+                <span>Password</span>
+                <input
+                  aria-label="Password"
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+              </label>
+              <button
+                type="submit"
+                className="studio-button"
+                disabled={authBusy || !username || !password}
+              >
+                Sign in
+              </button>
+            </form>
           )}
         </section>
 
-        <section className="studio-grid" aria-label="Foundation scope">
-          <article className="studio-card studio-card-compact">
-            <h2>Rust backend</h2>
-            <p>
-              Owns desktop filesystem, cache, network, credential, and process boundaries
-              behind typed commands and events.
-            </p>
-          </article>
-          <article className="studio-card studio-card-compact">
-            <h2>Web frontend</h2>
-            <p>
-              React, TypeScript, and Vite UI layer rendered in the native desktop webview
-              without raw credential access.
-            </p>
-          </article>
-          <article className="studio-card studio-card-compact">
-            <h2>Next milestones</h2>
-            <p>
-              PDM API client, secure authentication, local content cache, repository
-              browsing, workspace flows, and notifications.
-            </p>
-          </article>
-        </section>
+        <BrowserWorkspace connection={connection} authenticated={authenticated} />
       </main>
     </div>
   );

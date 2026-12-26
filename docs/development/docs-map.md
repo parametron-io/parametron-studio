@@ -27,6 +27,7 @@ design manifest live in `parametron-docs`:
 | PDM API client, configuration, error, auth token, and retry boundaries | [ADR 0002](../decisions/0002-pdm-api-client-boundary.md) |
 | Authentication session, 401/expiry invalidation, and OS-secure credential store | [ADR 0003](../decisions/0003-authentication-session-and-credential-boundary.md) |
 | Local content-addressed cache, integrity, concurrency, pins, and bounded GC | [ADR 0004](../decisions/0004-local-content-cache-integrity-and-gc.md) |
+| Read-only repository browsing UI, virtualization, and cached file preview | [ADR 0005](../decisions/0005-read-only-repository-browsing-ui.md) |
 
 ## Ownership notes
 

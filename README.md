@@ -31,9 +31,13 @@ never enter the webview or browser storage. `ContentCache` implements the
 `~/.parametron/cache/<sha256>` local cache with atomic SHA-256/size-verified
 streaming downloads, per-digest concurrency locking, corruption repair,
 deterministic checkout hit/miss reporting, persisted workspace pins, and
-pin-aware bounded GC/retention. Browsing UI, checkout flows, notifications UI,
-WorkItems/PR screens, CAD launching, and packaging are added by the following
-Phase tasks.
+pin-aware bounded GC/retention. The repository browser UI (`BrowserWorkspace`)
+provides read-only project/repository selection, virtualized/keyboard-navigable
+tree and commit history lists, file metadata/preview via the local cache,
+binary/truncated diff views, RBAC-aware errors, and non-secret selection
+persistence; `browse_*` Tauri commands wrap the read-only `BrowseService`.
+Checkout/check-in flows, notifications UI, WorkItems/PR screens, 3D/Office/PDF
+viewers, CAD launching, and packaging are added by the following Phase tasks.
 
 ## Technology
 
@@ -62,6 +66,7 @@ Studio phases on top of this foundation.
 - [ADR 0002: Typed PDM API Client, Configuration, and Error Boundary](docs/decisions/0002-pdm-api-client-boundary.md)
 - [ADR 0003: Authentication Session and OS-Secure Credential Boundary](docs/decisions/0003-authentication-session-and-credential-boundary.md)
 - [ADR 0004: Local Content-Addressed Cache with Integrity and Pin-Aware GC](docs/decisions/0004-local-content-cache-integrity-and-gc.md)
+- [ADR 0005: Read-Only Repository Browsing UI and Cached File Preview](docs/decisions/0005-read-only-repository-browsing-ui.md)
 
 Canonical product documentation stays in
 [`parametron-docs`](https://github.com/parametron-io/parametron-docs):

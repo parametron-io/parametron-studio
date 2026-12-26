@@ -67,18 +67,35 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   it; list/revoke return metadata only. Tauri `auth_*` commands return
   credential-free statuses and emit `studio://event` `auth-changed` events.
   See [ADR 0003](../decisions/0003-authentication-session-and-credential-boundary.md).
+- **Read-only repository browsing:** `BrowseService` wraps `PdmClient` +
+  `ContentCache` for project/repository lists, paginated tree/commits/changes/
+  diffs, file metadata, and cached file previews without lock/ref mutation or
+  audit. Deterministic sorting/pagination follows PDM contracts; binary and
+  truncated markers are preserved; presigned URLs are stripped from returned
+  metadata and never cross IPC. File previews use cache verification and return
+  bounded UTF-8 text only for non-binary files; binary downloads report cache
+  outcome without inline bytes. Typed `browse_*` Tauri commands require auth +
+  managed cache state and preserve stable PDM/cache error codes (400
+  `invalid_path`, 401, 403, 404). The React `BrowserWorkspace` provides
+  virtualized keyboard-navigable tree/history lists, loading/empty/error
+  states, binary/truncated diff views, and non-secret selection persistence;
+  `App` adds connection/auth controls without storing secrets in web storage.
+  See [ADR 0005](../decisions/0005-read-only-repository-browsing-ui.md).
 
 ## Current scaffold layout
 
 - `crates/studio-core`: UI-independent Rust domain foundation with typed PDM
-  API client, configuration, auth token boundary, and typed errors.
+  API client, configuration, auth/session manager, OS-secure credential store,
+  local content cache, read-only browsing service, and typed errors.
 - `crates/studio-ipc`: typed serde request/response/error/event contract shared
-  by the Rust backend and TypeScript frontend (`ping` command and
-  `studio://event` backend-ready event at scaffold time).
+  by the Rust backend and TypeScript frontend (ping/config/auth/browse DTOs and
+  `studio://event` backend-ready/auth-changed events).
 - `apps/desktop/src-tauri`: Tauri v2 desktop shell, capabilities, icons, and
   command registration.
 - `apps/desktop/web`: React/TypeScript/Vite frontend rendered in the desktop
-  webview; its `src/lib/ipc.ts` wrapper is the only command/event boundary.
+  webview; `src/lib/ipc.ts`/`src/lib/browse.ts` wrap typed commands/events;
+  `src/features/browser` implements the read-only repository browser and
+  `src/components/VirtualList.tsx` provides virtualization/keyboard navigation.
 - `scripts/check_repository.py`: hermetic repository/docs bootstrap check.
 
 ## Technology decision
