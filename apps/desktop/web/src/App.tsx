@@ -2,6 +2,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 
 import { BrowserWorkspace } from "./features/browser/BrowserWorkspace";
+import { NotificationInbox } from "./features/notifications/NotificationInbox";
 import { WorkspacePanel } from "./features/workspace/WorkspacePanel";
 import {
   authLogin,
@@ -70,7 +71,7 @@ function connectionError(error: unknown): string {
 }
 
 export function App() {
-  const [view, setView] = useState<"browser" | "workspace">("browser");
+  const [view, setView] = useState<"browser" | "workspace" | "notifications">("browser");
   const [backend, setBackend] = useState<BackendState>({ phase: "checking" });
   const [connection, setConnection] = useState<AuthConnectionRequest>(() => loadConnection());
   const [draftConnection, setDraftConnection] = useState<AuthConnectionRequest>(() =>
@@ -229,7 +230,14 @@ export function App() {
           >
             Workspace flows
           </button>
-          <span className="studio-nav-item">Notifications</span>
+          <button
+            type="button"
+            className={`studio-nav-item${view === "notifications" ? " studio-nav-item-active" : ""}`}
+            aria-current={view === "notifications" ? "page" : undefined}
+            onClick={() => setView("notifications")}
+          >
+            Notifications
+          </button>
           <span className="studio-nav-item">Work Items</span>
         </nav>
         <div className="studio-sidebar-footer">
@@ -245,11 +253,19 @@ export function App() {
       <main className="studio-main">
         <header className="studio-header">
           <p className="studio-eyebrow">PARAMETRON STUDIO</p>
-          <h1>{view === "browser" ? "Repository browser" : "Workspace checkout and locks"}</h1>
+          <h1>
+            {view === "browser"
+              ? "Repository browser"
+              : view === "workspace"
+                ? "Workspace checkout and locks"
+                : "Notification inbox"}
+          </h1>
           <p className="studio-lead">
             {view === "browser"
               ? "Read-only project, repository, file, history, and diff browsing against PDM."
-              : "Safe local workspace checkout, lock lifecycle, local change detection, and check-in against PDM."}
+              : view === "workspace"
+                ? "Safe local workspace checkout, lock lifecycle, local change detection, and check-in against PDM."
+                : "Live PDM Server-Sent Events notification stream, in-app inbox, filters, pagination, and read-state actions."}
           </p>
         </header>
 
@@ -352,8 +368,10 @@ export function App() {
 
         {view === "browser" ? (
           <BrowserWorkspace connection={connection} authenticated={authenticated} />
-        ) : (
+        ) : view === "workspace" ? (
           <WorkspacePanel connection={connection} authenticated={authenticated} />
+        ) : (
+          <NotificationInbox connection={connection} authenticated={authenticated} />
         )}
       </main>
     </div>

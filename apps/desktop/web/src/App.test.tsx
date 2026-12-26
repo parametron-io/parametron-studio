@@ -32,6 +32,13 @@ vi.mock("./lib/workspace", () => ({
   workspaceTransferLock: vi.fn(),
 }));
 
+vi.mock("./lib/notifications", () => ({
+  notificationsList: vi.fn(),
+  notificationsMarkRead: vi.fn(),
+  notificationsStreamStart: vi.fn(),
+  notificationsStreamStop: vi.fn(),
+}));
+
 import { App } from "./App";
 import { browseProjects } from "./lib/browse";
 import { authLogin, authStatus, onStudioEvent, ping } from "./lib/ipc";
@@ -142,6 +149,24 @@ describe("App shell and PDM connection/auth boundary", () => {
     ).toBeVisible();
     expect(screen.getByLabelText("Workspace folder")).toBeInTheDocument();
     await screen.findByText("No projects"); // workspace project selector has no visible projects
+  });
+
+  it("switches to the notification inbox view", async () => {
+    const { notificationsList, notificationsStreamStart, notificationsStreamStop } = await import(
+      "./lib/notifications"
+    );
+    vi.mocked(notificationsList).mockResolvedValue({
+      notifications: [],
+      unreadCount: 0,
+      unreadCountCapped: false,
+    });
+    vi.mocked(notificationsStreamStart).mockResolvedValue({ started: true });
+    vi.mocked(notificationsStreamStop).mockResolvedValue({ stopped: true });
+    render(<App />);
+    await screen.findByText(/Signed in as/);
+    fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
+    expect(await screen.findByRole("heading", { name: "Notification inbox" })).toBeVisible();
+    expect(await screen.findByText("No notifications yet")).toBeInTheDocument();
   });
 
   it("surfaces connection errors without crashing the shell", async () => {

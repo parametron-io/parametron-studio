@@ -11,6 +11,7 @@ pub mod cache;
 pub mod config;
 pub mod credentials;
 pub mod error;
+pub mod notifications;
 pub mod pdm;
 pub mod session;
 pub mod workspace;
@@ -31,6 +32,11 @@ pub use credentials::{
     OsKeychainCredentialStore, DEFAULT_KEYCHAIN_SERVICE,
 };
 pub use error::{ApiErrorBody, ApiErrorEnvelope, PdmError, TransportErrorKind};
+pub use notifications::{
+    NotificationError, NotificationList, NotificationService, NotificationStreamEvent,
+    NotificationStreamOptions, UnreadCount, DEFAULT_NOTIFICATION_RECONNECT_BASE_DELAY,
+    DEFAULT_NOTIFICATION_RECONNECT_MAX_DELAY,
+};
 pub use pdm::PdmClient;
 pub use session::{
     credential_store_key, AuthApiToken, AuthError, AuthManager, AuthStatus, AuthStatusReason,

@@ -188,6 +188,22 @@ server:
 - See [Workspace Flows](workspace-flows.md) for the full contract, error codes,
   fake-PDM coverage, and the opt-in real PDM test environment variables.
 
+## Notifications inbox and SSE stream
+
+Use the **Notifications** view (or `NotificationService` directly) after
+authenticating to PDM:
+
+- The inbox lists the authenticated recipient's notifications with read-state
+  and event-type filters, pagination (50/page), unread counter, and Mark read /
+  Mark all read actions persisted through PDM.
+- The Rust backend maintains the authenticated SSE connection to
+  `/api/v1/notifications/stream` with heartbeat detection, bounded exponential
+  reconnect backoff, duplicate-id deduplication, and deterministic
+  unauthorized/offline states. Tokens stay in the OS-secure store; events carry
+  only notification DTOs.
+- See [Notifications Guide](notifications.md) for the contract, UI behavior,
+  and verification commands.
+
 ## Application layout
 
 ```text

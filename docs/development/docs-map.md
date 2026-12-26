@@ -30,6 +30,8 @@ design manifest live in `parametron-docs`:
 | Read-only repository browsing UI, virtualization, and cached file preview | [ADR 0005](../decisions/0005-read-only-repository-browsing-ui.md) |
 | Workspace checkout, check-in, and lock workflows | [ADR 0006](../decisions/0006-workspace-checkout-checkin-and-locks.md) |
 | Workspace checkout/append/check-in/lock guide and opt-in real PDM test | [Workspace Flows](workspace-flows.md) |
+| Notification SSE stream, in-app inbox, filters, and read-state UX | [ADR 0007](../decisions/0007-notification-sse-inbox-and-read-state.md) |
+| Notifications integration guide and verification | [Notifications Guide](notifications.md) |
 
 ## Ownership notes
 

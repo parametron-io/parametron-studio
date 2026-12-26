@@ -84,6 +84,15 @@ The scaffold provides hermetic checks with no external services:
   in [Workspace Flows](workspace-flows.md). Frontend tests cover workspace IPC
   wrappers and WorkspacePanel checkout/append/check-in/heartbeat/transfer/
   release/cleanup/error mapping/sign-in flows.
+- Notification Rust fake HTTP/SSE tests cover list filter/pagination forwarding,
+  bounded unread counters/cap, mark-read ids/all validation, SSE handshake,
+  heartbeat, event ordering, reconnect/backoff, duplicate notification
+  deduplication, 401 credential invalidation/no reconnect, missing-token
+  deterministic failure, and non-SSE content rejection/reconnect. Desktop/IPC
+  tests cover notification command mapping/redaction and typed event JSON;
+  frontend tests cover wrappers, inbox list/live merge/dedupe/unread updates,
+  mark-read one/all, filters/pagination, reconnect/unauthorized/RBAC/stream
+  start errors, unmount stop, and sign-in state.
 - Rust unit tests for `studio-ipc` typed request/response/error/event serde
   contracts (including credential-free auth DTOs and `auth-changed` events) and
   `studio-desktop` `ping`/`validate_pdm_config`/`auth_*` command success and

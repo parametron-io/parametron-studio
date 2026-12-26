@@ -47,6 +47,18 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   presigned URLs or raw credentials. See
   [ADR 0006](../decisions/0006-workspace-checkout-checkin-and-locks.md) and
   [Workspace Flows](workspace-flows.md).
+- **Notifications and SSE:** PDM owns notification rules/outbox, recipient
+  filtering, visibility/RBAC, and read-state storage; Studio never fabricates
+  notification rules or queries other recipients. `NotificationService` streams
+  `GET /api/v1/notifications/stream` with bearer auth from the secure token
+  provider, reconnects with bounded backoff, dedupes notification ids, stops on
+  terminal auth errors (401 invalidates credentials), and emits typed
+  `studio://event` stream-state/notification/heartbeat events. Inbox commands
+  forward filters/pagination to `/api/v1/notifications`, persist read actions
+  through `/notifications/read`, and compute a bounded unread counter. No
+  tokens or presigned URLs enter events, metadata, or web storage. See
+  [ADR 0007](../decisions/0007-notification-sse-inbox-and-read-state.md) and
+  [Notifications Guide](notifications.md).
 - **CAD application opening:** Studio may launch the user's local CAD
   application for a workspace file through confined process spawning without
   shell interpolation and without automating CAD-native mutation. CAD/Engine

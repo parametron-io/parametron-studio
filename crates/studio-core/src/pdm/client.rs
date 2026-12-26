@@ -46,6 +46,113 @@ impl fmt::Debug for PdmClient {
     }
 }
 
+/// Raw Server-Sent Events frames received from PDM's notification stream.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NotificationSseEvent {
+    Connected,
+    Heartbeat,
+    Notification(Box<Notification>),
+}
+
+/// Active SSE response reader for `GET /api/v1/notifications/stream`.
+pub struct NotificationSseStream {
+    response: reqwest::Response,
+    buffer: Vec<u8>,
+    event_name: Option<String>,
+    data: String,
+    status: u16,
+    request_id: Option<String>,
+    eof: bool,
+}
+
+impl fmt::Debug for NotificationSseStream {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NotificationSseStream")
+            .field("status", &self.status)
+            .finish_non_exhaustive()
+    }
+}
+
+impl NotificationSseStream {
+    /// Read the next parsed SSE event, returning `None` on clean EOF.
+    pub async fn next_event(&mut self) -> Result<Option<NotificationSseEvent>, PdmError> {
+        loop {
+            if let Some(event) = self.process_buffered()? {
+                return Ok(Some(event));
+            }
+            if self.eof {
+                return Ok(None);
+            }
+            match self.response.chunk().await {
+                Ok(Some(chunk)) => self.buffer.extend_from_slice(&chunk),
+                Ok(None) => {
+                    self.eof = true;
+                    return Ok(None);
+                }
+                Err(error) => return Err(map_reqwest_error(error)),
+            }
+        }
+    }
+
+    fn process_buffered(&mut self) -> Result<Option<NotificationSseEvent>, PdmError> {
+        loop {
+            let Some(newline) = self.buffer.iter().position(|byte| *byte == b'\n') else {
+                return Ok(None);
+            };
+            let mut line_bytes: Vec<u8> = self.buffer.drain(..=newline).collect();
+            line_bytes.pop();
+            if line_bytes.last() == Some(&b'\r') {
+                line_bytes.pop();
+            }
+            let line = String::from_utf8_lossy(&line_bytes).to_string();
+            if let Some(event) = self.process_line(&line)? {
+                return Ok(Some(event));
+            }
+        }
+    }
+
+    fn process_line(&mut self, line: &str) -> Result<Option<NotificationSseEvent>, PdmError> {
+        if line.is_empty() {
+            let event_name = self.event_name.take();
+            let data = std::mem::take(&mut self.data);
+            if event_name.as_deref() == Some("notification") && !data.is_empty() {
+                let notification: Notification =
+                    serde_json::from_str(&data).map_err(|_| PdmError::InvalidResponse {
+                        status: self.status,
+                        request_id: self.request_id.clone(),
+                    })?;
+                return Ok(Some(NotificationSseEvent::Notification(Box::new(
+                    notification,
+                ))));
+            }
+            return Ok(None);
+        }
+        if let Some(comment) = line.strip_prefix(':') {
+            let comment = comment.trim();
+            if comment.starts_with("connected") {
+                return Ok(Some(NotificationSseEvent::Connected));
+            }
+            if comment.starts_with("keepalive") {
+                return Ok(Some(NotificationSseEvent::Heartbeat));
+            }
+            return Ok(None);
+        }
+        if let Some(rest) = line.strip_prefix("event:") {
+            self.event_name = Some(rest.trim().to_string());
+            return Ok(None);
+        }
+        if let Some(rest) = line.strip_prefix("data:") {
+            let value = rest.strip_prefix(' ').unwrap_or(rest);
+            if !self.data.is_empty() {
+                self.data.push('\n');
+            }
+            self.data.push_str(value);
+            return Ok(None);
+        }
+        Ok(None)
+    }
+}
+
 impl PdmClient {
     /// Construct a client using validated configuration and a token provider.
     pub fn new(config: PdmClientConfig, tokens: SharedTokenProvider) -> Result<Self, PdmError> {
@@ -991,6 +1098,75 @@ impl PdmClient {
         request: &MarkNotificationsReadRequest,
     ) -> Result<MarkNotificationsReadResult, PdmError> {
         self.post_json("/api/v1/notifications/read", request).await
+    }
+
+    /// Open the authenticated per-recipient SSE notification stream.
+    ///
+    /// Bearer auth comes from the token provider. A 401 invokes the provider's
+    /// unauthorized hook so expired credentials are invalidated safely. The
+    /// stream client has no total-request timeout so long-lived SSE stays open.
+    pub async fn open_notification_stream(&self) -> Result<NotificationSseStream, PdmError> {
+        let token = self.tokens.token().ok_or(PdmError::MissingAuthentication)?;
+        let url = self
+            .config
+            .endpoint_url("/api/v1/notifications/stream", &[])?;
+        let stream_client = reqwest::Client::builder()
+            .connect_timeout(self.config.connect_timeout())
+            .user_agent(self.config.user_agent())
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|_| PdmError::Transport {
+                kind: TransportErrorKind::Other,
+                status: None,
+                retryable: false,
+            })?;
+        let response = stream_client
+            .get(url)
+            .bearer_auth(token.expose_secret())
+            .header(reqwest::header::ACCEPT, "text/event-stream")
+            .send()
+            .await
+            .map_err(map_reqwest_error)?;
+        let status = response.status().as_u16();
+        let request_id = response
+            .headers()
+            .get("x-request-id")
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string);
+        if status == 401 {
+            self.tokens.on_unauthorized();
+        }
+        if !(200..300).contains(&status) {
+            let bytes = response.bytes().await.map_err(map_reqwest_error)?;
+            let envelope = serde_json::from_slice::<ApiErrorEnvelope>(&bytes);
+            return match envelope {
+                Ok(envelope) => Err(PdmError::Api {
+                    status,
+                    code: envelope.error.code,
+                    message: envelope.error.message,
+                    details: envelope.error.details,
+                    request_id,
+                }),
+                Err(_) => Err(PdmError::UnexpectedStatus { status, request_id }),
+            };
+        }
+        let content_type = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default();
+        if !content_type.starts_with("text/event-stream") {
+            return Err(PdmError::InvalidResponse { status, request_id });
+        }
+        Ok(NotificationSseStream {
+            response,
+            buffer: Vec::new(),
+            event_name: None,
+            data: String::new(),
+            status,
+            request_id,
+            eof: false,
+        })
     }
 
     pub async fn list_project_outbox(

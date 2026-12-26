@@ -42,7 +42,11 @@ local checkout (file/dependency scopes, partial read-only), server-resolved
 local files, add/modify/delete change detection, presigned object uploads,
 check-in with base commit + idempotent retries, and lock
 heartbeat/transfer/release/expiry plus safe metadata cleanup in
-`<workspace_root>/files` with atomic non-secret metadata. Notifications UI,
+`<workspace_root>/files` with atomic non-secret metadata. The notification
+inbox (`NotificationInbox`) and `NotificationService` connect to PDM's
+authenticated SSE stream with reconnect/backoff/heartbeat handling, dedupe live
+events, list/filter/paginate recipient notifications with read-state
+actions/unread counters, and surface empty/error/offline/unauthorized states;
 WorkItems/PR screens, 3D/Office/PDF viewers, CAD launching, and packaging are
 added by the following Phase tasks.
 
@@ -75,6 +79,7 @@ Studio phases on top of this foundation.
 - [ADR 0004: Local Content-Addressed Cache with Integrity and Pin-Aware GC](docs/decisions/0004-local-content-cache-integrity-and-gc.md)
 - [ADR 0005: Read-Only Repository Browsing UI and Cached File Preview](docs/decisions/0005-read-only-repository-browsing-ui.md)
 - [ADR 0006: Safe Local Workspace Checkout, Check-In, and Lock Lifecycle](docs/decisions/0006-workspace-checkout-checkin-and-locks.md)
+- [ADR 0007: Notification SSE Stream, In-App Inbox, and Read-State UX](docs/decisions/0007-notification-sse-inbox-and-read-state.md)
 
 Canonical product documentation stays in
 [`parametron-docs`](https://github.com/parametron-io/parametron-docs):
