@@ -47,6 +47,20 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   detail and message redaction; PDM authorization/policy/workflow rules remain
   server-owned. See
   [ADR 0002](../decisions/0002-pdm-api-client-boundary.md).
+- **Authentication/session and credential boundary:** `AuthManager` is the
+  Rust-side session authority. Credentials are stored through the
+  `CredentialStore` trait (`OsKeychainCredentialStore` for production OS
+  keychain/Secret Service/Credential Manager; `InMemoryCredentialStore` only
+  for tests), keyed per PDM base URL. If the OS store is unavailable Studio
+  fails closed with `credential_store_unavailable` and never falls back to
+  plaintext files/web storage. Session expiry is checked locally from RFC3339
+  `expires_at`; HTTP 401 triggers token-provider invalidation that clears both
+  memory and secure storage. Bootstrap `pdp_boot_*` tokens are rejected and
+  never persisted or accepted as Studio sessions. API token raw values never
+  cross Tauri IPC: issue may persist the token as the active credential or drop
+  it; list/revoke return metadata only. Tauri `auth_*` commands return
+  credential-free statuses and emit `studio://event` `auth-changed` events.
+  See [ADR 0003](../decisions/0003-authentication-session-and-credential-boundary.md).
 
 ## Current scaffold layout
 

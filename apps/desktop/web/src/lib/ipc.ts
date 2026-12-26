@@ -34,10 +34,77 @@ export interface PdmClientConfigSummary {
   maxRetries: number;
 }
 
-export type StudioEvent = {
-  kind: "backend-ready";
-  version: string;
-};
+export interface AuthConnectionRequest {
+  baseUrl: string;
+  allowInsecureHttp?: boolean;
+  requestTimeoutMs?: number;
+}
+
+export interface AuthUserSummary {
+  id: number;
+  username: string;
+  email: string;
+  isInstanceAdmin: boolean;
+  disabled: boolean;
+  createdAt: string;
+}
+
+export type AuthTokenKind = "session" | "api_token";
+
+export type AuthStatusReason =
+  | "session_expired"
+  | "unauthorized"
+  | "logged_out"
+  | "invalid_stored_credential"
+  | "bootstrap_token_rejected"
+  | "token_revoked";
+
+export interface AuthStatusResponse {
+  authenticated: boolean;
+  baseUrl: string;
+  user?: AuthUserSummary;
+  tokenKind?: AuthTokenKind;
+  expiresAt?: string;
+  reason?: AuthStatusReason;
+}
+
+export interface AuthLoginRequest {
+  connection: AuthConnectionRequest;
+  username: string;
+  password: string;
+}
+
+export interface AuthIssueApiTokenRequest {
+  connection: AuthConnectionRequest;
+  name: string;
+  expiresAt?: string;
+  useAsActive?: boolean;
+}
+
+export interface AuthApiTokenSummary {
+  id: number;
+  userId: number;
+  name: string;
+  prefix: string;
+  createdAt: string;
+  expiresAt?: string;
+  revokedAt?: string;
+  lastUsedAt?: string;
+  active: boolean;
+}
+
+export interface AuthApiTokenListResponse {
+  tokens: AuthApiTokenSummary[];
+}
+
+export interface AuthRevokeApiTokenRequest {
+  connection: AuthConnectionRequest;
+  tokenId: number;
+}
+
+export type StudioEvent =
+  | { kind: "backend-ready"; version: string }
+  | { kind: "auth-changed"; authenticated: boolean; reason?: AuthStatusReason };
 
 /** Typed scaffold command proving frontend-to-Rust IPC wiring. */
 export async function ping(client: string): Promise<PingResponse> {
@@ -50,6 +117,53 @@ export async function validatePdmConfig(
   request: ValidatePdmConfigRequest,
 ): Promise<PdmClientConfigSummary> {
   return invoke<PdmClientConfigSummary>("validate_pdm_config", { request });
+}
+
+/** Authenticate against PDM; raw tokens stay in the Rust backend secure store. */
+export async function authLogin(request: AuthLoginRequest): Promise<AuthStatusResponse> {
+  return invoke<AuthStatusResponse>("auth_login", { request });
+}
+
+/** Clear local secure credentials and best-effort revoke the PDM session. */
+export async function authLogout(
+  connection: AuthConnectionRequest,
+): Promise<AuthStatusResponse> {
+  return invoke<AuthStatusResponse>("auth_logout", { request: connection });
+}
+
+/** Read credential-free local auth status (no network). */
+export async function authStatus(
+  connection: AuthConnectionRequest,
+): Promise<AuthStatusResponse> {
+  return invoke<AuthStatusResponse>("auth_status", { request: connection });
+}
+
+/** Validate the stored credential with PDM /auth/me; 401 invalidates it. */
+export async function authValidateSession(
+  connection: AuthConnectionRequest,
+): Promise<AuthStatusResponse> {
+  return invoke<AuthStatusResponse>("auth_validate_session", { request: connection });
+}
+
+/** Issue an API token; raw token is never returned to the frontend. */
+export async function authIssueApiToken(
+  request: AuthIssueApiTokenRequest,
+): Promise<AuthApiTokenSummary> {
+  return invoke<AuthApiTokenSummary>("auth_issue_api_token", { request });
+}
+
+/** List personal API token metadata without raw token material. */
+export async function authListApiTokens(
+  connection: AuthConnectionRequest,
+): Promise<AuthApiTokenListResponse> {
+  return invoke<AuthApiTokenListResponse>("auth_list_api_tokens", { request: connection });
+}
+
+/** Revoke an API token; active matching credential is cleared safely. */
+export async function authRevokeApiToken(
+  request: AuthRevokeApiTokenRequest,
+): Promise<AuthStatusResponse> {
+  return invoke<AuthStatusResponse>("auth_revoke_api_token", { request });
 }
 
 /** Subscribe to typed backend events on the Studio event channel. */

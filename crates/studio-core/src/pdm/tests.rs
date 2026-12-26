@@ -16,22 +16,22 @@ use crate::config::PdmClientConfig;
 use crate::error::PdmError;
 
 #[derive(Debug, Clone)]
-struct RecordedRequest {
-    method: String,
-    path: String,
-    headers: HashMap<String, String>,
-    body: String,
+pub(crate) struct RecordedRequest {
+    pub(crate) method: String,
+    pub(crate) path: String,
+    pub(crate) headers: HashMap<String, String>,
+    pub(crate) body: String,
 }
 
 #[derive(Debug, Clone)]
-struct FakeResponse {
-    status: u16,
-    body: String,
-    delay: Duration,
+pub(crate) struct FakeResponse {
+    pub(crate) status: u16,
+    pub(crate) body: String,
+    pub(crate) delay: Duration,
 }
 
 impl FakeResponse {
-    fn json(status: u16, body: serde_json::Value) -> Self {
+    pub(crate) fn json(status: u16, body: serde_json::Value) -> Self {
         Self {
             status,
             body: body.to_string(),
@@ -39,7 +39,7 @@ impl FakeResponse {
         }
     }
 
-    fn text(status: u16, body: &str) -> Self {
+    pub(crate) fn text(status: u16, body: &str) -> Self {
         Self {
             status,
             body: body.to_string(),
@@ -47,20 +47,22 @@ impl FakeResponse {
         }
     }
 
-    fn delayed(mut self, delay: Duration) -> Self {
+    pub(crate) fn delayed(mut self, delay: Duration) -> Self {
         self.delay = delay;
         self
     }
 }
 
-struct FakeServer {
-    base_url: String,
+pub(crate) struct FakeServer {
+    pub(crate) base_url: String,
     requests: Arc<Mutex<Vec<RecordedRequest>>>,
     handle: Option<thread::JoinHandle<()>>,
 }
 
 impl FakeServer {
-    fn start(mut responder: impl FnMut(&RecordedRequest) -> FakeResponse + Send + 'static) -> Self {
+    pub(crate) fn start(
+        mut responder: impl FnMut(&RecordedRequest) -> FakeResponse + Send + 'static,
+    ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
         let addr = listener.local_addr().expect("addr");
         let requests = Arc::new(Mutex::new(Vec::new()));
@@ -108,7 +110,7 @@ impl FakeServer {
         }
     }
 
-    fn config(&self) -> PdmClientConfig {
+    pub(crate) fn config(&self) -> PdmClientConfig {
         PdmClientConfig::builder(&self.base_url)
             .allow_insecure_http(true)
             .request_timeout(Duration::from_secs(2))
@@ -117,7 +119,7 @@ impl FakeServer {
             .expect("test config")
     }
 
-    fn requests(&self) -> Vec<RecordedRequest> {
+    pub(crate) fn requests(&self) -> Vec<RecordedRequest> {
         self.requests.lock().expect("lock").clone()
     }
 }

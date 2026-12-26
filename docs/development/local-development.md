@@ -53,6 +53,43 @@ platform and is the default CI build smoke; full cross-platform packaging and
 bundles are a later Phase task. Default checks require no display server, PDM
 server, Engine CLI, or FreeCAD.
 
+## Authentication and OS-secure credential storage
+
+`studio-core` provides `AuthManager` and the Tauri `auth_*` commands:
+
+- `auth_login`: PDM username/password login (`POST /api/v1/auth/login`) stores
+  the session bearer token in the OS credential store; the response contains
+  only credential-free status/user metadata.
+- `auth_status`: local status/expiry check without network I/O; expired
+  credentials are discarded and return `session_expired`.
+- `auth_validate_session`: calls PDM `/auth/me`; HTTP 401 clears the stored
+  credential and returns `unauthorized`; transient network errors preserve it.
+- `auth_logout`: best-effort PDM `/auth/logout`, then mandatory local secure
+  store deletion.
+- `auth_issue_api_token` / `auth_list_api_tokens` / `auth_revoke_api_token`:
+  raw API token values never cross IPC; issue either stores the token as the
+  active credential (`use_as_active`) or discards it immediately, while list
+  returns metadata only and revoke clears the active credential when matching.
+
+Secure-store behavior and fallback/error policy:
+
+- Production uses `OsKeychainCredentialStore` via `keyring` v3: Linux Secret
+  Service (requires a running Secret Service provider such as gnome-keyring or
+  KWallet), macOS Keychain, Windows Credential Manager. Entries are keyed
+  `pdm-auth:<base_url>` and store only the opaque credential JSON.
+- If the OS store is unavailable, operations fail closed with
+  `credential_store_unavailable` or `credential_store_operation_failed`; there
+  is no fallback to plaintext files, localStorage, web storage, environment
+  variables, logs, or crash reports. Tests inject `InMemoryCredentialStore`
+  only.
+- Raw tokens, passwords, and stored credential JSON are never returned by
+  commands, logged, or included in events. `AuthLoginRequest` Debug redacts the
+  password; `AuthStatusResponse`, `AuthApiTokenSummary`, and
+  `StudioEvent::AuthChanged` contain no token material.
+- Bootstrap tokens (`pdp_boot_*`) are not accepted or persisted by Studio and
+  there is no bootstrap command; one-time admin bootstrap remains outside
+  normal Studio login through the PDM admin/operator flow.
+
 ## PDM client usage
 
 `studio-core` exposes the typed PDM client used by Studio backend commands.

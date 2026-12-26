@@ -11,7 +11,14 @@ vi.mock("@tauri-apps/api/event", () => ({
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-import { onStudioEvent, ping, STUDIO_EVENT_CHANNEL, validatePdmConfig } from "./ipc";
+import {
+  authLogin,
+  authStatus,
+  onStudioEvent,
+  ping,
+  STUDIO_EVENT_CHANNEL,
+  validatePdmConfig,
+} from "./ipc";
 
 const mockedInvoke = vi.mocked(invoke);
 const mockedListen = vi.mocked(listen);
@@ -58,6 +65,48 @@ describe("typed Studio IPC wrapper", () => {
     });
     expect(summary.baseUrl).toBe("https://pdm.example.test");
     expect(summary.requestTimeoutMs).toBe(15000);
+  });
+
+  it("invokes auth commands without any token field in the response type", async () => {
+    mockedInvoke.mockResolvedValue({
+      authenticated: true,
+      baseUrl: "https://pdm.example.test",
+      user: {
+        id: 1,
+        username: "alice",
+        email: "alice@example.test",
+        isInstanceAdmin: false,
+        disabled: false,
+        createdAt: "now",
+      },
+      tokenKind: "session",
+      expiresAt: "2099-01-01T00:00:00Z",
+    });
+
+    const status = await authStatus({ baseUrl: "https://pdm.example.test" });
+    expect(mockedInvoke).toHaveBeenCalledWith("auth_status", {
+      request: { baseUrl: "https://pdm.example.test" },
+    });
+    expect(status.authenticated).toBe(true);
+    expect(JSON.stringify(status)).not.toContain("pdp_");
+
+    mockedInvoke.mockResolvedValue({
+      authenticated: true,
+      baseUrl: "https://pdm.example.test",
+      tokenKind: "session",
+    });
+    await authLogin({
+      connection: { baseUrl: "https://pdm.example.test" },
+      username: "alice",
+      password: "secret-password",
+    });
+    expect(mockedInvoke).toHaveBeenLastCalledWith("auth_login", {
+      request: {
+        connection: { baseUrl: "https://pdm.example.test" },
+        username: "alice",
+        password: "secret-password",
+      },
+    });
   });
 
   it("subscribes to backend events on the Studio event channel", async () => {

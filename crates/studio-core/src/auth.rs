@@ -51,6 +51,10 @@ impl From<&str> for SecretString {
 /// credential store instead of a static in-memory token.
 pub trait TokenProvider: Send + Sync {
     fn token(&self) -> Option<SecretString>;
+
+    /// Optional hook invoked by the PDM client when an authenticated request
+    /// receives HTTP 401 so session storage can be invalidated safely.
+    fn on_unauthorized(&self) {}
 }
 
 /// Static token provider for tests, command wrappers, and simple sessions.

@@ -7,16 +7,26 @@
 
 pub mod auth;
 pub mod config;
+pub mod credentials;
 pub mod error;
 pub mod pdm;
+pub mod session;
 
 pub use auth::{
     no_token_provider, static_token_provider, SecretString, SharedTokenProvider,
     StaticTokenProvider, TokenProvider,
 };
 pub use config::{ConfigError, PdmClientConfig, PdmClientConfigBuilder};
+pub use credentials::{
+    shared_credential_store, CredentialStore, CredentialStoreError, InMemoryCredentialStore,
+    OsKeychainCredentialStore, DEFAULT_KEYCHAIN_SERVICE,
+};
 pub use error::{ApiErrorBody, ApiErrorEnvelope, PdmError, TransportErrorKind};
 pub use pdm::PdmClient;
+pub use session::{
+    credential_store_key, AuthApiToken, AuthError, AuthManager, AuthStatus, AuthStatusReason,
+    AuthTokenKind,
+};
 
 /// Product name shown in diagnostics and backend handshakes.
 pub const PRODUCT_NAME: &str = "Parametron Studio";
