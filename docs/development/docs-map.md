@@ -40,6 +40,9 @@ design manifest live in `parametron-docs`:
 | Measured performance benchmarks, budgets, and diagnostics guide | [Performance Benchmarks](performance-benchmarks.md) |
 | Desktop packaging, release artifacts, signing/update boundary ADR | [ADR 0011](../decisions/0011-desktop-packaging-release-artifacts-and-update-boundary.md) |
 | Packaging, artifact naming, smoke checks, and release workflow guide | [Release Packaging Guide](release-packaging.md) |
+| Typed Tauri IPC command/event transport contract | [ADR 0012](../decisions/0012-typed-tauri-ipc-and-event-transport.md) |
+| Phase closure audit checklist and validation evidence | [Phase Closure Audit](phase-closure-audit.md) |
+| Future 3D/Office/PDF viewer and PR approval extension boundaries | [Future Viewer and Approval Boundaries](future-viewers-and-approvals.md) |
 
 ## Ownership notes
 

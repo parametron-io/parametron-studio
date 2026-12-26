@@ -23,7 +23,7 @@ client fast, deterministic, and honest about its PDM/Engine boundaries.
   repeatable startup/UI/memory/cache benchmarks and measurable budgets rather
   than subjective claims.
 
-## Test layers (implemented as Phase tasks land)
+## Test layers
 
 ```text
 +-------------------------------------------------------------+
@@ -41,9 +41,9 @@ client fast, deterministic, and honest about its PDM/Engine boundaries.
 +-------------------------------------------------------------+
 ```
 
-### Current scaffold layer
+### Implemented hermetic layers
 
-The scaffold provides hermetic checks with no external services:
+The default suite is hermetic with no external services:
 
 - Rust unit/integration tests for `studio-core`: product identity,
   configuration validation/URL policy, redaction helpers, auth token wrapper,
@@ -134,12 +134,16 @@ The scaffold provides hermetic checks with no external services:
   install smoke). GUI startup/memory measurement remains the documented headless
   deviation in Performance Benchmarks.
 - Rust unit tests for `studio-ipc` typed request/response/error/event serde
-  contracts (including credential-free auth DTOs and `auth-changed` events) and
-  `studio-desktop` `ping`/`validate_pdm_config`/`auth_*` command success and
-  stable-error paths (no display server or Tauri runtime needed).
-- Frontend Vitest tests for the typed `ipc` wrapper (mocked Tauri `invoke`/
-  `listen` contract, including PDM config validation and auth command types
-  with no token fields) and the `App` shell backend handshake/error states.
+  contracts (credential-free auth/browse/workspace/notifications/workflow/CAD/
+  diagnostics DTOs, optional `details`/`requestId`, tagged events) and
+  `studio-desktop` command mapping/state tests (`ping`, config validation,
+  auth/session, browse, workspace, notifications, workflow, CAD config/launch,
+  diagnostics record/export) against local fake servers (no display server or
+  Tauri runtime needed).
+- Frontend Vitest tests for typed wrappers (`ipc`, `browse`, `workspace`,
+  `notifications`, `workflow`, `cad`, `diagnostics`, `toast`) with mocked Tauri
+  `invoke`/`listen`, `App` shell connection/auth/event/shortcut/focus/offline/
+  diagnostics UX, feature screens, and performance budgets.
 - Bootstrap documentation/link checks with
   `nix develop --command python3 scripts/check_repository.py`.
 
@@ -156,33 +160,44 @@ nix develop --command cargo clippy --workspace --all-targets -- -D warnings
 nix develop --command cargo test --workspace
 nix develop --command cargo build --workspace
 nix develop --command python3 scripts/check_repository.py
+nix develop --command python3 scripts/check_accessibility.py
+nix develop --command python3 scripts/run_benchmarks.py
+nix develop --command python3 scripts/build_release.py --plan --bundles deb --verify-version 0.1.0
 ```
 
 CI job `Studio test suite` runs these checks (with Markdown-only PR skip) and
 matches the repository ruleset required check context.
 
-### Planned Phase layers
+### Opt-in and boundary verification
 
-- Rust unit/integration tests for PDM API client/error mapping, token storage
-  abstractions, content-addressed cache (atomic writes, checksum verification,
-  concurrency, GC), SSE reconnect/ordering, and safe CAD process launching.
-- Frontend component/unit tests for project/repository browser, diffs,
-  checkout/check-in flows, notifications/inbox, WorkItems/attachments/PR review
-  foundations, and UX quality gates.
-- Contract tests against a local fake PDM HTTP/SSE server for request/response
-  shapes, stable error envelopes, pagination/filtering, auth header injection,
-  presigned upload/download flow, and SSE reconnect.
-- Explicit opt-in real PDM integration (requires a reachable PDM test
-  instance/credentials) and packaged desktop smoke tests.
-- Performance/accessibility budgets: startup time, memory, large tree/list
-  virtualization, cache hit/miss throughput, and keyboard navigation.
+- **Real PDM integration (explicit opt-in):** the ignored
+  `workspace::tests::real_pdm_checkout_release_smoke` test runs only with
+  `PARAMETRON_STUDIO_REAL_PDM_URL`, `PARAMETRON_STUDIO_REAL_PDM_TOKEN`,
+  `PARAMETRON_STUDIO_REAL_PDM_REPO_ID`, and `PARAMETRON_STUDIO_REAL_PDM_PATH`
+  (optional `PARAMETRON_STUDIO_REAL_PDM_ALLOW_INSECURE_HTTP=1`). It checks out
+  one path, verifies materialization, and releases locks. It was not run during
+  the Phase validation environment because no live instance/credentials were
+  available; this is a documented non-blocking boundary in
+  [Phase Closure Audit](phase-closure-audit.md).
+- **Performance:** `scripts/run_benchmarks.py` enforces headless Rust core +
+  frontend interaction budgets documented in
+  [Performance Benchmarks](performance-benchmarks.md); packaged GUI
+  startup/memory measurement remains the documented headless deviation.
+- **Packaging/release:** `scripts/build_release.py` version/icon/plan/tests-only
+  validation; `scripts/smoke_release_artifact.py` Linux `.deb` packaged smoke
+  (verified locally/CI) plus structural checks for other targets; release
+  workflow YAML parses and macOS/Windows bundle jobs are configured for native
+  runners with documented manual OS install/GUI smoke (unsigned non-claim).
+- **Future viewer/approval phases:** not implemented; test guidance and
+  extension boundaries are in
+  [Future Viewer and Approval Extension Boundaries](future-viewers-and-approvals.md).
 
 ## Verification commands
 
 The canonical current commands are listed under
-[Current scaffold layer](#current-scaffold-layer). As each Phase task lands,
-update this document and [Local Development](local-development.md) with new
-focused and full commands, and keep CI job `Studio test suite` aligned with the
-repository ruleset required check context. Do not replace the hermetic default
-suite with external PDM/network/CAD dependencies; opt-in integration tests must
-be explicit and documented.
+[Implemented hermetic layers](#implemented-hermetic-layers). Keep
+`Studio test suite` CI aligned with the repository ruleset required check
+context and update this document when tests/commands change. Do not replace the
+hermetic default suite with external PDM/network/CAD dependencies; opt-in
+integration tests must be explicit and documented. Exact Phase validation
+commands/results are recorded in [Phase Closure Audit](phase-closure-audit.md).

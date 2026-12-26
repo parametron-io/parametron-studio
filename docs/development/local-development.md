@@ -20,13 +20,14 @@ direnv allow
 
 The devShell supplies Rust (`rustc`, `cargo`, `rustfmt`, `clippy`), Node.js,
 pnpm, Python, git, pkg-config, OpenSSL, and Linux Tauri dependencies (GTK/WebKit/
-libsoup and related libraries). Version commands are printed by the shell hook.
+libsoup and related libraries, plus `xz` for the Tauri CLI native binding). Version commands are printed by the shell hook.
 
-## Scaffold and verification
+## Build and verification
 
-The repository now contains a scaffolded Tauri v2 desktop shell, Rust workspace,
-and React/TypeScript/Vite frontend. Install frontend dependencies once (or
-after `package.json` changes), then run the hermetic verification commands:
+The repository contains the implemented Studio desktop foundation (Tauri v2
+shell, Rust workspace, React/TypeScript/Vite frontend). Install frontend
+dependencies once (or after `package.json` changes), then run the hermetic
+verification commands:
 
 ```bash
 # Frontend dependencies (lockfile committed)
@@ -44,8 +45,13 @@ nix develop --command cargo clippy --workspace --all-targets -- -D warnings
 nix develop --command cargo test --workspace
 nix develop --command cargo build --workspace
 
-# Repository documentation/bootstrap checks
+# Repository documentation/bootstrap and accessibility checks
 nix develop --command python3 scripts/check_repository.py
+nix develop --command python3 scripts/check_accessibility.py
+
+# Documented performance budgets + release packaging plan
+nix develop --command python3 scripts/run_benchmarks.py
+nix develop --command python3 scripts/build_release.py --plan --bundles deb --verify-version 0.1.0
 ```
 
 `cargo build --workspace` compiles the Tauri desktop binary for the host
@@ -118,7 +124,8 @@ let tree = client.list_repository_tree(1, &RepoTreeQuery::default()).await?;
 
 For local PDM over HTTP, explicitly build with
 `.allow_insecure_http(true)`. Never put tokens in frontend storage or logs;
-Task #3/auth UI will supply the token provider from the OS credential store.
+`AuthManager`/Tauri auth commands supply the token provider from the OS
+credential store.
 The client exposes typed endpoint methods for projects/repositories/lifecycle,
 browsing/commits/diffs, checkout/check-in/locks/object targets, notifications/
 outbox/delivery observations, WorkItems/attachments, pull requests/reviews,
@@ -263,16 +270,36 @@ The staged artifacts, `SHA256SUMS`, and `release-manifest.json` land in
 versioning, target prerequisites, artifact naming, signing/update boundaries,
 and the tag/manual release workflow.
 
+## Opt-in real PDM integration and Phase validation
+
+The hermetic default suite needs no external services. To run the opt-in real
+PDM checkout/release smoke against a reachable PDM test instance:
+
+```bash
+PARAMETRON_STUDIO_REAL_PDM_URL=https://pdm.example.test \
+PARAMETRON_STUDIO_REAL_PDM_TOKEN=<token> \
+PARAMETRON_STUDIO_REAL_PDM_REPO_ID=<repo-id> \
+PARAMETRON_STUDIO_REAL_PDM_PATH=<repo/path> \
+nix develop --command cargo test -p studio-core workspace::tests::real_pdm_checkout_release_smoke -- --ignored
+```
+
+Set `PARAMETRON_STUDIO_REAL_PDM_ALLOW_INSECURE_HTTP=1` only for local HTTP PDM.
+It was not executed during Phase validation because no live instance/credentials
+were available (non-blocking boundary recorded in
+[Phase Closure Audit](phase-closure-audit.md)). Full Phase validation commands
+and measured results live there and in
+[Performance Benchmarks](performance-benchmarks.md).
+
 ## Application layout
 
 ```text
 Cargo.toml                     Rust workspace root
-crates/studio-core/            UI-independent domain foundation (future PDM client, config, cache)
-crates/studio-ipc/             typed Tauri command/event IPC contract and serde types
-apps/desktop/src-tauri/        Tauri v2 runtime shell, capabilities, icons, and platform integration
-apps/desktop/web/              React/TypeScript/Vite UI (pnpm, Vitest, ESLint)
-docs/                          Repository-local development docs and ADRs
-scripts/                       Bootstrap/validation and release helpers
+crates/studio-core/            PDM client/config/auth/cache/browse/workspace/notifications/workflow/CAD/diagnostics services + benchmark example
+crates/studio-ipc/             typed Tauri command/event IPC contract and serde types (ADR 0012)
+apps/desktop/src-tauri/        Tauri v2 shell, states/commands, capabilities, bundle metadata, icons, panic hook
+apps/desktop/web/              React/TypeScript/Vite UI (pnpm, Vitest, ESLint; features/lib/components/test)
+docs/                          Development guides, Phase closure audit, extension boundaries, ADRs 0001–0012
+scripts/                       Repository/accessibility/benchmark/release checks and packaging helpers
 ```
 
 ### Running the desktop shell locally
@@ -286,19 +313,21 @@ nix develop --command pnpm --dir apps/desktop/web tauri dev
 ```
 
 `tauri.conf.json` uses `../web` as the frontend root and `../web/dist` as the
-production frontend distribution. The Rust shell exposes the scaffold `ping`
-command and `studio://event` backend-ready event through `studio-ipc`; no
-credentials, network calls, or OS privileged operations cross the scaffold IPC
-boundary.
+production frontend distribution. The Rust shell registers typed commands
+(ping/config/auth/browse/workspace/notifications/workflow/CAD/diagnostics) and
+typed `studio://event` events through `studio-ipc`; long-lived credentials
+never cross IPC (see ADR 0003/0012).
 
 ## Configuration and runtime data
 
-Studio is a desktop client, not a server. Runtime configuration will include
-the PDM base URL and user-selected local workspace paths; credentials are kept
-in the OS-secure credential store via the Rust backend, never in the web
-frontend or logs. The local content cache follows the PDM design contract:
-`~/.parametron/cache/<sha256>` with content-addressed, integrity-checked
-entries and platform-appropriate path resolution owned by Rust.
+Studio is a desktop client, not a server. Non-secret local settings include the
+PDM base URL/connection opt-in (localStorage) and user-selected workspace/CAD
+paths; access tokens and passwords are kept only in the OS-secure credential
+store via the Rust backend, never in the web frontend or logs. Runtime data:
+`~/.parametron/cache/<sha256>` (content-addressed cache, pins, GC),
+`~/.parametron/studio/cad-apps.json` (CAD launch config), and
+`~/.parametron/studio/diagnostics-export.log` (redacted diagnostics export).
+Workspace working trees/metadata live under user-selected workspace folders.
 
 For PDM server setup and API workflows, see the
 [parametron-pdm Production Operations Runbook](https://github.com/parametron-io/parametron-pdm/blob/main/docs/development/production-operations-runbook.md)
@@ -311,3 +340,5 @@ in the PDM repository. Studio never embeds PDM or Engine binaries.
 - [Testing Strategy](testing-strategy.md)
 - [Documentation Map](docs-map.md)
 - [ADR 0001: Desktop stack decision](../decisions/0001-tauri-v2-rust-react-web-frontend.md)
+- [Phase Closure Audit](phase-closure-audit.md)
+- [Future Viewer and Approval Extension Boundaries](future-viewers-and-approvals.md)
