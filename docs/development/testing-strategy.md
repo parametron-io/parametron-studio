@@ -105,6 +105,16 @@ The scaffold provides hermetic checks with no external services:
   WorkItemsWorkspace create diagnostics, comments/relations/links, attachment
   upload/download/delete/quota errors, PR review/release conflict resolution
   and approval policy details, RBAC/empty/sign-in states.
+- CAD launch Rust tests use fake executable scripts/temp workspaces: config
+  validation/roundtrip and duplicate-extension/version/platform rejection;
+  argument safety with spaces/shell metacharacters and no injected files;
+  environment minimization (PARAMETRON/AWS/PDM secrets absent, allowlisted
+  PATH/LANG/DISPLAY present); detached launch returns before child completion;
+  missing workspace/tracked/local file, unsupported extension, missing binary,
+  relative/non-executable command, invalid config, and OS/default platform
+  resolution errors. Desktop test covers CAD config get/save validation and
+  missing/relative workspace errors; IPC/frontend tests cover CAD DTOs/wrappers
+  and WorkspacePanel Open in CAD/CAD settings.
 - Rust unit tests for `studio-ipc` typed request/response/error/event serde
   contracts (including credential-free auth DTOs and `auth-changed` events) and
   `studio-desktop` `ping`/`validate_pdm_config`/`auth_*` command success and

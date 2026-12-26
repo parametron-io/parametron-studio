@@ -6,6 +6,12 @@ vi.mock("../../lib/browse", () => ({
   browseRepositories: vi.fn(),
 }));
 
+vi.mock("../../lib/cad", () => ({
+  cadConfigGet: vi.fn(),
+  cadConfigSave: vi.fn(),
+  cadOpenWorkspaceFile: vi.fn(),
+}));
+
 vi.mock("../../lib/workspace", () => ({
   workspaceAppend: vi.fn(),
   workspaceCheckin: vi.fn(),
@@ -18,6 +24,7 @@ vi.mock("../../lib/workspace", () => ({
 }));
 
 import { browseProjects, browseRepositories, type BrowseProject, type BrowseRepository } from "../../lib/browse";
+import { cadConfigGet, cadConfigSave, cadOpenWorkspaceFile } from "../../lib/cad";
 import {
   workspaceAppend,
   workspaceCheckin,
@@ -103,6 +110,26 @@ describe("WorkspacePanel checkout, check-in, and lock workflows", () => {
   beforeEach(() => {
     window.localStorage.clear();
     vi.clearAllMocks();
+    vi.mocked(cadConfigGet).mockResolvedValue({ version: 1, applications: [] });
+    vi.mocked(cadConfigSave).mockResolvedValue({
+      version: 1,
+      applications: [
+        {
+          id: "freecad",
+          name: "FreeCAD",
+          extensions: ["fcstd"],
+          platforms: { linux: { command: "/usr/bin/freecad", args: ["{file}"] } },
+        },
+      ],
+    });
+    vi.mocked(cadOpenWorkspaceFile).mockResolvedValue({
+      applicationId: "freecad",
+      applicationName: "FreeCAD",
+      filePath: "parts/a.FCStd",
+      program: "/usr/bin/freecad",
+      args: ["/tmp/workspace/files/parts/a.FCStd"],
+      pid: 4242,
+    });
     vi.mocked(browseProjects).mockResolvedValue({ projects });
     vi.mocked(browseRepositories).mockResolvedValue({ repositories });
     vi.mocked(workspaceLoad).mockResolvedValue({
@@ -338,6 +365,59 @@ describe("WorkspacePanel checkout, check-in, and lock workflows", () => {
     expect(alert).toHaveTextContent("lock_expired");
     expect(alert).toHaveTextContent(/lock lease expired/);
     expect(workspaceCheckin).toHaveBeenCalled();
+  });
+
+  it("opens checked-out workspace files in CAD and manages CAD launch settings", async () => {
+    vi.mocked(workspaceLoad).mockResolvedValue({
+      exists: true,
+      metadata,
+      changes: [],
+    });
+    render(<WorkspacePanel connection={connection} authenticated />);
+    await screen.findByRole("option", { name: "part" });
+    fireEvent.change(screen.getByLabelText("Workspace folder"), { target: { value: root } });
+    fireEvent.click(screen.getByRole("button", { name: "Load workspace" }));
+    await screen.findByText("Workspace state");
+
+    const openButtons = await screen.findAllByRole("button", { name: "Open in CAD" });
+    fireEvent.click(openButtons[0]);
+    await waitFor(() => {
+      expect(cadOpenWorkspaceFile).toHaveBeenCalledWith({
+        workspaceRoot: root,
+        path: "parts/a.FCStd",
+      });
+    });
+    expect(await screen.findByText(/Opened parts\/a.FCStd in FreeCAD \(pid 4242\)/)).toBeInTheDocument();
+
+    vi.mocked(cadOpenWorkspaceFile).mockRejectedValueOnce({
+      code: "workspace_file_not_checked_out",
+      message: "missing",
+    });
+    fireEvent.click(openButtons[0]);
+    expect(await screen.findByRole("alert")).toHaveTextContent("workspace_file_not_checked_out");
+    expect(screen.getByRole("alert")).toHaveTextContent("not checked out locally");
+
+    fireEvent.click(screen.getByRole("button", { name: "CAD settings" }));
+    await waitFor(() => expect(cadConfigGet).toHaveBeenCalled());
+    const editor = await screen.findByLabelText("CAD launch config JSON");
+    await waitFor(() => expect(editor).toHaveValue(JSON.stringify({ version: 1, applications: [] }, null, 2)));
+    const config = {
+      version: 1,
+      applications: [
+        {
+          id: "freecad",
+          name: "FreeCAD",
+          extensions: ["fcstd"],
+          platforms: { linux: { command: "/usr/bin/freecad", args: ["{file}"] } },
+        },
+      ],
+    };
+    fireEvent.change(editor, { target: { value: JSON.stringify(config) } });
+    fireEvent.click(screen.getByRole("button", { name: "Save CAD settings" }));
+    await waitFor(() => {
+      expect(cadConfigSave).toHaveBeenCalledWith({ config });
+    });
+    expect(await screen.findByText("CAD launch configuration saved.")).toBeInTheDocument();
   });
 
   it("shows a sign-in prompt when unauthenticated", () => {

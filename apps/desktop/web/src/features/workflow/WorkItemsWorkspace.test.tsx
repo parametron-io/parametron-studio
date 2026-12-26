@@ -324,6 +324,7 @@ describe("WorkItemsWorkspace WorkItem, attachment, and pull-request flows", () =
   it("uploads, downloads through cache, deletes metadata, and presents attachment errors", async () => {
     render(<WorkItemsWorkspace connection={connection} authenticated />);
     await screen.findByText("Bearing overheating");
+    await screen.findByText("first comment");
     fireEvent.click(screen.getByRole("button", { name: "Download to cache" }));
     expect(await screen.findByLabelText("Attachment preview")).toHaveTextContent(
       "attachment-content",
