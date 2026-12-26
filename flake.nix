@@ -27,6 +27,7 @@
           pkgs.gtk3
           pkgs.webkitgtk_4_1
           pkgs.libsoup_3
+          pkgs.xz
           pkgs.librsvg
           pkgs.glib
           pkgs.cairo
@@ -36,6 +37,9 @@
         ];
 
         shellHook = ''
+          # Tauri CLI's native binding links against liblzma; expose the Nix
+          # library path so CLI commands (info/icon/build) work inside the shell.
+          export LD_LIBRARY_PATH=${pkgs.xz.out}/lib
           echo "Parametron Studio dev shell"
           echo "Rust: $(rustc --version)"
           echo "Cargo: $(cargo --version)"

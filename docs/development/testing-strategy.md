@@ -124,6 +124,15 @@ The scaffold provides hermetic checks with no external services:
   `scripts/check_accessibility.py` checks documented contrast pairs and required
   ARIA/focus markers; `scripts/run_benchmarks.py` enforces documented budgets
   (headless webview startup deviation recorded in Performance Benchmarks).
+- Packaging/release tests: `build_release.py --plan` version/icon/config
+  validation; local Linux `tauri build --ci --no-sign --bundles deb` staging,
+  normalized names, `SHA256SUMS`, sorted manifest, and `smoke_release_artifact.py`
+  metadata/arch/desktop-entry/icon/ELF/secret-file checks; `check_repository.py`
+  includes release workflow/scripts/docs/icons; release workflow verify job runs
+  frontend+Rust tests and bundle jobs upload unsigned artifacts (Linux primary
+  verified; macOS/Windows configured for native runners with documented manual OS
+  install smoke). GUI startup/memory measurement remains the documented headless
+  deviation in Performance Benchmarks.
 - Rust unit tests for `studio-ipc` typed request/response/error/event serde
   contracts (including credential-free auth DTOs and `auth-changed` events) and
   `studio-desktop` `ping`/`validate_pdm_config`/`auth_*` command success and

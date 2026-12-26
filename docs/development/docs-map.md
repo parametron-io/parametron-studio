@@ -38,6 +38,8 @@ design manifest live in `parametron-docs`:
 | Local CAD application launch configuration and safety guide | [CAD Application Launch Guide](cad-application-launch.md) |
 | Desktop UX hardening, performance budgets, accessibility, diagnostics ADR | [ADR 0010](../decisions/0010-desktop-ux-hardening-budgets-accessibility-diagnostics.md) |
 | Measured performance benchmarks, budgets, and diagnostics guide | [Performance Benchmarks](performance-benchmarks.md) |
+| Desktop packaging, release artifacts, signing/update boundary ADR | [ADR 0011](../decisions/0011-desktop-packaging-release-artifacts-and-update-boundary.md) |
+| Packaging, artifact naming, smoke checks, and release workflow guide | [Release Packaging Guide](release-packaging.md) |
 
 ## Ownership notes
 

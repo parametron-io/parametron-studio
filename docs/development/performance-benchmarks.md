@@ -45,10 +45,12 @@ that token/URL/signature markers are absent from exported JSONL.
 Full Tauri desktop window/webview startup time and process working-set memory cannot
 be measured reproducibly in headless CI (no display server / webview process). This
 task establishes and measures the headless Rust core startup/memory boundaries plus
-frontend interaction render budgets; full packaged application startup/memory
-benchmarks are explicitly deferred to the packaging/platform-validation task (#12),
-where platform runners can launch the bundled application. No measured budget is
-currently failing or waived.
+frontend interaction render budgets. Packaging task #12 added real Linux `.deb`
+artifact building and packaged smoke checks (`scripts/smoke_release_artifact.py`,
+verified locally/CI), but launching the packaged GUI under a display/Xvfb for
+startup/memory numbers remains an explicit deviation; follow-up is a platform-runner
+GUI smoke/benchmark job (macOS/Windows runners and/or Xvfb) rather than a headless
+claim. No measured budget is currently failing or waived.
 
 ## Responsiveness and large-data work
 
