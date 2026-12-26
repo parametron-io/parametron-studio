@@ -23,10 +23,13 @@ application shell, Rust workspace (`studio-core`, `studio-ipc`,
 `studio-desktop`), React/TypeScript/Vite web frontend, typed IPC boundary, and
 CI verification. `studio-core` now provides typed PDM client configuration,
 auth token boundary, request primitives, endpoint models, typed error envelope,
-safe-GET retry policy, presigned transfer helpers, and redacted errors.
-Authentication UI/token storage, local cache, browsing UI, checkout flows,
-notifications UI, WorkItems/PR screens, CAD launching, and packaging are added
-by the following Phase tasks.
+safe-GET retry policy, presigned transfer helpers, redacted errors, OS-secure
+credential storage, and the Rust-side `AuthManager` session/API-token
+lifecycle. Tauri IPC exposes credential-free `auth_*` commands/events for
+login/logout/status/session validation/token issue-list-revoke; raw tokens
+never enter the webview or browser storage. Local cache, browsing UI, checkout
+flows, notifications UI, WorkItems/PR screens, CAD launching, and packaging
+are added by the following Phase tasks.
 
 ## Technology
 
@@ -53,6 +56,7 @@ Studio phases on top of this foundation.
 - [Testing Strategy](docs/development/testing-strategy.md)
 - [ADR 0001: Tauri v2, Rust backend, React/TypeScript/Vite frontend](docs/decisions/0001-tauri-v2-rust-react-web-frontend.md)
 - [ADR 0002: Typed PDM API Client, Configuration, and Error Boundary](docs/decisions/0002-pdm-api-client-boundary.md)
+- [ADR 0003: Authentication Session and OS-Secure Credential Boundary](docs/decisions/0003-authentication-session-and-credential-boundary.md)
 
 Canonical product documentation stays in
 [`parametron-docs`](https://github.com/parametron-io/parametron-docs):

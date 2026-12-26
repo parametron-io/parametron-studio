@@ -280,6 +280,9 @@ impl PdmClient {
             .get("x-request-id")
             .and_then(|value| value.to_str().ok())
             .map(str::to_string);
+        if status == 401 && auth == RequestAuth::Bearer {
+            self.tokens.on_unauthorized();
+        }
         let bytes = response.bytes().await.map_err(map_reqwest_error)?;
         if (200..300).contains(&status) {
             if bytes.is_empty() {

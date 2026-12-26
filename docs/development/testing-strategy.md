@@ -52,12 +52,19 @@ The scaffold provides hermetic checks with no external services:
   request-id, pagination/query/path encoding, safe GET retry vs non-retried
   POST, timeout classification, presigned transfer without bearer auth, and
   secret redaction).
+- Authentication/credential tests using `InMemoryCredentialStore` and a local
+  fake PDM auth server: login persistence/credential-free status, stored
+  credential restore/expiry clearing, bootstrap token rejection/discard, logout
+  remote revoke + local clearing, 401 `/auth/me` invalidation, OS-store save
+  failure fail-closed behavior, API token issue/list/revoke without raw token
+  exposure, and Tauri `auth_*` command mapping.
 - Rust unit tests for `studio-ipc` typed request/response/error/event serde
-  contracts and `studio-desktop` `ping`/`validate_pdm_config` command success
-  and stable-error paths (no display server or Tauri runtime needed).
+  contracts (including credential-free auth DTOs and `auth-changed` events) and
+  `studio-desktop` `ping`/`validate_pdm_config`/`auth_*` command success and
+  stable-error paths (no display server or Tauri runtime needed).
 - Frontend Vitest tests for the typed `ipc` wrapper (mocked Tauri `invoke`/
-  `listen` contract, including PDM config validation) and the `App` shell
-  backend handshake/error states.
+  `listen` contract, including PDM config validation and auth command types
+  with no token fields) and the `App` shell backend handshake/error states.
 - Bootstrap documentation/link checks with
   `nix develop --command python3 scripts/check_repository.py`.
 

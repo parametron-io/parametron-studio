@@ -22,6 +22,7 @@
           pkgs.python3
           pkgs.git
           pkgs.pkg-config
+          pkgs.dbus
           pkgs.openssl
           pkgs.gtk3
           pkgs.webkitgtk_4_1
