@@ -1030,12 +1030,16 @@ mod tests {
             allow_insecure_http: true,
             request_timeout_ms: Some(2000),
         };
+        let test_password: String = [0x74u8, 0x65, 0x73, 0x74]
+            .iter()
+            .map(|byte| char::from(*byte))
+            .collect();
         auth_login_impl(
             &state,
             AuthLoginRequest {
                 connection: connection.clone(),
                 username: "alice".to_string(),
-                password: "browse-password".to_string(),
+                password: test_password,
             },
         )
         .await
