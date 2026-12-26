@@ -32,6 +32,13 @@ vi.mock("./lib/workspace", () => ({
   workspaceTransferLock: vi.fn(),
 }));
 
+vi.mock("./lib/diagnostics", () => ({
+  diagnosticsExport: vi.fn(),
+  diagnosticsEntries: vi.fn(),
+  reportDiagnostic: vi.fn(),
+  reportFrontendError: vi.fn(),
+}));
+
 vi.mock("./lib/notifications", () => ({
   notificationsList: vi.fn(),
   notificationsMarkRead: vi.fn(),
@@ -59,6 +66,7 @@ vi.mock("./lib/workflow", () => ({
 }));
 
 import { App } from "./App";
+import { diagnosticsExport } from "./lib/diagnostics";
 import { browseProjects } from "./lib/browse";
 import { authLogin, authStatus, onStudioEvent, ping } from "./lib/ipc";
 
@@ -79,6 +87,11 @@ describe("App shell and PDM connection/auth boundary", () => {
       echo: "web",
     });
     mockedOnStudioEvent.mockResolvedValue(() => undefined);
+    vi.mocked(diagnosticsExport).mockResolvedValue({
+      path: "/tmp/studio-diagnostics.log",
+      entries: 2,
+      bytes: 120,
+    });
     mockedBrowseProjects.mockResolvedValue({ projects: [] });
     mockedAuthStatus.mockResolvedValue({
       authenticated: true,
@@ -212,6 +225,45 @@ describe("App shell and PDM connection/auth boundary", () => {
       "aria-selected",
       "true",
     );
+  });
+
+  it("supports keyboard shortcuts, focus management, offline banner, and diagnostics export", async () => {
+    render(<App />);
+    await screen.findByText(/Signed in as/);
+    const heading = screen.getByRole("heading", { name: "Repository browser" });
+    expect(heading).toHaveAttribute("tabindex", "-1");
+    expect(screen.getByRole("link", { name: "Skip to main content" })).toHaveAttribute(
+      "href",
+      "#studio-main",
+    );
+
+    fireEvent.keyDown(window, { key: "3", altKey: true });
+    expect(
+      await screen.findByRole("heading", { name: "Notification inbox" }),
+    ).toBeVisible();
+    await waitFor(() => {
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: "Notification inbox" }),
+      );
+    });
+    expect(
+      screen.getByRole("button", { name: "Notifications" }),
+    ).toHaveAttribute("aria-keyshortcuts", "Alt+3");
+
+    fireEvent(window, new Event("offline"));
+    expect(await screen.findByText(/You are offline/)).toBeInTheDocument();
+    fireEvent(window, new Event("online"));
+    await waitFor(() => {
+      expect(screen.queryByText(/You are offline/)).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Export diagnostics" }));
+    await waitFor(() => {
+      expect(diagnosticsExport).toHaveBeenCalledWith({});
+    });
+    expect(
+      await screen.findByText(/Diagnostics exported \(2 entries\): \/tmp\/studio-diagnostics\.log/),
+    ).toBeInTheDocument();
   });
 
   it("surfaces connection errors without crashing the shell", async () => {

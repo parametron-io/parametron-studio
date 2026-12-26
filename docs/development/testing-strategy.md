@@ -115,6 +115,15 @@ The scaffold provides hermetic checks with no external services:
   resolution errors. Desktop test covers CAD config get/save validation and
   missing/relative workspace errors; IPC/frontend tests cover CAD DTOs/wrappers
   and WorkspacePanel Open in CAD/CAD settings.
+- UX/diagnostics tests: ToastHost bounded/auto-dismiss/dismiss; App Alt+1–4
+  shortcuts, skip link, heading focus, offline banner, diagnostics export toast;
+  diagnostics frontend wrappers verifying only classified metadata is reported;
+  Rust diagnostics sanitization/ring buffer/redacted export tests; desktop
+  diagnostics record/export/request-correlation tests; IPC requestId/diagnostics
+  DTO tests; frontend performance.test.tsx virtual list 10k/toast 200 budgets.
+  `scripts/check_accessibility.py` checks documented contrast pairs and required
+  ARIA/focus markers; `scripts/run_benchmarks.py` enforces documented budgets
+  (headless webview startup deviation recorded in Performance Benchmarks).
 - Rust unit tests for `studio-ipc` typed request/response/error/event serde
   contracts (including credential-free auth DTOs and `auth-changed` events) and
   `studio-desktop` `ping`/`validate_pdm_config`/`auth_*` command success and

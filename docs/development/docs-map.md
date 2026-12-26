@@ -36,6 +36,8 @@ design manifest live in `parametron-docs`:
 | WorkItem, attachment, and pull-request workflow guide | [Work Items and Pull Requests Guide](work-items-and-pull-requests.md) |
 | Safe local CAD application launch ADR | [ADR 0009](../decisions/0009-safe-local-cad-application-opening.md) |
 | Local CAD application launch configuration and safety guide | [CAD Application Launch Guide](cad-application-launch.md) |
+| Desktop UX hardening, performance budgets, accessibility, diagnostics ADR | [ADR 0010](../decisions/0010-desktop-ux-hardening-budgets-accessibility-diagnostics.md) |
+| Measured performance benchmarks, budgets, and diagnostics guide | [Performance Benchmarks](performance-benchmarks.md) |
 
 ## Ownership notes
 

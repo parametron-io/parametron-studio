@@ -230,6 +230,22 @@ stdio/process group, and a minimal environment allowlist with no credentials.
 See [CAD Application Launch Guide](cad-application-launch.md) for the config
 schema, safety rules, error codes, and verification.
 
+## UX quality, accessibility, benchmarks, and diagnostics
+
+- **Alt+1–4** switches Repository browser, Workspace flows, Notifications, and Work
+  Items; the skip link targets main content and view changes focus the main heading.
+  Offline state shows a banner; connection/auth actions and live notifications use the
+  bounded accessible toast region.
+- Run `nix develop --command python3 scripts/check_accessibility.py` for contrast/
+  ARIA/focus checks and `nix develop --command python3 scripts/run_benchmarks.py` for
+  documented performance budgets and measured baseline results
+  ([Performance Benchmarks](performance-benchmarks.md)).
+- **Export diagnostics** in the connection card writes a redacted JSONL log to
+  `~/.parametron/studio/diagnostics-export.log` (or an explicit absolute/`~/` path
+  via the command) with classified codes, request ids, and sanitized messages only;
+  tokens, secrets, presigned URLs, and raw user content are never included. Rust
+  panic locations are captured without payloads.
+
 ## Application layout
 
 ```text

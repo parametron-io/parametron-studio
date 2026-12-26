@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { memo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 export interface VirtualListProps<T> {
   items: T[];
@@ -14,7 +14,7 @@ export interface VirtualListProps<T> {
 }
 
 /** Fixed-row-height windowed list with desktop keyboard navigation. */
-export function VirtualList<T>({
+function VirtualListInner<T>({
   items,
   ariaLabel,
   emptyMessage = "No items",
@@ -140,3 +140,7 @@ export function VirtualList<T>({
     </div>
   );
 }
+
+
+/** Memoized fixed-row-height windowed list. */
+export const VirtualList = memo(VirtualListInner) as typeof VirtualListInner;
