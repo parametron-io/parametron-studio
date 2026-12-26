@@ -8,12 +8,13 @@ use studio_core::pdm::model::{
     WorkItemQuery, WorkItemRelation, WorkItemReview,
 };
 use studio_core::{
-    AuthError, AuthManager, AuthStatus, AuthStatusReason, AuthTokenKind, BrowseError,
-    BrowseService, CacheConfig, CadApplicationConfig, CadCommandConfig, CadLaunchConfig,
-    CadLaunchError, CadLaunchService, ContentCache, CredentialStore, MaterializeStatus,
-    NotificationError, NotificationService, NotificationStreamEvent, NotificationStreamOptions,
-    OsKeychainCredentialStore, PdmClientConfig, WorkflowError, WorkflowService, Workspace,
-    WorkspaceCheckinOptions, WorkspaceError, WorkspaceLabels, WorkspaceMetadata, WorkspaceService,
+    default_diagnostics_export_path, AuthError, AuthManager, AuthStatus, AuthStatusReason,
+    AuthTokenKind, BrowseError, BrowseService, CacheConfig, CadApplicationConfig, CadCommandConfig,
+    CadLaunchConfig, CadLaunchError, CadLaunchService, ContentCache, CredentialStore,
+    DiagnosticEntry, DiagnosticsLog, MaterializeStatus, NotificationError, NotificationService,
+    NotificationStreamEvent, NotificationStreamOptions, OsKeychainCredentialStore, PdmClientConfig,
+    WorkflowError, WorkflowService, Workspace, WorkspaceCheckinOptions, WorkspaceError,
+    WorkspaceLabels, WorkspaceMetadata, WorkspaceService,
 };
 use studio_ipc::{
     AttachmentDeleteRequest, AttachmentDownloadRequest, AttachmentDownloadResponse,
@@ -28,7 +29,9 @@ use studio_ipc::{
     BrowseProject, BrowseProjectsRequest, BrowseProjectsResponse, BrowseRepositoriesRequest,
     BrowseRepositoriesResponse, BrowseRepository, BrowseTreeEntry, BrowseTreeRequest,
     BrowseTreeResponse, CadApplicationConfigIpc, CadCommandConfigIpc, CadConfigSaveRequest,
-    CadLaunchConfigIpc, CadOpenWorkspaceFileRequest, CadOpenWorkspaceFileResponse, IpcError,
+    CadLaunchConfigIpc, CadOpenWorkspaceFileRequest, CadOpenWorkspaceFileResponse,
+    DiagnosticsEntriesResponse, DiagnosticsEntryIpc, DiagnosticsExportRequest,
+    DiagnosticsExportResponse, DiagnosticsRecordRequest, DiagnosticsRecordResponse, IpcError,
     NotificationIpc, NotificationStreamStateKind, NotificationsListRequest,
     NotificationsListResponse, NotificationsMarkReadRequest, NotificationsMarkReadResponse,
     NotificationsStreamStartRequest, NotificationsStreamStartResponse,
@@ -413,7 +416,11 @@ async fn auth_revoke_api_token(
 }
 
 fn map_browse_error(error: BrowseError) -> IpcError {
-    IpcError::new(error.code(), error.to_string())
+    let request_id = match &error {
+        BrowseError::Pdm(pdm) => pdm.request_id().map(str::to_string),
+        BrowseError::Cache(_) => None,
+    };
+    IpcError::new(error.code(), error.to_string()).with_request_id(request_id)
 }
 
 fn browse_service(
@@ -888,7 +895,11 @@ fn resolve_workspace_root(raw: &str) -> Result<std::path::PathBuf, IpcError> {
 }
 
 fn map_workspace_error(error: WorkspaceError) -> IpcError {
-    IpcError::new(error.code(), error.to_string())
+    let request_id = match &error {
+        WorkspaceError::Pdm(pdm) => pdm.request_id().map(str::to_string),
+        _ => None,
+    };
+    IpcError::new(error.code(), error.to_string()).with_request_id(request_id)
 }
 
 fn workspace_service(
@@ -1296,7 +1307,11 @@ async fn notifications_mark_read_impl(
 }
 
 fn map_notification_error(error: NotificationError) -> IpcError {
-    IpcError::new(error.code(), error.to_string())
+    let request_id = match &error {
+        NotificationError::Pdm(pdm) => pdm.request_id().map(str::to_string),
+        NotificationError::InvalidRequest(_) => None,
+    };
+    IpcError::new(error.code(), error.to_string()).with_request_id(request_id)
 }
 
 fn map_stream_event(event: NotificationStreamEvent) -> Option<StudioEvent> {
@@ -1444,14 +1459,19 @@ fn workflow_service(
 }
 
 fn map_workflow_error(error: WorkflowError) -> IpcError {
+    let request_id = match &error {
+        WorkflowError::Pdm(pdm) => pdm.request_id().map(str::to_string),
+        _ => None,
+    };
     let code = error.code().to_string();
     let message = error.to_string();
-    match error.safe_details() {
+    let ipc_error = match error.safe_details() {
         Some(details) if details.as_object().is_some_and(|map| !map.is_empty()) => {
             IpcError::with_details(code, message, details)
         }
         _ => IpcError::new(code, message),
-    }
+    };
+    ipc_error.with_request_id(request_id)
 }
 
 fn map_work_item_attachment(attachment: WorkItemAttachment) -> WorkItemAttachmentIpc {
@@ -2249,9 +2269,159 @@ fn cad_open_workspace_file(
     cad_open_workspace_file_impl(&state, request)
 }
 
+/// Tauri-managed bounded redacted diagnostics store.
+#[derive(Clone, Default)]
+pub(crate) struct DiagnosticsState {
+    log: Arc<std::sync::Mutex<DiagnosticsLog>>,
+}
+
+impl DiagnosticsState {
+    fn record(
+        &self,
+        level: &str,
+        component: &str,
+        code: &str,
+        message: Option<&str>,
+        request_id: Option<&str>,
+    ) -> u64 {
+        self.log
+            .lock()
+            .expect("diagnostics lock")
+            .record(level, component, code, message, request_id)
+            .sequence
+    }
+
+    fn entries(&self) -> Vec<DiagnosticEntry> {
+        self.log.lock().expect("diagnostics lock").entries()
+    }
+
+    fn export(
+        &self,
+        destination: &std::path::Path,
+    ) -> Result<studio_core::DiagnosticsExport, IpcError> {
+        self.log
+            .lock()
+            .expect("diagnostics lock")
+            .export(destination)
+            .map_err(|error| IpcError::new(error.code(), error.to_string()))
+    }
+}
+
+fn install_diagnostics_panic_hook(state: DiagnosticsState) {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let location = info
+            .location()
+            .map(|location| {
+                format!(
+                    "{}:{}:{}",
+                    location.file(),
+                    location.line(),
+                    location.column()
+                )
+            })
+            .unwrap_or_else(|| "unknown".to_string());
+        // Never capture raw panic payloads: they may contain user content.
+        state
+            .log
+            .lock()
+            .expect("diagnostics lock")
+            .record_panic(&location, "");
+        previous(info);
+    }));
+}
+
+fn map_diagnostic_entry(entry: DiagnosticEntry) -> DiagnosticsEntryIpc {
+    DiagnosticsEntryIpc {
+        sequence: entry.sequence,
+        timestamp: entry.timestamp,
+        level: entry.level,
+        component: entry.component,
+        code: entry.code,
+        message: entry.message,
+        request_id: entry.request_id,
+    }
+}
+
+fn diagnostics_record_impl(
+    state: &DiagnosticsState,
+    request: DiagnosticsRecordRequest,
+) -> Result<DiagnosticsRecordResponse, IpcError> {
+    if request.component.trim().is_empty() || request.code.trim().is_empty() {
+        return Err(IpcError::new(
+            "invalid_request",
+            "component and code are required for diagnostics",
+        ));
+    }
+    let sequence = state.record(
+        request.level.as_deref().unwrap_or("info"),
+        &request.component,
+        &request.code,
+        request.message.as_deref(),
+        request.request_id.as_deref(),
+    );
+    Ok(DiagnosticsRecordResponse {
+        recorded: true,
+        sequence,
+    })
+}
+
+fn diagnostics_entries_impl(state: &DiagnosticsState) -> DiagnosticsEntriesResponse {
+    DiagnosticsEntriesResponse {
+        entries: state
+            .entries()
+            .into_iter()
+            .map(map_diagnostic_entry)
+            .collect(),
+    }
+}
+
+fn diagnostics_export_impl(
+    state: &DiagnosticsState,
+    request: DiagnosticsExportRequest,
+) -> Result<DiagnosticsExportResponse, IpcError> {
+    let destination = match request.destination {
+        Some(raw) => resolve_local_file_path(&raw)?,
+        None => default_diagnostics_export_path()
+            .map_err(|error| IpcError::new(error.code(), error.to_string()))?,
+    };
+    let export = state.export(&destination)?;
+    Ok(DiagnosticsExportResponse {
+        path: destination.to_string_lossy().to_string(),
+        entries: export.entries,
+        bytes: export.bytes,
+    })
+}
+
+#[tauri::command]
+fn diagnostics_record(
+    state: tauri::State<'_, DiagnosticsState>,
+    request: DiagnosticsRecordRequest,
+) -> Result<DiagnosticsRecordResponse, IpcError> {
+    diagnostics_record_impl(&state, request)
+}
+
+#[tauri::command]
+fn diagnostics_entries(
+    state: tauri::State<'_, DiagnosticsState>,
+) -> Result<DiagnosticsEntriesResponse, IpcError> {
+    Ok(diagnostics_entries_impl(&state))
+}
+
+#[tauri::command]
+fn diagnostics_export(
+    state: tauri::State<'_, DiagnosticsState>,
+    request: DiagnosticsExportRequest,
+) -> Result<DiagnosticsExportResponse, IpcError> {
+    diagnostics_export_impl(&state, request)
+}
+
 /// Tauri desktop application entry point.
 pub fn run() {
+    let diagnostics_state = DiagnosticsState::default();
+    install_diagnostics_panic_hook(diagnostics_state.clone());
     tauri::Builder::default()
+        .manage(diagnostics_state)
         .manage(AuthState::os_keychain())
         .manage(CacheState::open_default())
         .manage(NotificationState::default())
@@ -2306,7 +2476,10 @@ pub fn run() {
             pull_request_release,
             cad_config_get,
             cad_config_save,
-            cad_open_workspace_file
+            cad_open_workspace_file,
+            diagnostics_record,
+            diagnostics_entries,
+            diagnostics_export
         ])
         .setup(|app| {
             let _ = app.emit(
@@ -2895,6 +3068,77 @@ mod tests {
         )
         .expect_err("relative workspace");
         assert_eq!(relative.code, "workspace_path_must_be_absolute");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn diagnostics_record_redacts_with_request_correlation_and_exports() {
+        let root = std::env::temp_dir().join(format!(
+            "parametron-studio-desktop-diagnostics-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let state = DiagnosticsState::default();
+        let recorded = diagnostics_record_impl(
+            &state,
+            DiagnosticsRecordRequest {
+                level: Some("error".to_string()),
+                component: "browse".to_string(),
+                code: "forbidden".to_string(),
+                message: Some(
+                    "request failed https://pdm.example.test/x?signature=secret Bearer pdp_sess_token"
+                        .to_string(),
+                ),
+                request_id: Some("req-123".to_string()),
+            },
+        )
+        .expect("record");
+        assert!(recorded.recorded);
+        assert_eq!(recorded.sequence, 1);
+        let entries = diagnostics_entries_impl(&state);
+        assert_eq!(entries.entries.len(), 1);
+        assert_eq!(entries.entries[0].request_id.as_deref(), Some("req-123"));
+        let message = entries.entries[0].message.clone().expect("message");
+        assert!(!message.contains("pdp_sess_token"));
+        assert!(!message.contains("signature=secret"));
+        assert!(!message.contains("https://"));
+        assert_eq!(
+            diagnostics_record_impl(
+                &state,
+                DiagnosticsRecordRequest {
+                    level: None,
+                    component: " ".to_string(),
+                    code: "forbidden".to_string(),
+                    message: None,
+                    request_id: None,
+                },
+            )
+            .expect_err("invalid")
+            .code,
+            "invalid_request"
+        );
+        let destination = root.join("exports/diagnostics.log");
+        let export = diagnostics_export_impl(
+            &state,
+            DiagnosticsExportRequest {
+                destination: Some(destination.to_string_lossy().to_string()),
+            },
+        )
+        .expect("export");
+        assert_eq!(export.entries, 1);
+        assert!(export.bytes > 0);
+        let text = std::fs::read_to_string(&destination).expect("read export");
+        assert!(text.contains("req-123"));
+        assert!(!text.contains("pdp_sess_token"));
+        assert!(!text.contains("signature=secret"));
+        let relative = diagnostics_export_impl(
+            &state,
+            DiagnosticsExportRequest {
+                destination: Some("relative/diagnostics.log".to_string()),
+            },
+        )
+        .expect_err("relative");
+        assert_eq!(relative.code, "invalid_local_path");
         let _ = std::fs::remove_dir_all(&root);
     }
 

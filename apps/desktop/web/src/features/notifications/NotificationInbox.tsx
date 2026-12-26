@@ -1,6 +1,8 @@
 /* eslint-disable react-hooks/set-state-in-effect -- notification list/stream effects synchronize IPC and SSE events into view state. */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
+import { reportFrontendError } from "../../lib/diagnostics";
+import { showToast } from "../../lib/toast";
 import type { AuthConnectionRequest, NotificationStreamStateKind } from "../../lib/ipc";
 import { onStudioEvent } from "../../lib/ipc";
 import {
@@ -22,6 +24,7 @@ interface NotificationErrorView {
 }
 
 function describeNotificationError(error: unknown, fallback: string): NotificationErrorView {
+  reportFrontendError("notifications", error);
   let code = "unknown";
   let message = error instanceof Error ? error.message : fallback;
   if (typeof error === "object" && error !== null) {
@@ -225,6 +228,7 @@ export function NotificationInbox({ connection, authenticated }: NotificationInb
         seenIdsRef.current.add(incoming.id);
         if (isNew && !incoming.isRead) {
           setUnreadCount((value) => value + 1);
+          showToast(`New notification: ${formatSummary(incoming)}`, "info");
         }
         setNotifications((previous) => {
           const exists = previous.some((item) => item.id === incoming.id);
@@ -305,12 +309,16 @@ export function NotificationInbox({ connection, authenticated }: NotificationInb
     }
   };
 
-  const visibleNotifications = notifications.filter(
-    (notification) =>
-      (readFilter === "all" ||
-        (readFilter === "unread" && !notification.isRead) ||
-        (readFilter === "read" && notification.isRead)) &&
-      (!eventTypeFilter || notification.eventType === eventTypeFilter),
+  const visibleNotifications = useMemo(
+    () =>
+      notifications.filter(
+        (notification) =>
+          (readFilter === "all" ||
+            (readFilter === "unread" && !notification.isRead) ||
+            (readFilter === "read" && notification.isRead)) &&
+          (!eventTypeFilter || notification.eventType === eventTypeFilter),
+      ),
+    [notifications, readFilter, eventTypeFilter],
   );
   const hasNextPage = notifications.length >= PAGE_SIZE;
   const hasActiveFilters = readFilter !== "all" || Boolean(eventTypeFilter);

@@ -57,8 +57,12 @@ and the Workspace flows **Open in CAD** / **CAD settings** UI open checked-out
 workspace files in configured local CAD applications using direct execution
 (no shell), literal `{file}` argument vectors, safe workspace cwd, detached
 launch, and a minimal environment allowlist that never forwards PDM/Studio/
-Engine/cloud credentials. 3D/Office/PDF viewers and packaging are added by the
-following Phase tasks.
+Engine/cloud credentials. The UX shell adds skip-link/focus management, Alt+1–4
+view shortcuts, offline banner, bounded accessible toasts, focus-visible/reduced-motion
+styling, memoized virtual lists and notification filtering, documented performance
+budgets with repeatable benchmark scripts/results, and a bounded redacted local
+diagnostics log with panic/error capture, request correlation, and JSONL export.
+3D/Office/PDF viewers and packaging are added by the following Phase tasks.
 
 ## Technology
 
@@ -83,6 +87,7 @@ Studio phases on top of this foundation.
   `apps/desktop/src-tauri`, and `apps/desktop/web`
 - [Local Development](docs/development/local-development.md)
 - [Testing Strategy](docs/development/testing-strategy.md)
+- [Performance Benchmarks and Diagnostics](docs/development/performance-benchmarks.md)
 - [ADR 0001: Tauri v2, Rust backend, React/TypeScript/Vite frontend](docs/decisions/0001-tauri-v2-rust-react-web-frontend.md)
 - [ADR 0002: Typed PDM API Client, Configuration, and Error Boundary](docs/decisions/0002-pdm-api-client-boundary.md)
 - [ADR 0003: Authentication Session and OS-Secure Credential Boundary](docs/decisions/0003-authentication-session-and-credential-boundary.md)
@@ -92,6 +97,7 @@ Studio phases on top of this foundation.
 - [ADR 0007: Notification SSE Stream, In-App Inbox, and Read-State UX](docs/decisions/0007-notification-sse-inbox-and-read-state.md)
 - [ADR 0008: WorkItem, Attachment, and Pull-Request Workflow Foundations](docs/decisions/0008-workitem-attachment-pr-workflow-foundations.md)
 - [ADR 0009: Safe Local CAD Application Opening for Workspace Files](docs/decisions/0009-safe-local-cad-application-opening.md)
+- [ADR 0010: Desktop UX Hardening, Performance Budgets, Accessibility, and Redacted Diagnostics](docs/decisions/0010-desktop-ux-hardening-budgets-accessibility-diagnostics.md)
 
 Canonical product documentation stays in
 [`parametron-docs`](https://github.com/parametron-io/parametron-docs):

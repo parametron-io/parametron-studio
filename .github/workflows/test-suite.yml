@@ -60,9 +60,11 @@ jobs:
         if: steps.scope.outputs.run_tests == 'true'
         uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
 
-      - name: Validate repository bootstrap
+      - name: Validate repository bootstrap and accessibility
         if: steps.scope.outputs.run_tests == 'true'
-        run: nix develop --command python3 scripts/check_repository.py
+        run: |
+          nix develop --command python3 scripts/check_repository.py
+          nix develop --command python3 scripts/check_accessibility.py
 
       - name: Install frontend dependencies
         if: steps.scope.outputs.run_tests == 'true'

@@ -1,10 +1,13 @@
 /* eslint-disable react-hooks/set-state-in-effect -- auth status effects synchronize async IPC results and connection state. */
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
+import { ToastHost } from "./components/ToastHost";
 import { BrowserWorkspace } from "./features/browser/BrowserWorkspace";
 import { NotificationInbox } from "./features/notifications/NotificationInbox";
 import { WorkItemsWorkspace } from "./features/workflow/WorkItemsWorkspace";
 import { WorkspacePanel } from "./features/workspace/WorkspacePanel";
+import { diagnosticsExport, reportFrontendError } from "./lib/diagnostics";
+import { showToast } from "./lib/toast";
 import {
   authLogin,
   authLogout,
@@ -85,6 +88,11 @@ export function App() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
+  const [diagnosticsBusy, setDiagnosticsBusy] = useState(false);
+  const [online, setOnline] = useState(() =>
+    typeof navigator === "undefined" ? true : navigator.onLine,
+  );
+  const mainHeadingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -100,12 +108,62 @@ export function App() {
             phase: "error",
             message: error instanceof Error ? error.message : String(error),
           });
+          reportFrontendError("backend-ping", error);
         }
       });
 
     return () => {
       active = false;
     };
+  }, []);
+
+  useEffect(() => {
+    const focusHeading = () => {
+      mainHeadingRef.current?.focus({ preventScroll: true });
+    };
+    focusHeading();
+  }, [view]);
+
+  useEffect(() => {
+    const onOnline = () => setOnline(true);
+    const onOffline = () => setOnline(false);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const shortcuts: Record<string, "browser" | "workspace" | "notifications" | "work_items"> = {
+        "1": "browser",
+        "2": "workspace",
+        "3": "notifications",
+        "4": "work_items",
+      };
+      const nextView = shortcuts[event.key];
+      if (nextView) {
+        event.preventDefault();
+        setView(nextView);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
   useEffect(() => {
@@ -125,6 +183,7 @@ export function App() {
         if (active) {
           setAuth(null);
           setAuthError(connectionError(error));
+          reportFrontendError("auth-status", error);
         }
       });
     return () => {
@@ -149,6 +208,7 @@ export function App() {
             if (active) {
               setAuth(null);
               setAuthError(connectionError(error));
+              reportFrontendError("auth-event", error);
             }
           });
       }
@@ -173,6 +233,7 @@ export function App() {
     saveConnection(normalized);
     setConnection(normalized);
     setAuthError(null);
+    showToast("PDM connection settings applied.", "success");
   };
 
   const submitLogin = async (event: FormEvent) => {
@@ -183,8 +244,10 @@ export function App() {
       const status = await authLogin({ connection, username, password });
       setAuth(status);
       setPassword("");
+      showToast("Signed in successfully.", "success");
     } catch (error: unknown) {
       setAuthError(connectionError(error));
+      reportFrontendError("auth-login", error);
     } finally {
       setAuthBusy(false);
     }
@@ -197,10 +260,25 @@ export function App() {
       const status = await authLogout(connection);
       setAuth(status);
       setPassword("");
+      showToast("Signed out.", "info");
     } catch (error: unknown) {
       setAuthError(connectionError(error));
+      reportFrontendError("auth-logout", error);
     } finally {
       setAuthBusy(false);
+    }
+  };
+
+  const exportDiagnostics = async () => {
+    setDiagnosticsBusy(true);
+    try {
+      const result = await diagnosticsExport({});
+      showToast(`Diagnostics exported (${result.entries} entries): ${result.path}`, "success");
+    } catch (error: unknown) {
+      reportFrontendError("diagnostics-export", error);
+      showToast(connectionError(error), "error");
+    } finally {
+      setDiagnosticsBusy(false);
     }
   };
 
@@ -208,6 +286,9 @@ export function App() {
 
   return (
     <div className="studio-shell">
+      <a className="studio-skip-link" href="#studio-main">
+        Skip to main content
+      </a>
       <aside className="studio-sidebar" aria-label="Workspace navigation">
         <div className="studio-brand">
           <span className="studio-brand-mark" aria-hidden="true" />
@@ -221,6 +302,8 @@ export function App() {
             type="button"
             className={`studio-nav-item${view === "browser" ? " studio-nav-item-active" : ""}`}
             aria-current={view === "browser" ? "page" : undefined}
+            aria-keyshortcuts="Alt+1"
+            title="Alt+1"
             onClick={() => setView("browser")}
           >
             Repository browser
@@ -229,6 +312,8 @@ export function App() {
             type="button"
             className={`studio-nav-item${view === "workspace" ? " studio-nav-item-active" : ""}`}
             aria-current={view === "workspace" ? "page" : undefined}
+            aria-keyshortcuts="Alt+2"
+            title="Alt+2"
             onClick={() => setView("workspace")}
           >
             Workspace flows
@@ -237,6 +322,8 @@ export function App() {
             type="button"
             className={`studio-nav-item${view === "notifications" ? " studio-nav-item-active" : ""}`}
             aria-current={view === "notifications" ? "page" : undefined}
+            aria-keyshortcuts="Alt+3"
+            title="Alt+3"
             onClick={() => setView("notifications")}
           >
             Notifications
@@ -245,6 +332,8 @@ export function App() {
             type="button"
             className={`studio-nav-item${view === "work_items" ? " studio-nav-item-active" : ""}`}
             aria-current={view === "work_items" ? "page" : undefined}
+            aria-keyshortcuts="Alt+4"
+            title="Alt+4"
             onClick={() => setView("work_items")}
           >
             Work Items
@@ -257,13 +346,19 @@ export function App() {
             : backend.phase === "error"
               ? "Backend unavailable"
               : "Checking backend"}
+          <span className="studio-shortcut-hint">Alt+1–4 switch views</span>
         </div>
       </aside>
 
-      <main className="studio-main">
+      <main className="studio-main" id="studio-main">
+        {!online && (
+          <div className="studio-offline-banner" role="status">
+            You are offline. PDM requests and live streams will retry when connectivity returns.
+          </div>
+        )}
         <header className="studio-header">
           <p className="studio-eyebrow">PARAMETRON STUDIO</p>
-          <h1>
+          <h1 ref={mainHeadingRef} tabIndex={-1}>
             {view === "browser"
               ? "Repository browser"
               : view === "workspace"
@@ -325,6 +420,14 @@ export function App() {
             </label>
             <button type="submit" className="studio-button">
               Apply connection
+            </button>
+            <button
+              type="button"
+              className="studio-button studio-button-secondary"
+              disabled={diagnosticsBusy}
+              onClick={() => void exportDiagnostics()}
+            >
+              Export diagnostics
             </button>
           </form>
 
@@ -390,6 +493,7 @@ export function App() {
           <WorkItemsWorkspace connection={connection} authenticated={authenticated} />
         )}
       </main>
+      <ToastHost />
     </div>
   );
 }

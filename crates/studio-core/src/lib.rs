@@ -11,6 +11,7 @@ pub mod cache;
 pub mod cad_launch;
 pub mod config;
 pub mod credentials;
+pub mod diagnostics;
 pub mod error;
 pub mod notifications;
 pub mod pdm;
@@ -37,6 +38,10 @@ pub use config::{ConfigError, PdmClientConfig, PdmClientConfigBuilder};
 pub use credentials::{
     shared_credential_store, CredentialStore, CredentialStoreError, InMemoryCredentialStore,
     OsKeychainCredentialStore, DEFAULT_KEYCHAIN_SERVICE,
+};
+pub use diagnostics::{
+    default_diagnostics_export_path, diagnostics_export_path_in_home, sanitize_diagnostic_text,
+    DiagnosticEntry, DiagnosticsError, DiagnosticsExport, DiagnosticsLog,
 };
 pub use error::{ApiErrorBody, ApiErrorEnvelope, PdmError, TransportErrorKind};
 pub use notifications::{

@@ -8,6 +8,7 @@ import {
   type BrowseRepository,
 } from "../../lib/browse";
 import { cadConfigGet, cadConfigSave, cadOpenWorkspaceFile } from "../../lib/cad";
+import { reportFrontendError } from "../../lib/diagnostics";
 import type { AuthConnectionRequest } from "../../lib/ipc";
 import {
   workspaceAppend,
@@ -49,6 +50,7 @@ function parsePaths(raw: string): string[] {
 }
 
 function describeWorkspaceError(error: unknown, fallback: string): WorkspaceErrorView {
+  reportFrontendError("workspace", error);
   let code = "unknown";
   let message = error instanceof Error ? error.message : fallback;
   if (typeof error === "object" && error !== null) {

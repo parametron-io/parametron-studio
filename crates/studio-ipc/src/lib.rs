@@ -37,6 +37,8 @@ pub struct IpcError {
     pub message: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub details: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
 }
 
 impl IpcError {
@@ -47,6 +49,7 @@ impl IpcError {
             code: code.into(),
             message: message.into(),
             details: None,
+            request_id: None,
         }
     }
 
@@ -62,7 +65,15 @@ impl IpcError {
             code: code.into(),
             message: message.into(),
             details: Some(details),
+            request_id: None,
         }
+    }
+
+    /// Attach a PDM request correlation id (safe opaque server id).
+    #[must_use]
+    pub fn with_request_id(mut self, request_id: Option<String>) -> Self {
+        self.request_id = request_id.filter(|value| !value.trim().is_empty());
+        self
     }
 }
 
@@ -1264,6 +1275,63 @@ pub struct CadOpenWorkspaceFileResponse {
     pub pid: u32,
 }
 
+// ---------------------------------------------------------------------------
+// Redacted diagnostics DTOs
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticsRecordRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<String>,
+    pub component: String,
+    pub code: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticsRecordResponse {
+    pub recorded: bool,
+    pub sequence: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticsEntryIpc {
+    pub sequence: u64,
+    pub timestamp: String,
+    pub level: String,
+    pub component: String,
+    pub code: String,
+    pub message: Option<String>,
+    pub request_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticsEntriesResponse {
+    pub entries: Vec<DiagnosticsEntryIpc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticsExportRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub destination: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticsExportResponse {
+    pub path: String,
+    pub entries: usize,
+    pub bytes: usize,
+}
+
 /// Typed backend event payloads delivered on [`EVENT_CHANNEL`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
@@ -1652,5 +1720,44 @@ mod tests {
         assert!(encoded.contains(r#""extensions":["fcstd"]"#));
         assert!(encoded.contains(r#""command":"/usr/bin/freecad""#));
         assert!(!encoded.contains("secret"));
+    }
+
+    #[test]
+    fn diagnostics_and_request_id_dtos_serialize_without_secret_material() {
+        let error =
+            IpcError::new("forbidden", "access denied").with_request_id(Some("req-42".to_string()));
+        let encoded = serde_json::to_string(&error).expect("error json");
+        assert!(encoded.contains(r#""requestId":"req-42""#));
+        let plain = IpcError::new("invalid_request", "bad");
+        assert!(!serde_json::to_string(&plain)
+            .expect("plain")
+            .contains("requestId"));
+
+        let response = DiagnosticsRecordResponse {
+            recorded: true,
+            sequence: 7,
+        };
+        let encoded = serde_json::to_string(&response).expect("record json");
+        assert_eq!(encoded, r#"{"recorded":true,"sequence":7}"#);
+        let export = DiagnosticsExportResponse {
+            path: "/tmp/diagnostics.log".to_string(),
+            entries: 2,
+            bytes: 128,
+        };
+        assert!(serde_json::to_string(&export)
+            .expect("export json")
+            .contains(r#""entries":2"#));
+        let request = DiagnosticsRecordRequest {
+            level: Some("error".to_string()),
+            component: "browse".to_string(),
+            code: "forbidden".to_string(),
+            message: None,
+            request_id: Some("req-42".to_string()),
+        };
+        let encoded = serde_json::to_string(&request).expect("request json");
+        assert!(encoded.contains(r#""component":"browse""#));
+        assert!(encoded.contains(r#""requestId":"req-42""#));
+        assert!(!encoded.contains("password"));
+        assert!(!encoded.contains("token"));
     }
 }

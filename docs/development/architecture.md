@@ -47,6 +47,20 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   presigned URLs or raw credentials. See
   [ADR 0006](../decisions/0006-workspace-checkout-checkin-and-locks.md) and
   [Workspace Flows](workspace-flows.md).
+- **Desktop UX, performance budgets, and diagnostics:** The shell provides
+  semantic navigation with `aria-current`/`aria-keyshortcuts` (Alt+1–4), skip
+  link, view-change focus management, online/offline status banner, bounded
+  `aria-live` toast region, `:focus-visible` outlines, reduced-motion handling,
+  and verified dark-theme contrast. Large lists use memoized `VirtualList`;
+  notification filtering is memoized; SSE seen ids, toasts, and diagnostics are
+  bounded; previews are size-capped. `scripts/run_benchmarks.py` enforces
+  documented headless Rust/frontend budgets (see
+  [Performance Benchmarks](performance-benchmarks.md)). `DiagnosticsLog`
+  stores a bounded redacted ring buffer (classified code/component/message,
+  PDM request correlation; no tokens/secrets/presigned URLs/raw payloads),
+  captures Rust panic locations without payloads, and exports redacted JSONL
+  atomically; frontend error reporting sends only classified metadata. See
+  [ADR 0010](../decisions/0010-desktop-ux-hardening-budgets-accessibility-diagnostics.md).
 - **Notifications and SSE:** PDM owns notification rules/outbox, recipient
   filtering, visibility/RBAC, and read-state storage; Studio never fabricates
   notification rules or queries other recipients. `NotificationService` streams
