@@ -36,6 +36,18 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   shell interpolation and without automating CAD-native mutation. CAD/Engine
   execution behavior remains behind PDM/Runner/Engine contracts.
 
+## Current scaffold layout
+
+- `crates/studio-core`: UI-independent Rust domain foundation.
+- `crates/studio-ipc`: typed serde request/response/error/event contract shared
+  by the Rust backend and TypeScript frontend (`ping` command and
+  `studio://event` backend-ready event at scaffold time).
+- `apps/desktop/src-tauri`: Tauri v2 desktop shell, capabilities, icons, and
+  command registration.
+- `apps/desktop/web`: React/TypeScript/Vite frontend rendered in the desktop
+  webview; its `src/lib/ipc.ts` wrapper is the only command/event boundary.
+- `scripts/check_repository.py`: hermetic repository/docs bootstrap check.
+
 ## Technology decision
 
 - Tauri v2 desktop shell with a Rust backend and a React/TypeScript/Vite web

@@ -8,6 +8,7 @@ the first Phase task when Rust/frontend crates exist.
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 from pathlib import Path
@@ -22,6 +23,26 @@ REQUIRED_FILES = (
     "flake.lock",
     ".gitignore",
     ".gitattributes",
+    "Cargo.toml",
+    "Cargo.lock",
+    "crates/studio-core/Cargo.toml",
+    "crates/studio-core/src/lib.rs",
+    "crates/studio-ipc/Cargo.toml",
+    "crates/studio-ipc/src/lib.rs",
+    "apps/desktop/src-tauri/Cargo.toml",
+    "apps/desktop/src-tauri/build.rs",
+    "apps/desktop/src-tauri/tauri.conf.json",
+    "apps/desktop/src-tauri/capabilities/default.json",
+    "apps/desktop/src-tauri/src/main.rs",
+    "apps/desktop/src-tauri/src/lib.rs",
+    "apps/desktop/web/package.json",
+    "apps/desktop/web/pnpm-lock.yaml",
+    "apps/desktop/web/tsconfig.json",
+    "apps/desktop/web/vite.config.ts",
+    "apps/desktop/web/index.html",
+    "apps/desktop/web/src/main.tsx",
+    "apps/desktop/web/src/App.tsx",
+    "apps/desktop/web/src/lib/ipc.ts",
     "docs/development/docs-map.md",
     "docs/development/architecture.md",
     "docs/development/local-development.md",
@@ -41,13 +62,24 @@ def main() -> int:
         if not (ROOT / relative).is_file():
             errors.append(f"missing required bootstrap file: {relative}")
 
-    markdown_files = sorted(ROOT.rglob("*.md"))
+    markdown_files: list[Path] = []
+    ignored_directories = {
+        ".git",
+        ".direnv",
+        "node_modules",
+        "target",
+        "dist",
+        "gen",
+    }
+    for directory, dirnames, filenames in os.walk(ROOT):
+        dirnames[:] = sorted(name for name in dirnames if name not in ignored_directories)
+        for filename in sorted(filenames):
+            if filename.endswith(".md"):
+                markdown_files.append(Path(directory) / filename)
     if not markdown_files:
         errors.append("no Markdown files found")
 
     for path in markdown_files:
-        if ".git" in path.parts:
-            continue
         text = path.read_text(encoding="utf-8")
         if len(FENCE_PATTERN.findall(text)) % 2 != 0:
             errors.append(f"unbalanced code fences: {path.relative_to(ROOT)}")

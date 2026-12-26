@@ -22,40 +22,64 @@ The devShell supplies Rust (`rustc`, `cargo`, `rustfmt`, `clippy`), Node.js,
 pnpm, Python, git, pkg-config, OpenSSL, and Linux Tauri dependencies (GTK/WebKit/
 libsoup and related libraries). Version commands are printed by the shell hook.
 
-## Bootstrap validation
+## Scaffold and verification
 
-The bootstrap commit contains documentation, repository configuration, and the
-devShell only; application crates are introduced by the first Phase task. The
-canonical bootstrap check is:
+The repository now contains a scaffolded Tauri v2 desktop shell, Rust workspace,
+and React/TypeScript/Vite frontend. Install frontend dependencies once (or
+after `package.json` changes), then run the hermetic verification commands:
 
 ```bash
+# Frontend dependencies (lockfile committed)
+nix develop --command pnpm --dir apps/desktop/web install --frozen-lockfile
+
+# Frontend checks and production build
+nix develop --command pnpm --dir apps/desktop/web lint
+nix develop --command pnpm --dir apps/desktop/web typecheck
+nix develop --command pnpm --dir apps/desktop/web test
+nix develop --command pnpm --dir apps/desktop/web build
+
+# Rust workspace checks and desktop shell build
+nix develop --command cargo fmt --check
+nix develop --command cargo clippy --workspace --all-targets -- -D warnings
+nix develop --command cargo test --workspace
+nix develop --command cargo build --workspace
+
+# Repository documentation/bootstrap checks
 nix develop --command python3 scripts/check_repository.py
 ```
 
-It validates required repository files, Markdown local links/fences, and the
-bootstrap documentation map. It is hermetic and requires no network or PDM
-server.
+`cargo build --workspace` compiles the Tauri desktop binary for the host
+platform and is the default CI build smoke; full cross-platform packaging and
+bundles are a later Phase task. Default checks require no display server, PDM
+server, Engine CLI, or FreeCAD.
 
-## Planned application layout
-
-The first Phase task scaffolds the Tauri v2 application and Rust workspace. The
-intended layout is:
+## Application layout
 
 ```text
 Cargo.toml                     Rust workspace root
-crates/studio-core/            PDM API client, config, error model, local cache, domain logic
-crates/studio-ipc/             typed Tauri command/event and process/network boundaries
-apps/desktop/src-tauri/        Tauri v2 runtime shell and platform integration
-apps/desktop/web/              React/TypeScript/Vite UI (pnpm)
+crates/studio-core/            UI-independent domain foundation (future PDM client, config, cache)
+crates/studio-ipc/             typed Tauri command/event IPC contract and serde types
+apps/desktop/src-tauri/        Tauri v2 runtime shell, capabilities, icons, and platform integration
+apps/desktop/web/              React/TypeScript/Vite UI (pnpm, Vitest, ESLint)
 docs/                          Repository-local development docs and ADRs
 scripts/                       Bootstrap/validation and release helpers
 ```
 
-Commands will be documented here when the scaffold task lands:
-`cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
-`cargo test --workspace`, and frontend `pnpm` lint/typecheck/test/build
-commands. Keep the canonical commands in this document and in
-[Testing Strategy](testing-strategy.md) in sync with the scaffold.
+### Running the desktop shell locally
+
+From `apps/desktop/web`, the `tauri` script delegates to the committed
+`@tauri-apps/cli`:
+
+```bash
+nix develop --command pnpm --dir apps/desktop/web install --frozen-lockfile
+nix develop --command pnpm --dir apps/desktop/web tauri dev
+```
+
+`tauri.conf.json` uses `../web` as the frontend root and `../web/dist` as the
+production frontend distribution. The Rust shell exposes the scaffold `ping`
+command and `studio://event` backend-ready event through `studio-ipc`; no
+credentials, network calls, or OS privileged operations cross the scaffold IPC
+boundary.
 
 ## Configuration and runtime data
 
