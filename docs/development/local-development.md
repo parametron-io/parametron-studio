@@ -219,6 +219,17 @@ authenticating:
 - See [Work Items and Pull Requests Guide](work-items-and-pull-requests.md) for
   contracts, safety rules, and verification commands.
 
+## CAD application launch
+
+Checked-out workspace files can be opened in a configured local CAD application
+from **Workspace flows → Working files → Open in CAD**. Configure extension/OS
+mappings in **CAD settings** (stored non-secret at
+`~/.parametron/studio/cad-apps.json`). Launch uses direct process execution
+without a shell, literal `{file}` arguments, safe workspace cwd, detached
+stdio/process group, and a minimal environment allowlist with no credentials.
+See [CAD Application Launch Guide](cad-application-launch.md) for the config
+schema, safety rules, error codes, and verification.
+
 ## Application layout
 
 ```text

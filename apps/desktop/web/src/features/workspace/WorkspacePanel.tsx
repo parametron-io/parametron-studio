@@ -7,6 +7,7 @@ import {
   type BrowseProject,
   type BrowseRepository,
 } from "../../lib/browse";
+import { cadConfigGet, cadConfigSave, cadOpenWorkspaceFile } from "../../lib/cad";
 import type { AuthConnectionRequest } from "../../lib/ipc";
 import {
   workspaceAppend,
@@ -105,6 +106,32 @@ function describeWorkspaceError(error: unknown, fallback: string): WorkspaceErro
     case "workspace_path_must_be_absolute":
       message = "Enter an absolute workspace folder path (or a ~/ path).";
       break;
+    case "workspace_file_not_checked_out":
+      message = "The selected file is not checked out locally in this workspace.";
+      break;
+    case "cad_application_not_configured":
+      message = "No CAD application is configured for this file extension and OS. Update CAD settings.";
+      break;
+    case "cad_application_not_found":
+      message = "The configured CAD application executable was not found.";
+      break;
+    case "cad_application_not_executable":
+      message = "The configured CAD application is not executable.";
+      break;
+    case "invalid_cad_command":
+      message = "The configured CAD command must be an absolute path or executable name.";
+      break;
+    case "invalid_cad_argument":
+    case "cad_config_invalid":
+      message = "The CAD launch configuration is invalid.";
+      break;
+    case "cad_launch_failed":
+      message = "The local CAD application could not be launched.";
+      break;
+    case "cad_config_io_failed":
+    case "cad_config_home_unavailable":
+      message = "The Studio CAD configuration could not be read or saved.";
+      break;
     case "unauthorized":
     case "authentication_required":
     case "session_expired":
@@ -154,6 +181,10 @@ export function WorkspacePanel({ connection, authenticated }: WorkspacePanelProp
   const [idempotencyKey, setIdempotencyKey] = useState("");
   const [transferLockId, setTransferLockId] = useState("");
   const [transferUsername, setTransferUsername] = useState("");
+  const [cadBusyPath, setCadBusyPath] = useState<string | null>(null);
+  const [cadSettingsOpen, setCadSettingsOpen] = useState(false);
+  const [cadConfigText, setCadConfigText] = useState("");
+  const [cadConfigBusy, setCadConfigBusy] = useState(false);
 
   useEffect(() => {
     try {
@@ -389,6 +420,61 @@ export function WorkspacePanel({ connection, authenticated }: WorkspacePanelProp
       setTransferUsername("");
     });
 
+  const openInCad = async (filePath: string) => {
+    setCadBusyPath(filePath);
+    setError(null);
+    setStatusMessage(null);
+    try {
+      const response = await cadOpenWorkspaceFile({ workspaceRoot, path: filePath });
+      setStatusMessage(
+        `Opened ${response.filePath} in ${response.applicationName} (pid ${response.pid}).`,
+      );
+    } catch (openError: unknown) {
+      setError(describeWorkspaceError(openError, "CAD application could not be opened."));
+    } finally {
+      setCadBusyPath(null);
+    }
+  };
+
+  const toggleCadSettings = async () => {
+    if (cadSettingsOpen) {
+      setCadSettingsOpen(false);
+      return;
+    }
+    setCadSettingsOpen(true);
+    setCadConfigBusy(true);
+    setError(null);
+    try {
+      const config = await cadConfigGet();
+      setCadConfigText(JSON.stringify(config, null, 2));
+    } catch (configError: unknown) {
+      setError(describeWorkspaceError(configError, "CAD configuration could not be loaded."));
+      setCadConfigText("");
+    } finally {
+      setCadConfigBusy(false);
+    }
+  };
+
+  const saveCadSettings = async () => {
+    setCadConfigBusy(true);
+    setError(null);
+    setStatusMessage(null);
+    try {
+      const parsed = JSON.parse(cadConfigText) as import("../../lib/cad").CadLaunchConfigIpc;
+      const saved = await cadConfigSave({ config: parsed });
+      setCadConfigText(JSON.stringify(saved, null, 2));
+      setStatusMessage("CAD launch configuration saved.");
+    } catch (saveError: unknown) {
+      if (saveError instanceof SyntaxError) {
+        setError({ code: "cad_config_invalid", message: "CAD launch configuration must be valid JSON." });
+      } else {
+        setError(describeWorkspaceError(saveError, "CAD configuration could not be saved."));
+      }
+    } finally {
+      setCadConfigBusy(false);
+    }
+  };
+
   const handleCleanup = () =>
     runAction(async () => {
       const response = await workspaceCleanupMetadata({ workspaceRoot });
@@ -618,7 +704,41 @@ export function WorkspacePanel({ connection, authenticated }: WorkspacePanelProp
               >
                 Clean up metadata
               </button>
+              <button
+                type="button"
+                className="workspace-button workspace-button-secondary"
+                onClick={() => void toggleCadSettings()}
+              >
+                {cadSettingsOpen ? "Close CAD settings" : "CAD settings"}
+              </button>
             </div>
+            {cadSettingsOpen && (
+              <div className="workspace-cad-settings">
+                <p className="workspace-muted">
+                  Configure CAD applications per extension and OS (linux/macos/windows/default).
+                  Commands receive only the resolved workspace file path/argument vector; no
+                  credentials are passed to launched applications.
+                </p>
+                <label className="workspace-field workspace-field-wide">
+                  <span>CAD launch configuration (JSON)</span>
+                  <textarea
+                    aria-label="CAD launch config JSON"
+                    rows={8}
+                    value={cadConfigText}
+                    disabled={cadConfigBusy}
+                    onChange={(event) => setCadConfigText(event.target.value)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="workspace-button"
+                  disabled={cadConfigBusy}
+                  onClick={() => void saveCadSettings()}
+                >
+                  Save CAD settings
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="workspace-columns">
@@ -641,6 +761,14 @@ export function WorkspacePanel({ connection, authenticated }: WorkspacePanelProp
                           lock {file.lockId ?? "?"}
                         </span>
                       )}
+                      <button
+                        type="button"
+                        className="workspace-button workspace-button-secondary"
+                        disabled={busy || cadBusyPath === file.path}
+                        onClick={() => void openInCad(file.path)}
+                      >
+                        Open in CAD
+                      </button>
                     </li>
                   ))}
                 </ul>

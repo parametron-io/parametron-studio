@@ -34,6 +34,8 @@ design manifest live in `parametron-docs`:
 | Notifications integration guide and verification | [Notifications Guide](notifications.md) |
 | WorkItem/attachment/pull-request workflow ADR | [ADR 0008](../decisions/0008-workitem-attachment-pr-workflow-foundations.md) |
 | WorkItem, attachment, and pull-request workflow guide | [Work Items and Pull Requests Guide](work-items-and-pull-requests.md) |
+| Safe local CAD application launch ADR | [ADR 0009](../decisions/0009-safe-local-cad-application-opening.md) |
+| Local CAD application launch configuration and safety guide | [CAD Application Launch Guide](cad-application-launch.md) |
 
 ## Ownership notes
 

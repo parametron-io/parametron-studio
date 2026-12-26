@@ -9,7 +9,8 @@ use studio_core::pdm::model::{
 };
 use studio_core::{
     AuthError, AuthManager, AuthStatus, AuthStatusReason, AuthTokenKind, BrowseError,
-    BrowseService, CacheConfig, ContentCache, CredentialStore, MaterializeStatus,
+    BrowseService, CacheConfig, CadApplicationConfig, CadCommandConfig, CadLaunchConfig,
+    CadLaunchError, CadLaunchService, ContentCache, CredentialStore, MaterializeStatus,
     NotificationError, NotificationService, NotificationStreamEvent, NotificationStreamOptions,
     OsKeychainCredentialStore, PdmClientConfig, WorkflowError, WorkflowService, Workspace,
     WorkspaceCheckinOptions, WorkspaceError, WorkspaceLabels, WorkspaceMetadata, WorkspaceService,
@@ -26,19 +27,20 @@ use studio_ipc::{
     BrowseFileContentResponse, BrowseFileDiff, BrowseFileMetadata, BrowseFileRequest,
     BrowseProject, BrowseProjectsRequest, BrowseProjectsResponse, BrowseRepositoriesRequest,
     BrowseRepositoriesResponse, BrowseRepository, BrowseTreeEntry, BrowseTreeRequest,
-    BrowseTreeResponse, IpcError, NotificationIpc, NotificationStreamStateKind,
-    NotificationsListRequest, NotificationsListResponse, NotificationsMarkReadRequest,
-    NotificationsMarkReadResponse, NotificationsStreamStartRequest,
-    NotificationsStreamStartResponse, NotificationsStreamStopResponse, PdmClientConfigSummary,
-    PingRequest, PingResponse, PullRequestDetailRequest, PullRequestDetailResponse,
-    PullRequestReleaseRequest, PullRequestReviewRequest, PullRequestsListRequest,
-    PullRequestsListResponse, StudioEvent, ValidatePdmConfigRequest, WorkItemAttachmentIpc,
-    WorkItemCommentAddRequest, WorkItemCommentIpc, WorkItemCreateRequest, WorkItemDetailRequest,
-    WorkItemDetailResponse, WorkItemIpc, WorkItemLinkedPathsResponse,
-    WorkItemLinkedPathsSetRequest, WorkItemPatchRequest, WorkItemRelationAddRequest,
-    WorkItemRelationIpc, WorkItemRelationRemoveRequest, WorkItemRelationRemoveResponse,
-    WorkItemReviewIpc, WorkItemsListRequest, WorkItemsListResponse, WorkspaceAppendRequest,
-    WorkspaceChangeIpc, WorkspaceCheckinRequest, WorkspaceCheckinResponse,
+    BrowseTreeResponse, CadApplicationConfigIpc, CadCommandConfigIpc, CadConfigSaveRequest,
+    CadLaunchConfigIpc, CadOpenWorkspaceFileRequest, CadOpenWorkspaceFileResponse, IpcError,
+    NotificationIpc, NotificationStreamStateKind, NotificationsListRequest,
+    NotificationsListResponse, NotificationsMarkReadRequest, NotificationsMarkReadResponse,
+    NotificationsStreamStartRequest, NotificationsStreamStartResponse,
+    NotificationsStreamStopResponse, PdmClientConfigSummary, PingRequest, PingResponse,
+    PullRequestDetailRequest, PullRequestDetailResponse, PullRequestReleaseRequest,
+    PullRequestReviewRequest, PullRequestsListRequest, PullRequestsListResponse, StudioEvent,
+    ValidatePdmConfigRequest, WorkItemAttachmentIpc, WorkItemCommentAddRequest, WorkItemCommentIpc,
+    WorkItemCreateRequest, WorkItemDetailRequest, WorkItemDetailResponse, WorkItemIpc,
+    WorkItemLinkedPathsResponse, WorkItemLinkedPathsSetRequest, WorkItemPatchRequest,
+    WorkItemRelationAddRequest, WorkItemRelationIpc, WorkItemRelationRemoveRequest,
+    WorkItemRelationRemoveResponse, WorkItemReviewIpc, WorkItemsListRequest, WorkItemsListResponse,
+    WorkspaceAppendRequest, WorkspaceChangeIpc, WorkspaceCheckinRequest, WorkspaceCheckinResponse,
     WorkspaceCheckinResultIpc, WorkspaceCheckoutRequest, WorkspaceCheckoutResponse,
     WorkspaceCleanupRequest, WorkspaceCleanupResponse, WorkspaceFileIpc, WorkspaceFileLockIpc,
     WorkspaceHeartbeatRequest, WorkspaceHeartbeatResponse, WorkspaceHeartbeatResultIpc,
@@ -2100,12 +2102,160 @@ async fn pull_request_release(
     Ok(item)
 }
 
+/// Tauri-managed non-secret CAD launch configuration path.
+#[derive(Clone)]
+pub(crate) struct CadConfigState {
+    path: Option<std::path::PathBuf>,
+}
+
+impl CadConfigState {
+    fn open_default() -> Self {
+        Self {
+            path: studio_core::default_cad_config_path().ok(),
+        }
+    }
+
+    #[cfg(test)]
+    fn at(path: std::path::PathBuf) -> Self {
+        Self { path: Some(path) }
+    }
+
+    fn path(&self) -> Result<&std::path::Path, IpcError> {
+        self.path.as_deref().ok_or_else(|| {
+            IpcError::new(
+                "cad_config_home_unavailable",
+                "home directory is unavailable for the Studio CAD configuration",
+            )
+        })
+    }
+}
+
+fn map_cad_error(error: CadLaunchError) -> IpcError {
+    IpcError::new(error.code(), error.to_string())
+}
+
+fn map_cad_config_ipc(config: &CadLaunchConfig) -> CadLaunchConfigIpc {
+    CadLaunchConfigIpc {
+        version: config.version,
+        applications: config
+            .applications
+            .iter()
+            .map(|application| CadApplicationConfigIpc {
+                id: application.id.clone(),
+                name: application.name.clone(),
+                extensions: application.extensions.clone(),
+                platforms: application
+                    .platforms
+                    .iter()
+                    .map(|(platform, command)| {
+                        (
+                            platform.clone(),
+                            CadCommandConfigIpc {
+                                command: command.command.clone(),
+                                args: command.args.clone(),
+                            },
+                        )
+                    })
+                    .collect(),
+            })
+            .collect(),
+    }
+}
+
+fn map_cad_config_core(config: CadLaunchConfigIpc) -> CadLaunchConfig {
+    CadLaunchConfig {
+        version: config.version,
+        applications: config
+            .applications
+            .into_iter()
+            .map(|application| CadApplicationConfig {
+                id: application.id,
+                name: application.name,
+                extensions: application.extensions,
+                platforms: application
+                    .platforms
+                    .into_iter()
+                    .map(|(platform, command)| {
+                        (
+                            platform,
+                            CadCommandConfig {
+                                command: command.command,
+                                args: command.args,
+                            },
+                        )
+                    })
+                    .collect(),
+            })
+            .collect(),
+    }
+}
+
+fn cad_config_get_impl(state: &CadConfigState) -> Result<CadLaunchConfigIpc, IpcError> {
+    let path = state.path()?;
+    let config = CadLaunchConfig::load(path).map_err(map_cad_error)?;
+    Ok(map_cad_config_ipc(&config))
+}
+
+fn cad_config_save_impl(
+    state: &CadConfigState,
+    request: CadConfigSaveRequest,
+) -> Result<CadLaunchConfigIpc, IpcError> {
+    let path = state.path()?;
+    let config = map_cad_config_core(request.config);
+    config.validate().map_err(map_cad_error)?;
+    config.save(path).map_err(map_cad_error)?;
+    let saved = CadLaunchConfig::load(path).map_err(map_cad_error)?;
+    Ok(map_cad_config_ipc(&saved))
+}
+
+fn cad_open_workspace_file_impl(
+    state: &CadConfigState,
+    request: CadOpenWorkspaceFileRequest,
+) -> Result<CadOpenWorkspaceFileResponse, IpcError> {
+    let path = state.path()?;
+    let config = CadLaunchConfig::load(path).map_err(map_cad_error)?;
+    let workspace_root = resolve_workspace_root(&request.workspace_root)?;
+    let outcome = CadLaunchService::new(config)
+        .launch_workspace_file(workspace_root, &request.path)
+        .map_err(map_cad_error)?;
+    Ok(CadOpenWorkspaceFileResponse {
+        application_id: outcome.application_id,
+        application_name: outcome.application_name,
+        file_path: outcome.file_path,
+        program: outcome.program,
+        args: outcome.args,
+        pid: outcome.pid,
+    })
+}
+
+#[tauri::command]
+fn cad_config_get(state: tauri::State<'_, CadConfigState>) -> Result<CadLaunchConfigIpc, IpcError> {
+    cad_config_get_impl(&state)
+}
+
+#[tauri::command]
+fn cad_config_save(
+    state: tauri::State<'_, CadConfigState>,
+    request: CadConfigSaveRequest,
+) -> Result<CadLaunchConfigIpc, IpcError> {
+    cad_config_save_impl(&state, request)
+}
+
+#[tauri::command]
+fn cad_open_workspace_file(
+    state: tauri::State<'_, CadConfigState>,
+    request: CadOpenWorkspaceFileRequest,
+) -> Result<CadOpenWorkspaceFileResponse, IpcError> {
+    cad_open_workspace_file_impl(&state, request)
+}
+
 /// Tauri desktop application entry point.
 pub fn run() {
     tauri::Builder::default()
         .manage(AuthState::os_keychain())
         .manage(CacheState::open_default())
         .manage(NotificationState::default())
+        .manage(CadConfigState::open_default())
         .invoke_handler(tauri::generate_handler![
             ping,
             validate_pdm_config,
@@ -2153,7 +2303,10 @@ pub fn run() {
             pull_requests_list,
             pull_request_detail,
             pull_request_review_add,
-            pull_request_release
+            pull_request_release,
+            cad_config_get,
+            cad_config_save,
+            cad_open_workspace_file
         ])
         .setup(|app| {
             let _ = app.emit(
@@ -2671,6 +2824,78 @@ mod tests {
         let rendered = format!("{} {error:?}", error.message);
         assert!(!rendered.contains("secret-token-value"));
         let _ = std::fs::remove_dir_all(cache_path);
+    }
+
+    #[test]
+    fn cad_config_commands_round_trip_and_missing_workspace_file_errors() {
+        let root = std::env::temp_dir().join(format!(
+            "parametron-studio-desktop-cad-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let config_path = root.join("cad-apps.json");
+        let state = CadConfigState::at(config_path);
+        let initial = cad_config_get_impl(&state).expect("default config");
+        assert_eq!(initial.version, 1);
+        assert!(initial.applications.is_empty());
+
+        let config = CadLaunchConfigIpc {
+            version: 1,
+            applications: vec![CadApplicationConfigIpc {
+                id: "freecad".to_string(),
+                name: "FreeCAD".to_string(),
+                extensions: vec!["fcstd".to_string()],
+                platforms: std::collections::BTreeMap::from([(
+                    "linux".to_string(),
+                    CadCommandConfigIpc {
+                        command: "/usr/bin/freecad".to_string(),
+                        args: vec!["{file}".to_string()],
+                    },
+                )]),
+            }],
+        };
+        let saved = cad_config_save_impl(
+            &state,
+            CadConfigSaveRequest {
+                config: config.clone(),
+            },
+        )
+        .expect("save config");
+        assert_eq!(saved, config);
+        let loaded = cad_config_get_impl(&state).expect("get config");
+        assert_eq!(loaded, config);
+        assert!(!std::fs::read_to_string(root.join("cad-apps.json"))
+            .expect("config file")
+            .contains("token"));
+
+        let mut invalid = config.clone();
+        invalid.applications[0]
+            .extensions
+            .push(".fcstd".to_string());
+        let error = cad_config_save_impl(&state, CadConfigSaveRequest { config: invalid })
+            .expect_err("duplicate extension");
+        assert_eq!(error.code, "cad_config_invalid");
+
+        let workspace_root = root.join("workspace");
+        let missing = cad_open_workspace_file_impl(
+            &state,
+            CadOpenWorkspaceFileRequest {
+                workspace_root: workspace_root.to_string_lossy().to_string(),
+                path: "parts/a.FCStd".to_string(),
+            },
+        )
+        .expect_err("missing workspace");
+        assert_eq!(missing.code, "workspace_file_not_checked_out");
+        let relative = cad_open_workspace_file_impl(
+            &state,
+            CadOpenWorkspaceFileRequest {
+                workspace_root: "relative/workspace".to_string(),
+                path: "parts/a.FCStd".to_string(),
+            },
+        )
+        .expect_err("relative workspace");
+        assert_eq!(relative.code, "workspace_path_must_be_absolute");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

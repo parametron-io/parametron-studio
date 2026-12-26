@@ -1209,6 +1209,61 @@ pub struct PullRequestReleaseRequest {
     pub resolution: Option<String>,
 }
 
+// ---------------------------------------------------------------------------
+// Local CAD application launch DTOs
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CadCommandConfigIpc {
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CadApplicationConfigIpc {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub extensions: Vec<String>,
+    #[serde(default)]
+    pub platforms: std::collections::BTreeMap<String, CadCommandConfigIpc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CadLaunchConfigIpc {
+    pub version: u32,
+    #[serde(default)]
+    pub applications: Vec<CadApplicationConfigIpc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CadConfigSaveRequest {
+    pub config: CadLaunchConfigIpc,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CadOpenWorkspaceFileRequest {
+    pub workspace_root: String,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CadOpenWorkspaceFileResponse {
+    pub application_id: String,
+    pub application_name: String,
+    pub file_path: String,
+    pub program: String,
+    pub args: Vec<String>,
+    pub pid: u32,
+}
+
 /// Typed backend event payloads delivered on [`EVENT_CHANNEL`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
@@ -1558,5 +1613,44 @@ mod tests {
             serde_json::to_string(&event).expect("event json"),
             r#"{"kind":"workflow-changed","entityType":"pull_request","repoId":7,"number":5,"action":"released"}"#
         );
+    }
+
+    #[test]
+    fn cad_dtos_serialize_camel_case_without_environment_material() {
+        let response = CadOpenWorkspaceFileResponse {
+            application_id: "freecad".to_string(),
+            application_name: "FreeCAD".to_string(),
+            file_path: "parts/a.FCStd".to_string(),
+            program: "/usr/bin/freecad".to_string(),
+            args: vec!["/tmp/ws/files/parts/a.FCStd".to_string()],
+            pid: 4242,
+        };
+        let encoded = serde_json::to_string(&response).expect("response json");
+        assert!(encoded.contains(r#""applicationId":"freecad""#));
+        assert!(encoded.contains(r#""filePath":"parts/a.FCStd""#));
+        assert!(encoded.contains(r#""pid":4242"#));
+        assert!(!encoded.contains("token"));
+        assert!(!encoded.contains("password"));
+        assert!(!encoded.contains("env"));
+
+        let config = CadLaunchConfigIpc {
+            version: 1,
+            applications: vec![CadApplicationConfigIpc {
+                id: "freecad".to_string(),
+                name: "FreeCAD".to_string(),
+                extensions: vec!["fcstd".to_string()],
+                platforms: std::collections::BTreeMap::from([(
+                    "linux".to_string(),
+                    CadCommandConfigIpc {
+                        command: "/usr/bin/freecad".to_string(),
+                        args: vec!["{file}".to_string()],
+                    },
+                )]),
+            }],
+        };
+        let encoded = serde_json::to_string(&config).expect("config json");
+        assert!(encoded.contains(r#""extensions":["fcstd"]"#));
+        assert!(encoded.contains(r#""command":"/usr/bin/freecad""#));
+        assert!(!encoded.contains("secret"));
     }
 }

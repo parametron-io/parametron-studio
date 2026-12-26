@@ -71,10 +71,17 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   Mutations emit typed `workflow-changed` events. See
   [ADR 0008](../decisions/0008-workitem-attachment-pr-workflow-foundations.md)
   and [Work Items and Pull Requests Guide](work-items-and-pull-requests.md).
-- **CAD application opening:** Studio may launch the user's local CAD
-  application for a workspace file through confined process spawning without
-  shell interpolation and without automating CAD-native mutation. CAD/Engine
-  execution behavior remains behind PDM/Runner/Engine contracts.
+- **CAD application opening:** `CadLaunchService` opens only tracked,
+  locally checked-out workspace files using non-secret
+  `~/.parametron/studio/cad-apps.json` extension/OS command mappings. Launch
+  uses direct `Command` (no shell), literal `{file}` argument vectors, cwd set
+  to canonical workspace `files/`, null stdio, detached process flags, and a
+  strict minimal environment allowlist that excludes PDM/Studio/Engine/cloud
+  credentials. Relative/non-executable/missing commands, untracked/missing
+  files, and invalid configs return stable deterministic codes; CAD-native
+  mutation and embedded runtimes stay out of scope. See
+  [ADR 0009](../decisions/0009-safe-local-cad-application-opening.md) and
+  [CAD Application Launch Guide](cad-application-launch.md).
 - **PDM API client boundary:** all PDM HTTP calls route through
   `studio_core::pdm::PdmClient` using validated configuration
   (`PdmClientConfig`: HTTPS by default, explicit `allow_insecure_http` for

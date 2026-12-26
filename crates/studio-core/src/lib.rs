@@ -8,6 +8,7 @@
 pub mod auth;
 pub mod browse;
 pub mod cache;
+pub mod cad_launch;
 pub mod config;
 pub mod credentials;
 pub mod error;
@@ -26,6 +27,11 @@ pub use cache::{
     cache_root_in_home, default_cache_root, CacheConfig, CacheDownloadOutcome, CacheEntry,
     CacheError, CacheGcReport, CacheLookup, CacheStats, ContentCache, GcOptions,
     DEFAULT_CACHE_MAX_BYTES, DEFAULT_TEMP_MAX_AGE,
+};
+pub use cad_launch::{
+    cad_config_path_in_home, default_cad_config_path, CadApplicationConfig, CadCommandConfig,
+    CadLaunchConfig, CadLaunchError, CadLaunchOutcome, CadLaunchService,
+    ALLOWED_CHILD_ENVIRONMENT_KEYS,
 };
 pub use config::{ConfigError, PdmClientConfig, PdmClientConfigBuilder};
 pub use credentials::{
