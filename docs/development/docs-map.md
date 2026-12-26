@@ -1,0 +1,38 @@
+# Documentation Map
+
+Documentation follows one ownership rule:
+
+> one fact -> one canonical documentation owner -> references elsewhere
+
+## Canonical product documentation (`parametron-docs`)
+
+Product-level architecture, ownership boundaries, PDM contracts, and the PDM
+design manifest live in `parametron-docs`:
+
+| Topic | Canonical location |
+| --- | --- |
+| Product system flow and component ownership | [System Overview](https://github.com/parametron-io/parametron-docs/blob/main/docs/architecture/system-overview.md) |
+| Repository ownership boundaries | [Repository Boundaries](https://github.com/parametron-io/parametron-docs/blob/main/docs/architecture/repo-boundaries.md) |
+| PDM architecture, data model, API surface, phases, and Studio/content-cache contracts | [PDM Design Manifest](https://github.com/parametron-io/parametron-docs/blob/main/docs/pdm/manifest.md) |
+| Engine CLI, adapter, and record contracts | [Engine Documentation](https://github.com/parametron-io/parametron-docs/blob/main/docs/engine/README.md) |
+
+## Repository-local documentation (`parametron-studio`)
+
+| Topic | File |
+| --- | --- |
+| Repository architecture, boundaries, and invariants | [Architecture and Invariants](architecture.md) |
+| Local build, toolchain, and bootstrap validation | [Local Development](local-development.md) |
+| Test layers, hermetic/opt-in policy, and verification commands | [Testing Strategy](testing-strategy.md) |
+| Desktop stack decision (Tauri v2, Rust, React/TypeScript/Vite) | [ADR 0001](../decisions/0001-tauri-v2-rust-react-web-frontend.md) |
+
+## Ownership notes
+
+- PDM API contracts, authentication/RBAC/visibility rules, local cache contract
+  (`~/.parametron/cache/<sha256>`), checkout/check-in/`checkout --append`
+  semantics, notification stream, attachment/quota rules, and lifecycle
+  behavior are owned by `parametron-pdm` and `parametron-docs`; Studio links to
+  them instead of duplicating contract prose.
+- Studio-local desktop UX, Tauri IPC boundary, local cache implementation,
+  process launching, packaging, and viewer extension boundaries are owned here.
+- Keep ADRs in `docs/decisions/` and add a row to this map whenever a new
+  decision or guide is added.

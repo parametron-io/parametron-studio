@@ -1,0 +1,43 @@
+# Parametron Studio local tooling/build state
+
+# Nix / direnv
+.direnv/
+result
+result-*
+
+# Rust / Cargo
+/target/
+**/target/
+Cargo.lock.bak
+
+# Node / frontend
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+.vite/
+coverage/
+*.tsbuildinfo
+
+# Tauri generated state
+.tauri/
+**/src-tauri/gen/
+
+# Local runtime/config secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Logs and temporary files
+*.log
+*.tmp
+*.out
+
+# OS / editor state
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.claude/
+.codex/

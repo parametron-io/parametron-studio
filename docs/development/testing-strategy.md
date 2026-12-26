@@ -1,0 +1,77 @@
+# Testing Strategy
+
+Parametron Studio uses layered, contract-driven testing to keep the desktop
+client fast, deterministic, and honest about its PDM/Engine boundaries.
+
+## Testing philosophy
+
+- **Hermetic default:** default tests must not require a live PDM server,
+  Engine CLI, FreeCAD, network access, or a real CAD application. Use
+  deterministic fake HTTP/SSE servers, temporary directories, and fake process
+  launchers.
+- **Contract boundary isolation:** the Rust core owns PDM contract translation,
+  cache, auth/token boundary, and process launching; test those layers with
+  typed unit/integration tests. The web frontend tests UI behavior through
+  typed IPC mocks rather than duplicating PDM rules.
+- **Integrity and fail-closed behavior:** cache objects, downloads, uploads,
+  and lock/checkout/check-in flows verify SHA-256/size and fail deterministically
+  with stable error classifications; never weaken assertions to pass.
+- **Opt-in live integration:** real PDM integration tests are explicit opt-in
+  and resolve a sibling PDM service/API endpoint or binary without silently
+  faking a missing dependency. Document prerequisites and non-claims.
+- **Performance evidence:** desktop performance work uses documented,
+  repeatable startup/UI/memory/cache benchmarks and measurable budgets rather
+  than subjective claims.
+
+## Test layers (implemented as Phase tasks land)
+
+```text
++-------------------------------------------------------------+
+| Desktop end-to-end / packaging smoke                        |
+| (Tauri app startup, window, IPC, packaged artifact smoke)   |
++-------------------------------------------------------------+
+| Frontend UI and component tests                             |
+| (React/TypeScript components, state, virtualization, a11y)  |
++-------------------------------------------------------------+
+| Rust application/core integration tests                     |
+| (PDM HTTP client, auth/keychain, cache, SSE, CAD launch)    |
++-------------------------------------------------------------+
+| Contract and repository checks                              |
+| (OpenAPI/error contracts, docs links, bootstrap invariants) |
++-------------------------------------------------------------+
+```
+
+### Current bootstrap layer
+
+The bootstrap commit provides `scripts/check_repository.py`, which checks
+required repository files, Markdown local links/fences, and the documentation
+map without external services:
+
+```bash
+nix develop --command python3 scripts/check_repository.py
+```
+
+### Planned Phase layers
+
+- Rust unit/integration tests for PDM API client/error mapping, token storage
+  abstractions, content-addressed cache (atomic writes, checksum verification,
+  concurrency, GC), SSE reconnect/ordering, and safe CAD process launching.
+- Frontend component/unit tests for project/repository browser, diffs,
+  checkout/check-in flows, notifications/inbox, WorkItems/attachments/PR review
+  foundations, and UX quality gates.
+- Contract tests against a local fake PDM HTTP/SSE server for request/response
+  shapes, stable error envelopes, pagination/filtering, auth header injection,
+  presigned upload/download flow, and SSE reconnect.
+- Explicit opt-in real PDM integration (requires a reachable PDM test
+  instance/credentials) and packaged desktop smoke tests.
+- Performance/accessibility budgets: startup time, memory, large tree/list
+  virtualization, cache hit/miss throughput, and keyboard navigation.
+
+## Verification commands
+
+Bootstrap verification is documented above. As each Phase task lands, update
+this document and [Local Development](local-development.md) with the canonical
+commands (`cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D
+warnings`, `cargo test --workspace`, frontend lint/typecheck/test/build) and
+keep CI job `Studio test suite` aligned with the repository ruleset required
+check context.

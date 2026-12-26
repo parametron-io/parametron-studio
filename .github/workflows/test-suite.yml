@@ -1,0 +1,73 @@
+name: Test suite
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "**/*.md"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Studio test suite
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Determine test scope
+        id: scope
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" != "pull_request" ]]; then
+            echo "run_tests=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          MERGE_BASE=$(git merge-base "$PR_BASE_SHA" "$PR_HEAD_SHA")
+          mapfile -d '' -t changed_files < <(
+            git diff --no-renames --name-only -z "$MERGE_BASE" "$PR_HEAD_SHA"
+          )
+          run_tests=false
+          if (( ${#changed_files[@]} == 0 )); then
+            run_tests=true
+          else
+            for file in "${changed_files[@]}"; do
+              if [[ "$file" != *.md ]]; then
+                run_tests=true
+                break
+              fi
+            done
+          fi
+          echo "run_tests=$run_tests" >> "$GITHUB_OUTPUT"
+
+      - name: Skip implementation test workload
+        if: steps.scope.outputs.run_tests != 'true'
+        run: echo "Markdown-only pull request; implementation tests are not required."
+
+      - name: Install Nix
+        if: steps.scope.outputs.run_tests == 'true'
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+
+      - name: Validate repository bootstrap
+        if: steps.scope.outputs.run_tests == 'true'
+        run: nix develop --command python3 scripts/check_repository.py
+
+      - name: Verify toolchain availability
+        if: steps.scope.outputs.run_tests == 'true'
+        run: |
+          nix develop --command rustc --version
+          nix develop --command cargo --version
+          nix develop --command node --version
+          nix develop --command pnpm --version

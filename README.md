@@ -1,0 +1,63 @@
+# Parametron Studio
+
+Parametron Studio is the desktop client for Parametron. It provides the local
+desktop experience on top of the product API:
+
+```text
+Studio -> PDM -> Runner -> Engine -> CAD adapter
+```
+
+Studio owns desktop UI/UX, the Tauri v2 Rust application backend, local
+content cache (`~/.parametron/cache/<sha256>`), notification stream/inbox
+presentation, local CAD application opening, and client-side checkout flows.
+PDM owns product identity/authorization, projects/repositories, storage,
+locks, jobs, durable records, attachments, lifecycle, notifications, and
+audit; Engine and CAD runtimes remain behind PDM and are never embedded in
+Studio.
+
+## Status
+
+Repository bootstrap. The Phase issues in this repository define the bounded
+implementation work. This bootstrap commit contains the repository
+configuration, architecture decision, local documentation, devShell, and
+bootstrap validation; application code is added by the Phase tasks.
+
+## Technology
+
+- **Tauri v2** desktop shell with a **Rust** backend.
+- **React + TypeScript + Vite** web frontend managed with **pnpm**.
+- Rationale and security boundaries:
+  [ADR 0001](docs/decisions/0001-tauri-v2-rust-react-web-frontend.md).
+
+Rust owns OS/filesystem integration, local content-addressed cache, PDM HTTP
+client/auth/token storage, notification event-stream ingestion, and local CAD
+application process launching. The frontend is a typed UI layer over Tauri
+commands/events and never handles long-lived credentials directly. Future
+3D/Office/PDF viewers and advanced PR approval screens are planned as later
+Studio phases on top of this foundation.
+
+## Documentation
+
+- [Documentation Map](docs/development/docs-map.md)
+- [Architecture and Invariants](docs/development/architecture.md)
+- [Local Development](docs/development/local-development.md)
+- [Testing Strategy](docs/development/testing-strategy.md)
+- [ADR 0001: Tauri v2, Rust backend, React/TypeScript/Vite frontend](docs/decisions/0001-tauri-v2-rust-react-web-frontend.md)
+
+Canonical product documentation stays in
+[`parametron-docs`](https://github.com/parametron-io/parametron-docs):
+
+- [PDM Design Manifest](https://github.com/parametron-io/parametron-docs/blob/main/docs/pdm/manifest.md)
+- [System Overview](https://github.com/parametron-io/parametron-docs/blob/main/docs/architecture/system-overview.md)
+- [Repository Boundaries](https://github.com/parametron-io/parametron-docs/blob/main/docs/architecture/repo-boundaries.md)
+
+## Repository validation
+
+```bash
+nix develop --command python3 scripts/check_repository.py
+```
+
+## License
+
+Parametron Studio is distributed under the GNU Affero General Public License
+v3.0 (AGPL-3.0). See [LICENSE](LICENSE).
