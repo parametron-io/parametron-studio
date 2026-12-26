@@ -6,6 +6,7 @@
 //! boundary.
 
 pub mod auth;
+pub mod browse;
 pub mod cache;
 pub mod config;
 pub mod credentials;
@@ -17,6 +18,7 @@ pub use auth::{
     no_token_provider, static_token_provider, SecretString, SharedTokenProvider,
     StaticTokenProvider, TokenProvider,
 };
+pub use browse::{BrowseError, BrowseService, FileContentView, DEFAULT_PREVIEW_MAX_BYTES};
 pub use cache::{
     cache_root_in_home, default_cache_root, CacheConfig, CacheDownloadOutcome, CacheEntry,
     CacheError, CacheGcReport, CacheLookup, CacheStats, ContentCache, GcOptions,

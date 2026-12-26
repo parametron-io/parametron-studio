@@ -213,6 +213,302 @@ pub struct AuthRevokeApiTokenRequest {
     pub token_id: i64,
 }
 
+// ---------------------------------------------------------------------------
+// Read-only repository browsing DTOs
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowseProjectsRequest {
+    pub connection: AuthConnectionRequest,
+    #[serde(default)]
+    pub include_archived: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowseProject {
+    pub id: i64,
+    pub slug: String,
+    pub name: String,
+    pub description: String,
+    pub owner_id: i64,
+    pub visibility: String,
+    pub config_repo_id: Option<i64>,
+    pub degraded_policy: bool,
+    pub storage_quota_bytes: Option<i64>,
+    pub archived_at: Option<String>,
+    pub deleted_at: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowseProjectsResponse {
+    pub projects: Vec<BrowseProject>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowseRepositoriesRequest {
+    pub connection: AuthConnectionRequest,
+    pub project: String,
+    #[serde(default)]
+    pub include_archived: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowseRepository {
+    pub id: i64,
+    pub project_id: i64,
+    pub slug: String,
+    pub name: String,
+    pub description: String,
+    pub default_branch: String,
+    pub visibility: String,
+    pub is_config_repo: bool,
+    pub forked_from_repo_id: Option<i64>,
+    pub forked_from_label: String,
+    pub forked_from_sha: String,
+    pub archived_at: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowseRepositoriesResponse {
+    pub repositories: Vec<BrowseRepository>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowseTreeRequest {
+    pub connection: AuthConnectionRequest,
+    pub repo_id: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub recursive: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowseTreeEntry {
+    pub path: String,
+    pub name: String,
+    pub entry_type: String,
+    pub sha256: Option<String>,
+    pub size_bytes: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowseTreeResponse {
+    pub repo_id: i64,
+    pub branch: Option<String>,
+    pub commit_sha: String,
+    pub path: String,
+    pub recursive: bool,
+    pub entries: Vec<BrowseTreeEntry>,
+    pub total: usize,
+    pub limit: usize,
+    pub offset: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowseFileRequest {
+    pub connection: AuthConnectionRequest,
+    pub repo_id: i64,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowseFileMetadata {
+    pub repo_id: i64,
+    pub branch: Option<String>,
+    pub commit_sha: String,
+    pub path: String,
+    pub sha256: String,
+    pub size_bytes: i64,
+    pub binary: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowseFileContentResponse {
+    #[serde(flatten)]
+    pub metadata: BrowseFileMetadata,
+    pub cache_hit: bool,
+    pub repaired_corrupt: bool,
+    pub bytes_downloaded: u64,
+    pub text_content: Option<String>,
+    pub text_truncated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowseCommitsRequest {
+    pub connection: AuthConnectionRequest,
+    pub repo_id: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowseCommit {
+    pub sha: String,
+    pub tree_sha: String,
+    pub parents: Vec<String>,
+    pub author_name: String,
+    pub author_email: String,
+    pub authored_at: String,
+    pub committer_name: String,
+    pub committer_email: String,
+    pub committed_at: String,
+    pub subject: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowseCommitListResponse {
+    pub repo_id: i64,
+    pub branch: Option<String>,
+    pub start_commit_sha: String,
+    pub commits: Vec<BrowseCommit>,
+    pub total: usize,
+    pub limit: usize,
+    pub offset: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowseCommitRequest {
+    pub connection: AuthConnectionRequest,
+    pub repo_id: i64,
+    pub commit_sha: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowseCommitChangesRequest {
+    pub connection: AuthConnectionRequest,
+    pub repo_id: i64,
+    pub commit_sha: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowseChangedPath {
+    pub path: String,
+    pub change_type: String,
+    pub binary: bool,
+    pub old_sha256: Option<String>,
+    pub old_size_bytes: i64,
+    pub new_sha256: Option<String>,
+    pub new_size_bytes: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowseCommitChangesResponse {
+    pub repo_id: i64,
+    pub commit_sha: String,
+    pub base_sha: String,
+    pub changes: Vec<BrowseChangedPath>,
+    pub total: usize,
+    pub limit: usize,
+    pub offset: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowseCommitDiffRequest {
+    pub connection: AuthConnectionRequest,
+    pub repo_id: i64,
+    pub commit_sha: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowseCompareRequest {
+    pub connection: AuthConnectionRequest,
+    pub repo_id: i64,
+    pub base: String,
+    pub head: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowseFileDiff {
+    pub path: String,
+    pub change_type: String,
+    pub binary: bool,
+    pub old_sha256: Option<String>,
+    pub old_size_bytes: i64,
+    pub new_sha256: Option<String>,
+    pub new_size_bytes: i64,
+    pub diff: String,
+    pub binary_summary: String,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowseDiffResponse {
+    pub repo_id: i64,
+    pub base_sha: String,
+    pub commit_sha: String,
+    pub files: Vec<BrowseFileDiff>,
+    pub total: usize,
+    pub limit: usize,
+    pub offset: usize,
+}
+
 /// Typed backend event payloads delivered on [`EVENT_CHANNEL`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
@@ -322,5 +618,58 @@ mod tests {
             encoded,
             r#"{"code":"invalid_request","message":"client must not be empty"}"#
         );
+    }
+
+    #[test]
+    fn browse_dtos_serialize_camel_case_and_never_include_download_urls() {
+        let content = BrowseFileContentResponse {
+            metadata: BrowseFileMetadata {
+                repo_id: 7,
+                branch: Some("main".to_string()),
+                commit_sha: "abc".to_string(),
+                path: "docs/a.txt".to_string(),
+                sha256: "a".repeat(64),
+                size_bytes: 12,
+                binary: false,
+            },
+            cache_hit: true,
+            repaired_corrupt: false,
+            bytes_downloaded: 0,
+            text_content: Some("hello".to_string()),
+            text_truncated: false,
+        };
+        let encoded = serde_json::to_string(&content).expect("content json");
+        assert!(encoded.contains("\"commitSha\":\"abc\""));
+        assert!(encoded.contains("\"cacheHit\":true"));
+        assert!(encoded.contains("\"textContent\":\"hello\""));
+        assert!(!encoded.contains("download"));
+        assert!(!encoded.contains("signature"));
+
+        let tree = BrowseTreeEntry {
+            path: "src/a.txt".to_string(),
+            name: "a.txt".to_string(),
+            entry_type: "file".to_string(),
+            sha256: Some("b".repeat(64)),
+            size_bytes: Some(4),
+        };
+        let encoded = serde_json::to_string(&tree).expect("tree json");
+        assert!(encoded.contains("\"entryType\":\"file\""));
+        assert!(encoded.contains("\"sizeBytes\":4"));
+
+        let diff = BrowseFileDiff {
+            path: "part.FCStd".to_string(),
+            change_type: "modified".to_string(),
+            binary: true,
+            old_sha256: None,
+            old_size_bytes: 10,
+            new_sha256: None,
+            new_size_bytes: 12,
+            diff: String::new(),
+            binary_summary: "binary changed".to_string(),
+            truncated: false,
+        };
+        let encoded = serde_json::to_string(&diff).expect("diff json");
+        assert!(encoded.contains("\"binarySummary\":\"binary changed\""));
+        assert!(encoded.contains("\"truncated\":false"));
     }
 }

@@ -65,6 +65,15 @@ The scaffold provides hermetic checks with no external services:
   interrupted-download cleanup, pin-aware GC/retention/temp cleanup, pin
   persistence/invalid-pin fail-closed, checkout present-digest reporting, and a
   2 MiB streaming/performance sanity check.
+- Frontend Vitest tests: `VirtualList` windowed rendering/keyboard selection;
+  typed browse IPC wrappers; `BrowserWorkspace` file metadata/text-preview/
+  binary-cache/truncation states, history binary/truncated diff and commit
+  pagination, tree pagination/keyboard selection, non-secret selection
+  persistence, RBAC/invalid-path/empty/sign-in states; `App` connection apply/
+  login/auth error behavior. Rust core fake-PDM tests cover browse pagination,
+  deterministic sorting, cache-backed file preview, binary/truncated markers,
+  presigned URL redaction, and 400/401/403/404 codes; desktop tests cover
+  browse command mapping and managed cache state.
 - Rust unit tests for `studio-ipc` typed request/response/error/event serde
   contracts (including credential-free auth DTOs and `auth-changed` events) and
   `studio-desktop` `ping`/`validate_pdm_config`/`auth_*` command success and
