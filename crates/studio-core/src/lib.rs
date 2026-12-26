@@ -14,6 +14,7 @@ pub mod error;
 pub mod notifications;
 pub mod pdm;
 pub mod session;
+pub mod workflow;
 pub mod workspace;
 
 pub use auth::{
@@ -41,6 +42,10 @@ pub use pdm::PdmClient;
 pub use session::{
     credential_store_key, AuthApiToken, AuthError, AuthManager, AuthStatus, AuthStatusReason,
     AuthTokenKind,
+};
+pub use workflow::{
+    AttachmentDownloadView, AttachmentUploadOutcome, PullRequestDetail, WorkItemDetail,
+    WorkflowError, WorkflowService, ALLOWED_ATTACHMENT_CONTENT_TYPES, MAX_ATTACHMENT_BYTES,
 };
 pub use workspace::{
     MaterializeStatus, Workspace, WorkspaceChange, WorkspaceCheckinOptions,

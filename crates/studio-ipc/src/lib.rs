@@ -30,20 +30,38 @@ pub struct PingResponse {
 }
 
 /// Stable IPC error envelope returned to the frontend.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IpcError {
     pub code: String,
     pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<serde_json::Value>,
 }
 
 impl IpcError {
-    /// Create a deterministic IPC error.
+    /// Create a deterministic IPC error without structured details.
     #[must_use]
     pub fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
         Self {
             code: code.into(),
             message: message.into(),
+            details: None,
+        }
+    }
+
+    /// Create a deterministic IPC error with sanitized structured details
+    /// (validation diagnostics, merge conflicts, workflow guards).
+    #[must_use]
+    pub fn with_details(
+        code: impl Into<String>,
+        message: impl Into<String>,
+        details: serde_json::Value,
+    ) -> Self {
+        Self {
+            code: code.into(),
+            message: message.into(),
+            details: Some(details),
         }
     }
 }
@@ -852,6 +870,345 @@ pub enum NotificationStreamStateKind {
     Offline,
 }
 
+// ---------------------------------------------------------------------------
+// WorkItem, attachment, and pull-request workflow DTOs
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkItemAttachmentIpc {
+    pub id: i64,
+    pub work_item_id: i64,
+    pub repo_id: i64,
+    pub project_id: i64,
+    pub path: String,
+    pub content_type: String,
+    pub size_bytes: i64,
+    pub sha256: String,
+    pub uploaded_by: i64,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkItemRelationIpc {
+    pub id: i64,
+    pub src_item_id: i64,
+    pub dst_item_id: i64,
+    pub relation_type: String,
+    pub src_number: i64,
+    pub dst_number: i64,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkItemReviewIpc {
+    pub id: i64,
+    pub work_item_id: i64,
+    pub reviewer_id: i64,
+    pub reviewer_username: String,
+    pub status: String,
+    pub commit_sha: String,
+    pub body: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkItemCommentIpc {
+    pub id: i64,
+    pub work_item_id: i64,
+    pub author_id: i64,
+    pub author_username: String,
+    pub body: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkItemIpc {
+    pub id: i64,
+    pub repo_id: i64,
+    pub number: i64,
+    pub kind: String,
+    pub issue_type_slug: String,
+    pub title: String,
+    pub body: String,
+    pub state: String,
+    pub author_id: i64,
+    pub source_branch: String,
+    pub target_branch: String,
+    pub head_sha: String,
+    pub labels: Vec<String>,
+    pub fields: serde_json::Value,
+    pub linked_paths: Vec<String>,
+    pub attachments: Vec<WorkItemAttachmentIpc>,
+    pub relations: Vec<WorkItemRelationIpc>,
+    pub reviews: Vec<WorkItemReviewIpc>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub closed_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkItemsListRequest {
+    pub connection: AuthConnectionRequest,
+    pub repo_id: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub has_attachments: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachment_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachment_content_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkItemsListResponse {
+    pub work_items: Vec<WorkItemIpc>,
+    pub total: usize,
+    pub limit: usize,
+    pub offset: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkItemDetailRequest {
+    pub connection: AuthConnectionRequest,
+    pub repo_id: i64,
+    pub number: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkItemDetailResponse {
+    pub work_item: WorkItemIpc,
+    pub comments: Vec<WorkItemCommentIpc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkItemCreateRequest {
+    pub connection: AuthConnectionRequest,
+    pub repo_id: i64,
+    pub issue_type: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub labels: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fields: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkItemPatchRequest {
+    pub connection: AuthConnectionRequest,
+    pub repo_id: i64,
+    pub number: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub labels: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fields: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkItemCommentAddRequest {
+    pub connection: AuthConnectionRequest,
+    pub repo_id: i64,
+    pub number: i64,
+    pub body: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkItemRelationAddRequest {
+    pub connection: AuthConnectionRequest,
+    pub repo_id: i64,
+    pub number: i64,
+    pub relation_type: String,
+    pub target_number: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkItemRelationRemoveRequest {
+    pub connection: AuthConnectionRequest,
+    pub repo_id: i64,
+    pub number: i64,
+    pub relation_type: String,
+    pub target_number: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkItemRelationRemoveResponse {
+    pub removed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkItemLinkedPathsSetRequest {
+    pub connection: AuthConnectionRequest,
+    pub repo_id: i64,
+    pub number: i64,
+    pub paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkItemLinkedPathsResponse {
+    pub work_item_id: i64,
+    pub number: i64,
+    pub paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentsListRequest {
+    pub connection: AuthConnectionRequest,
+    pub repo_id: i64,
+    pub number: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentsListResponse {
+    pub work_item_id: i64,
+    pub number: i64,
+    pub attachments: Vec<WorkItemAttachmentIpc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentUploadRequest {
+    pub connection: AuthConnectionRequest,
+    pub repo_id: i64,
+    pub number: i64,
+    pub local_file_path: String,
+    pub path: String,
+    pub content_type: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentUploadResponse {
+    pub attachment: WorkItemAttachmentIpc,
+    pub uploaded: bool,
+    pub skipped_present: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentDownloadRequest {
+    pub connection: AuthConnectionRequest,
+    pub repo_id: i64,
+    pub number: i64,
+    pub attachment_id: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentDownloadResponse {
+    pub attachment: WorkItemAttachmentIpc,
+    pub cache_hit: bool,
+    pub repaired_corrupt: bool,
+    pub bytes_downloaded: u64,
+    pub text_content: Option<String>,
+    pub text_truncated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentDeleteRequest {
+    pub connection: AuthConnectionRequest,
+    pub repo_id: i64,
+    pub number: i64,
+    pub attachment_id: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestsListRequest {
+    pub connection: AuthConnectionRequest,
+    pub repo_id: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestsListResponse {
+    pub pull_requests: Vec<WorkItemIpc>,
+    pub total: usize,
+    pub limit: usize,
+    pub offset: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestDetailRequest {
+    pub connection: AuthConnectionRequest,
+    pub repo_id: i64,
+    pub number: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestDetailResponse {
+    pub pull_request: WorkItemIpc,
+    pub reviews: Vec<WorkItemReviewIpc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestReviewRequest {
+    pub connection: AuthConnectionRequest,
+    pub repo_id: i64,
+    pub number: i64,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_sha: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestReleaseRequest {
+    pub connection: AuthConnectionRequest,
+    pub repo_id: i64,
+    pub number: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<String>,
+}
+
 /// Typed backend event payloads delivered on [`EVENT_CHANNEL`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
@@ -876,6 +1233,15 @@ pub enum StudioEvent {
     NotificationReceived { notification: NotificationIpc },
     /// Keepalive/heartbeat observed on the notification SSE stream.
     NotificationHeartbeat {},
+    /// Emitted after WorkItem/attachment/PR mutations so views can refresh.
+    WorkflowChanged {
+        #[serde(rename = "entityType")]
+        entity_type: String,
+        #[serde(rename = "repoId")]
+        repo_id: i64,
+        number: i64,
+        action: String,
+    },
 }
 
 #[cfg(test)]
@@ -1123,5 +1489,74 @@ mod tests {
         assert!(!encoded.contains("token"));
         assert!(!encoded.contains("password"));
         assert!(!encoded.contains("download"));
+    }
+
+    #[test]
+    fn workflow_dtos_and_error_details_serialize_without_presigned_urls() {
+        let error = IpcError::with_details(
+            "merge_conflict",
+            "merge conflict",
+            serde_json::json!({"conflicts":[{"path":"parts/a.FCStd","kind":"binary","reason":"both_modified"}]}),
+        );
+        let encoded = serde_json::to_string(&error).expect("error json");
+        assert!(encoded.contains(r#""code":"merge_conflict""#));
+        assert!(encoded.contains(r#""details":{"conflicts""#));
+        let plain = IpcError::new("invalid_request", "bad request");
+        assert_eq!(
+            serde_json::to_string(&plain).expect("plain json"),
+            r#"{"code":"invalid_request","message":"bad request"}"#
+        );
+
+        let item = WorkItemIpc {
+            id: 101,
+            repo_id: 7,
+            number: 1,
+            kind: "issue".to_string(),
+            issue_type_slug: "defect".to_string(),
+            title: "Bearing".to_string(),
+            body: "".to_string(),
+            state: "open".to_string(),
+            author_id: 1,
+            source_branch: String::new(),
+            target_branch: String::new(),
+            head_sha: String::new(),
+            labels: vec![],
+            fields: serde_json::json!({"priority":"high"}),
+            linked_paths: vec!["parts/a.FCStd".to_string()],
+            attachments: vec![WorkItemAttachmentIpc {
+                id: 11,
+                work_item_id: 101,
+                repo_id: 7,
+                project_id: 3,
+                path: "a.pdf".to_string(),
+                content_type: "application/pdf".to_string(),
+                size_bytes: 10,
+                sha256: "a".repeat(64),
+                uploaded_by: 1,
+                created_at: "now".to_string(),
+            }],
+            relations: vec![],
+            reviews: vec![],
+            created_at: "now".to_string(),
+            updated_at: "now".to_string(),
+            closed_at: None,
+        };
+        let encoded = serde_json::to_string(&item).expect("item json");
+        assert!(encoded.contains(r#""issueTypeSlug":"defect""#));
+        assert!(encoded.contains(r#""linkedPaths":["parts/a.FCStd"]"#));
+        assert!(!encoded.contains("download"));
+        assert!(!encoded.contains("signature"));
+        assert!(!encoded.contains("token"));
+
+        let event = StudioEvent::WorkflowChanged {
+            entity_type: "pull_request".to_string(),
+            repo_id: 7,
+            number: 5,
+            action: "released".to_string(),
+        };
+        assert_eq!(
+            serde_json::to_string(&event).expect("event json"),
+            r#"{"kind":"workflow-changed","entityType":"pull_request","repoId":7,"number":5,"action":"released"}"#
+        );
     }
 }

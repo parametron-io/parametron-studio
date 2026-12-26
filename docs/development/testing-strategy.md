@@ -93,6 +93,18 @@ The scaffold provides hermetic checks with no external services:
   frontend tests cover wrappers, inbox list/live merge/dedupe/unread updates,
   mark-read one/all, filters/pagination, reconnect/unauthorized/RBAC/stream
   start errors, unmount stop, and sign-in state.
+- Workflow Rust fake-server tests cover WorkItem list filters/detail/comments/
+  relations/linked paths/typed field diagnostics; attachment local validation
+  (path/extension/type/empty/25 MiB sparse), presigned upload body/no-bearer/
+  already_present, quota errors, metadata URL stripping, cached download
+  hit/miss/text preview, metadata-only delete; PR list/detail/reviews/release
+  merge-conflict details + explicit resolution retry, config approval/workflow
+  guard/state/invalid-review errors, and structured detail redaction. Desktop
+  tests cover workflow command mapping + sanitized details; IPC tests cover
+  workflow DTOs/events and optional error details; frontend tests cover
+  WorkItemsWorkspace create diagnostics, comments/relations/links, attachment
+  upload/download/delete/quota errors, PR review/release conflict resolution
+  and approval policy details, RBAC/empty/sign-in states.
 - Rust unit tests for `studio-ipc` typed request/response/error/event serde
   contracts (including credential-free auth DTOs and `auth-changed` events) and
   `studio-desktop` `ping`/`validate_pdm_config`/`auth_*` command success and

@@ -204,6 +204,21 @@ authenticating to PDM:
 - See [Notifications Guide](notifications.md) for the contract, UI behavior,
   and verification commands.
 
+## Work Items, attachments, and pull requests
+
+Use the **Work Items** view (or `WorkflowService` directly) after
+authenticating:
+
+- Browse/filter WorkItems, inspect typed fields, add comments/relations, update
+  linked paths, and create issues with typed-field validation diagnostics.
+- Upload local files as attachments through PDM presigned upload targets
+  (path/content-type/size validation + 25 MiB limit), download them through the
+  local cache with text preview, and delete metadata only.
+- Review and release pull requests; merge conflicts require explicit
+  source/target resolution and policy errors display sanitized diagnostics.
+- See [Work Items and Pull Requests Guide](work-items-and-pull-requests.md) for
+  contracts, safety rules, and verification commands.
+
 ## Application layout
 
 ```text

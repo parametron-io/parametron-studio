@@ -59,6 +59,18 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   tokens or presigned URLs enter events, metadata, or web storage. See
   [ADR 0007](../decisions/0007-notification-sse-inbox-and-read-state.md) and
   [Notifications Guide](notifications.md).
+- **WorkItems, attachments, and pull requests:** PDM owns WorkItem/PR policy,
+  typed field metadata, workflow rules, RBAC, attachment quota/limits, and
+  merge semantics. `WorkflowService` wraps list/detail/filter/create/patch,
+  comments, relations, linked paths, attachment upload (local validation +
+  presigned target PUT without bearer + metadata create), cached download,
+  metadata-only delete, and PR review/release flows. Returned WorkItem/
+  attachment metadata strips presigned URLs; `IpcError.details` carries
+  recursively redacted field diagnostics, merge conflicts, and policy guard
+  details. Merge conflicts require explicit source/target resolution retries.
+  Mutations emit typed `workflow-changed` events. See
+  [ADR 0008](../decisions/0008-workitem-attachment-pr-workflow-foundations.md)
+  and [Work Items and Pull Requests Guide](work-items-and-pull-requests.md).
 - **CAD application opening:** Studio may launch the user's local CAD
   application for a workspace file through confined process spawning without
   shell interpolation and without automating CAD-native mutation. CAD/Engine

@@ -39,6 +39,25 @@ vi.mock("./lib/notifications", () => ({
   notificationsStreamStop: vi.fn(),
 }));
 
+vi.mock("./lib/workflow", () => ({
+  attachmentDelete: vi.fn(),
+  attachmentDownload: vi.fn(),
+  attachmentUpload: vi.fn(),
+  attachmentsList: vi.fn(),
+  pullRequestDetail: vi.fn(),
+  pullRequestRelease: vi.fn(),
+  pullRequestReviewAdd: vi.fn(),
+  pullRequestsList: vi.fn(),
+  workItemCommentAdd: vi.fn(),
+  workItemCreate: vi.fn(),
+  workItemDetail: vi.fn(),
+  workItemLinkedPathsSet: vi.fn(),
+  workItemPatch: vi.fn(),
+  workItemRelationAdd: vi.fn(),
+  workItemRelationRemove: vi.fn(),
+  workItemsList: vi.fn(),
+}));
+
 import { App } from "./App";
 import { browseProjects } from "./lib/browse";
 import { authLogin, authStatus, onStudioEvent, ping } from "./lib/ipc";
@@ -167,6 +186,32 @@ describe("App shell and PDM connection/auth boundary", () => {
     fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
     expect(await screen.findByRole("heading", { name: "Notification inbox" })).toBeVisible();
     expect(await screen.findByText("No notifications yet")).toBeInTheDocument();
+  });
+
+  it("switches to the Work Items and pull requests view", async () => {
+    const { pullRequestsList, workItemsList } = await import("./lib/workflow");
+    vi.mocked(workItemsList).mockResolvedValue({
+      workItems: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+    });
+    vi.mocked(pullRequestsList).mockResolvedValue({
+      pullRequests: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+    });
+    render(<App />);
+    await screen.findByText(/Signed in as/);
+    fireEvent.click(screen.getByRole("button", { name: "Work Items" }));
+    expect(
+      await screen.findByRole("heading", { name: "Work Items and pull requests" }),
+    ).toBeVisible();
+    expect(await screen.findByRole("tab", { name: "Work items" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 
   it("surfaces connection errors without crashing the shell", async () => {
