@@ -26,6 +26,7 @@ design manifest live in `parametron-docs`:
 | Desktop stack decision (Tauri v2, Rust, React/TypeScript/Vite) | [ADR 0001](../decisions/0001-tauri-v2-rust-react-web-frontend.md) |
 | PDM API client, configuration, error, auth token, and retry boundaries | [ADR 0002](../decisions/0002-pdm-api-client-boundary.md) |
 | Authentication session, 401/expiry invalidation, and OS-secure credential store | [ADR 0003](../decisions/0003-authentication-session-and-credential-boundary.md) |
+| Local content-addressed cache, integrity, concurrency, pins, and bounded GC | [ADR 0004](../decisions/0004-local-content-cache-integrity-and-gc.md) |
 
 ## Ownership notes
 

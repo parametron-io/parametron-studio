@@ -122,6 +122,37 @@ browsing/commits/diffs, checkout/check-in/locks/object targets, notifications/
 outbox/delivery observations, WorkItems/attachments, pull requests/reviews,
 records/packages, and audit events, plus shared JSON request primitives.
 
+## Local content cache
+
+`ContentCache` (`studio-core::cache`) implements the PDM local cache contract:
+
+```rust
+use studio_core::{CacheConfig, ContentCache, GcOptions};
+
+let cache = ContentCache::new(
+    CacheConfig::new("/path/to/cache").with_max_bytes(Some(10 * 1024 * 1024 * 1024)),
+)?;
+cache.pin(&digest)?; // active workspace pins protect objects from GC
+let outcome = cache
+    .ensure_downloaded(&client, &digest, Some(size_bytes), &presigned_url)
+    .await?; // outcome.hit / repaired_corrupt / bytes_downloaded
+let cached = cache.present_digests(&candidate_digests)?;
+let report = cache.gc(&GcOptions::default())?;
+# Ok::<(), studio_core::CacheError>(())
+```
+
+- Canonical root: `<home>/.parametron/cache/<sha256>`; `CacheConfig::new(root)`
+  overrides root for configured environments/tests.
+- Writes are temp-file + fsync + rename; SHA-256/size are verified before
+  promotion and on lookup/read; corrupt entries are removed and repaired by
+  `ensure_downloaded`. Interrupted downloads leave no final/temp residue.
+- Per-digest async locks prevent duplicate concurrent downloads/writes.
+- Pins (`pin`/`pin_many`/`unpin`) persist atomically and are never evicted by
+  GC, even under a smaller `max_bytes` bound. `gc` also removes stale `.tmp-*`
+  files and unpinned corrupt entries; `stats()` reports deterministic counts.
+- Presigned downloads use `PdmClient::presigned_get_stream` without bearer auth
+  and without buffering whole large objects in memory.
+
 ## Application layout
 
 ```text

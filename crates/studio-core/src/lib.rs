@@ -6,6 +6,7 @@
 //! boundary.
 
 pub mod auth;
+pub mod cache;
 pub mod config;
 pub mod credentials;
 pub mod error;
@@ -15,6 +16,11 @@ pub mod session;
 pub use auth::{
     no_token_provider, static_token_provider, SecretString, SharedTokenProvider,
     StaticTokenProvider, TokenProvider,
+};
+pub use cache::{
+    cache_root_in_home, default_cache_root, CacheConfig, CacheDownloadOutcome, CacheEntry,
+    CacheError, CacheGcReport, CacheLookup, CacheStats, ContentCache, GcOptions,
+    DEFAULT_CACHE_MAX_BYTES, DEFAULT_TEMP_MAX_AGE,
 };
 pub use config::{ConfigError, PdmClientConfig, PdmClientConfigBuilder};
 pub use credentials::{

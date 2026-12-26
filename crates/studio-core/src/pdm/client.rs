@@ -863,8 +863,30 @@ impl PdmClient {
 
     /// Download bytes from a presigned URL without attaching a bearer token.
     pub async fn presigned_get(&self, presigned_url: &str) -> Result<Vec<u8>, PdmError> {
+        let mut bytes = Vec::new();
+        self.presigned_get_stream(presigned_url, |chunk| {
+            bytes.extend_from_slice(chunk);
+            Ok(())
+        })
+        .await?;
+        Ok(bytes)
+    }
+
+    /// Stream bytes from a presigned URL without attaching a bearer token.
+    ///
+    /// Chunks are delivered incrementally to `on_chunk` so large CAD objects
+    /// can be written to disk and hashed without buffering the whole object in
+    /// memory. Errors never expose the presigned URL or query string.
+    pub async fn presigned_get_stream<F>(
+        &self,
+        presigned_url: &str,
+        mut on_chunk: F,
+    ) -> Result<u64, PdmError>
+    where
+        F: FnMut(&[u8]) -> Result<(), PdmError>,
+    {
         let url = self.resolve_presigned_url(presigned_url)?;
-        let response = self.inner.get(url).send().await.map_err(|error| {
+        let mut response = self.inner.get(url).send().await.map_err(|error| {
             let kind = reqwest_error_kind(&error);
             PdmError::PresignedTransfer {
                 operation: "download",
@@ -879,18 +901,25 @@ impl PdmClient {
                 retryable: false,
             });
         }
-        response
-            .bytes()
-            .await
-            .map(|bytes| bytes.to_vec())
-            .map_err(|error| {
-                let kind = reqwest_error_kind(&error);
-                PdmError::PresignedTransfer {
-                    operation: "download",
-                    status: None,
-                    retryable: kind.retryable(),
+        let mut total = 0u64;
+        loop {
+            match response.chunk().await {
+                Ok(Some(chunk)) => {
+                    on_chunk(&chunk)?;
+                    total += chunk.len() as u64;
                 }
-            })
+                Ok(None) => break,
+                Err(error) => {
+                    let kind = reqwest_error_kind(&error);
+                    return Err(PdmError::PresignedTransfer {
+                        operation: "download",
+                        status: None,
+                        retryable: kind.retryable(),
+                    });
+                }
+            }
+        }
+        Ok(total)
     }
 
     fn resolve_presigned_url(&self, raw: &str) -> Result<Url, PdmError> {

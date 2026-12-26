@@ -27,9 +27,13 @@ safe-GET retry policy, presigned transfer helpers, redacted errors, OS-secure
 credential storage, and the Rust-side `AuthManager` session/API-token
 lifecycle. Tauri IPC exposes credential-free `auth_*` commands/events for
 login/logout/status/session validation/token issue-list-revoke; raw tokens
-never enter the webview or browser storage. Local cache, browsing UI, checkout
-flows, notifications UI, WorkItems/PR screens, CAD launching, and packaging
-are added by the following Phase tasks.
+never enter the webview or browser storage. `ContentCache` implements the
+`~/.parametron/cache/<sha256>` local cache with atomic SHA-256/size-verified
+streaming downloads, per-digest concurrency locking, corruption repair,
+deterministic checkout hit/miss reporting, persisted workspace pins, and
+pin-aware bounded GC/retention. Browsing UI, checkout flows, notifications UI,
+WorkItems/PR screens, CAD launching, and packaging are added by the following
+Phase tasks.
 
 ## Technology
 
@@ -57,6 +61,7 @@ Studio phases on top of this foundation.
 - [ADR 0001: Tauri v2, Rust backend, React/TypeScript/Vite frontend](docs/decisions/0001-tauri-v2-rust-react-web-frontend.md)
 - [ADR 0002: Typed PDM API Client, Configuration, and Error Boundary](docs/decisions/0002-pdm-api-client-boundary.md)
 - [ADR 0003: Authentication Session and OS-Secure Credential Boundary](docs/decisions/0003-authentication-session-and-credential-boundary.md)
+- [ADR 0004: Local Content-Addressed Cache with Integrity and Pin-Aware GC](docs/decisions/0004-local-content-cache-integrity-and-gc.md)
 
 Canonical product documentation stays in
 [`parametron-docs`](https://github.com/parametron-io/parametron-docs):

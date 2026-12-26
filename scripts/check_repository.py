@@ -30,6 +30,7 @@ REQUIRED_FILES = (
     "crates/studio-core/src/config.rs",
     "crates/studio-core/src/error.rs",
     "crates/studio-core/src/auth.rs",
+    "crates/studio-core/src/cache.rs",
     "crates/studio-core/src/credentials.rs",
     "crates/studio-core/src/session.rs",
     "crates/studio-core/src/pdm/mod.rs",
@@ -58,6 +59,7 @@ REQUIRED_FILES = (
     "docs/decisions/0001-tauri-v2-rust-react-web-frontend.md",
     "docs/decisions/0002-pdm-api-client-boundary.md",
     "docs/decisions/0003-authentication-session-and-credential-boundary.md",
+    "docs/decisions/0004-local-content-cache-integrity-and-gc.md",
     ".github/workflows/test-suite.yml",
     "scripts/check_repository.py",
 )

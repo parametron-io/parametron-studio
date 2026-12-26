@@ -58,6 +58,13 @@ The scaffold provides hermetic checks with no external services:
   remote revoke + local clearing, 401 `/auth/me` invalidation, OS-store save
   failure fail-closed behavior, API token issue/list/revoke without raw token
   exposure, and Tauri `auth_*` command mapping.
+- Cache tests using temporary cache roots and a local fake PDM server: canonical
+  path contract, atomic put/lookup/read verification, checksum/size mismatch
+  rejection without final/temp residue, corruption detection/removal/repair,
+  concurrent writers, presigned streaming hit/miss/repair without bearer auth,
+  interrupted-download cleanup, pin-aware GC/retention/temp cleanup, pin
+  persistence/invalid-pin fail-closed, checkout present-digest reporting, and a
+  2 MiB streaming/performance sanity check.
 - Rust unit tests for `studio-ipc` typed request/response/error/event serde
   contracts (including credential-free auth DTOs and `auth-changed` events) and
   `studio-desktop` `ping`/`validate_pdm_config`/`auth_*` command success and

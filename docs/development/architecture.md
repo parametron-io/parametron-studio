@@ -23,10 +23,16 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   Long-lived bearer tokens and secret material never enter browser storage,
   DOM state, telemetry, or logs.
 - **Local content cache:** `~/.parametron/cache/<sha256>` is content-addressed,
-  immutable-once-written, atomic (temp+fsync+rename), verified by SHA-256 and
-  size before use/promotion, concurrency-safe, and reclaimable without deleting
-  files referenced by active workspaces. Checkout reports cached digests to PDM
-  so only missing/changed objects are downloaded where the contract supports it.
+  immutable-once-written, atomic (same-filesystem temp+fsync+rename), verified
+  by SHA-256 and size before use/promotion, per-digest concurrency-safe
+  (`ContentCache`), and reclaimable without deleting pinned/active-workspace
+  files. `ensure_downloaded` streams presigned chunks directly to a temp file
+  while hashing (no whole-object buffer), repairs corrupt entries, and reports
+  `{hit, repaired_corrupt, bytes_downloaded}`; `present_digests` reports the
+  verified cached SHA list for checkout flows. Pins persist in
+  `.parametron-cache-pins.json`; GC removes stale temp files and unpinned
+  corrupt/oldest entries to meet the bounded size limit while never deleting
+  pinned objects. See [ADR 0004](../decisions/0004-local-content-cache-integrity-and-gc.md).
 - **Workspace safety:** checkout/check-in operates on explicit local working
   folders; local file state is tracked separately from cache; stale-base,
   lock-conflict, and read-only/partial states surface deterministic PDM errors
