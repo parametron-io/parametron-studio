@@ -18,7 +18,7 @@ nix develop --command python3 scripts/check_accessibility.py
 - Both emit `BENCHMARK_JSON:` lines and fail non-zero when any recorded budget is
   exceeded. `scripts/run_benchmarks.py` aggregates them into a JSON report.
 
-## Recorded baseline (2026-12-26)
+## Recorded baseline (Phase validation rerun, 2026-12-26)
 
 Environment: Linux 6.12.122 x86_64, Nix devShell rustc/cargo 1.99.0, Node
 v24.21.0, pnpm 12.9.0, release build for Rust core benchmarks, jsdom Vitest for
@@ -27,15 +27,15 @@ generously above this baseline and are verified on every run.
 
 | Metric | Budget | Measured (2026-12-26) | Status |
 | --- | ---: | ---: | --- |
-| Headless core startup (config + cache open + diagnostics) | ≤ 100 ms | 0.04 ms | PASS |
-| Cache 8 MiB atomic put + verified read | ≤ 2000 ms and ≥ 10 MiB/s | 98.60 ms / 162.27 MiB/s | PASS |
-| Notification typed JSON parse × 10,000 | ≤ 1500 ms | 6.66 ms | PASS |
-| Diagnostics 10k record + bounded redacted export | ≤ 1000 ms | 25.29 ms | PASS |
-| Workspace change detection over 1,000 tracked files | ≤ 2000 ms | 11.20 ms | PASS |
-| WorkItem JSON roundtrip × 1,000 | ≤ 1000 ms | 1.69 ms | PASS |
-| Headless Rust core RSS delta (Linux VmRSS) | ≤ 131072 KiB (128 MiB) | 17756 KiB (~17.3 MiB) | PASS |
-| Frontend VirtualList render with 10,000 items (jsdom) | ≤ 1500 ms, ≤ 40 rendered rows | 38.69 ms | PASS |
-| Frontend toast burst of 200 (bounded DOM ≤ 5) | ≤ 500 ms | 9.08 ms | PASS |
+| Headless core startup (config + cache open + diagnostics) | ≤ 100 ms | 0.05 ms | PASS |
+| Cache 8 MiB atomic put + verified read | ≤ 2000 ms and ≥ 10 MiB/s | 98.05 ms / 163.1 MiB/s | PASS |
+| Notification typed JSON parse × 10,000 | ≤ 1500 ms | 6.65 ms | PASS |
+| Diagnostics 10k record + bounded redacted export | ≤ 1000 ms | 25.12 ms | PASS |
+| Workspace change detection over 1,000 tracked files | ≤ 2000 ms | 11.02 ms | PASS |
+| WorkItem JSON roundtrip × 1,000 | ≤ 1000 ms | 1.66 ms | PASS |
+| Headless Rust core RSS delta (Linux VmRSS) | ≤ 131072 KiB (128 MiB) | 17796 KiB (~17.4 MiB) | PASS |
+| Frontend VirtualList render with 10,000 items (jsdom) | ≤ 1500 ms, ≤ 40 rendered rows | 41.2 ms | PASS |
+| Frontend toast burst of 200 (bounded DOM ≤ 5) | ≤ 500 ms | 9.94 ms | PASS |
 
 The diagnostics benchmark also asserts exported entry count is bounded at 500 and
 that token/URL/signature markers are absent from exported JSONL.

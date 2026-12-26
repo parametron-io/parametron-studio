@@ -151,21 +151,33 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   `App` adds connection/auth controls without storing secrets in web storage.
   See [ADR 0005](../decisions/0005-read-only-repository-browsing-ui.md).
 
-## Current scaffold layout
+## Current implementation layout
 
-- `crates/studio-core`: UI-independent Rust domain foundation with typed PDM
-  API client, configuration, auth/session manager, OS-secure credential store,
-  local content cache, read-only browsing service, and typed errors.
+- `crates/studio-core`: UI-independent Rust domain services — typed PDM API
+  client/config/error (`pdm/`, `config.rs`, `error.rs`), auth/session/OS-secure
+  credentials (`auth.rs`, `credentials.rs`, `session.rs`), content cache
+  (`cache.rs`), read-only browsing (`browse.rs`), workspace checkout/check-in/
+  locks (`workspace.rs`), notifications SSE/inbox (`notifications.rs`),
+  WorkItems/attachments/PRs (`workflow.rs`), CAD launch (`cad_launch.rs`), and
+  redacted diagnostics (`diagnostics.rs`), plus `examples/ux_benchmarks.rs`.
 - `crates/studio-ipc`: typed serde request/response/error/event contract shared
-  by the Rust backend and TypeScript frontend (ping/config/auth/browse DTOs and
-  `studio://event` backend-ready/auth-changed events).
-- `apps/desktop/src-tauri`: Tauri v2 desktop shell, capabilities, icons, and
-  command registration.
-- `apps/desktop/web`: React/TypeScript/Vite frontend rendered in the desktop
-  webview; `src/lib/ipc.ts`/`src/lib/browse.ts` wrap typed commands/events;
-  `src/features/browser` implements the read-only repository browser and
-  `src/components/VirtualList.tsx` provides virtualization/keyboard navigation.
-- `scripts/check_repository.py`: hermetic repository/docs bootstrap check.
+  by backend and frontend (camelCase DTOs, `IpcError` with optional sanitized
+  details/requestId, tagged `studio://event` events; see ADR 0012).
+- `apps/desktop/src-tauri`: Tauri v2 desktop shell, capabilities, icons, bundle
+  metadata, managed states (auth/cache/notifications/CAD config/diagnostics),
+  panic hook, and typed command registration.
+- `apps/desktop/web`: React/TypeScript/Vite frontend; `src/lib/*` typed IPC
+  wrappers; `src/features/{browser,workspace,notifications,workflow}` feature
+  screens; `src/components/{VirtualList,ToastHost}.tsx`; performance tests under
+  `src/test/`.
+- `scripts/`: `check_repository.py`, `check_accessibility.py`,
+  `run_benchmarks.py`, `build_release.py`, `smoke_release_artifact.py`.
+- `.github/workflows/`: `test-suite.yml` (default PR CI, hermetic) and
+  `release.yml` (tag/manual unsigned bundle artifacts).
+- `docs/`: development guides, Phase closure audit, extension boundaries, and
+  ADRs 0001–0012.
+- `apps/desktop/src-tauri/tauri.conf.json` + `icons/`: Tauri bundle metadata and
+  Linux/macOS/Windows icon set.
 
 ## Technology decision
 
@@ -173,13 +185,18 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   frontend managed by pnpm. See
   [ADR 0001](../decisions/0001-tauri-v2-rust-react-web-frontend.md).
 
-## Future viewer boundary
+## Future viewer and approval boundary
 
-3D viewers, `.xlsx`/`.docx`/`.pdf` document viewers, and advanced PR approval
-screens are planned for later Studio phases. The foundation must keep document
-rendering isolated behind an extension/viewer host boundary so adding those
-viewers does not compromise the core Rust IPC, cache, security, or startup
-performance guarantees.
+3D viewers, `.xlsx`/`.docx`/`.pdf` document viewers, and advanced PR
+approval/reviewer UX are deferred to later Studio phases and are not implemented
+in this Phase. Extensions must build on the typed IPC contract (ADR 0012),
+cache-verified bytes/local paths (no credentials or presigned URLs in viewers),
+bounded/budgeted UI, and owned PDM policy/review APIs rather than reimplementing
+policy client-side. See
+[Future Viewer and Approval Extension Boundaries](future-viewers-and-approvals.md)
+for concrete handoff boundaries and non-claims, and
+[Phase Closure Audit](phase-closure-audit.md) for current Phase evidence and
+known boundaries.
 
 ## Documentation conventions
 

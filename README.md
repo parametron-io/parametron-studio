@@ -17,11 +17,14 @@ Studio.
 
 ## Status
 
-Desktop foundation scaffold with the typed PDM API client. This repository
-contains repository configuration, architecture decisions, devShell, Tauri v2
-application shell, Rust workspace (`studio-core`, `studio-ipc`,
-`studio-desktop`), React/TypeScript/Vite web frontend, typed IPC boundary, and
-CI verification. `studio-core` now provides typed PDM client configuration,
+**Studio desktop foundation Phase complete** (tasks #2–#13). This repository
+contains repository configuration, architecture decisions (ADR 0001–0012),
+devShell, Tauri v2 application shell, Rust workspace (`studio-core`,
+`studio-ipc`, `studio-desktop`), React/TypeScript/Vite web frontend, typed IPC
+boundary, hermetic tests/CI, benchmarks, diagnostics, and release packaging
+automation. Phase closure evidence and explicit non-blocking boundaries are
+recorded in the [Phase Closure Audit](docs/development/phase-closure-audit.md).
+`studio-core` provides typed PDM client configuration,
 auth token boundary, request primitives, endpoint models, typed error envelope,
 safe-GET retry policy, presigned transfer helpers, redacted errors, OS-secure
 credential storage, and the Rust-side `AuthManager` session/API-token
@@ -68,7 +71,9 @@ staging/checksums/manifests, `scripts/smoke_release_artifact.py` packaged smoke
 checks (Linux `.deb` primary verified locally/CI), and the tag/manual
 `.github/workflows/release.yml` matrix uploading unsigned artifacts; signing/
 notarization and auto-update distribution remain documented external integration
-points. 3D/Office/PDF viewers are added by later Studio phases.
+points. 3D/Office/PDF viewers and advanced PR approval screens are deferred to
+later Studio phases per the
+[Future Viewer and Approval Extension Boundaries](docs/development/future-viewers-and-approvals.md).
 
 ## Technology
 
@@ -78,23 +83,29 @@ points. 3D/Office/PDF viewers are added by later Studio phases.
   [ADR 0001](docs/decisions/0001-tauri-v2-rust-react-web-frontend.md).
 
 Rust owns OS/filesystem integration, local content-addressed cache, PDM HTTP
-client/auth/token storage, notification event-stream ingestion, and local CAD
-application process launching. The frontend is a typed UI layer over Tauri
-commands/events and never handles long-lived credentials directly. Future
-3D/Office/PDF viewers and advanced PR approval screens are planned as later
-Studio phases on top of this foundation.
+client/auth/token storage, notification event-stream ingestion, workflow
+services, diagnostics, and local CAD application process launching. The
+frontend is a typed UI layer over Tauri commands/events and never handles
+long-lived credentials directly. Future 3D/Office/PDF viewers and advanced PR
+approval screens build on this foundation within the extension boundaries
+documented for later phases (not implemented in this Phase).
 
 ## Documentation
 
 - [Documentation Map](docs/development/docs-map.md)
 - [Architecture and Invariants](docs/development/architecture.md)
-- **Current layout:** `Cargo.toml`/`Cargo.lock`, `crates/studio-core` (PDM API
-  client/config/error/auth token boundary), `crates/studio-ipc`,
-  `apps/desktop/src-tauri`, and `apps/desktop/web`
+- **Current layout:** `Cargo.toml`/`Cargo.lock`, `crates/studio-core`
+  (PDM client/config/error/session/cache/browse/workspace/notifications/workflow/
+  CAD launch/diagnostics services), `crates/studio-ipc` (typed IPC DTOs/events),
+  `apps/desktop/src-tauri` (Tauri shell/commands/states), `apps/desktop/web`
+  (React/TypeScript/Vite UI), `scripts/` (repository/accessibility/benchmark/
+  release checks), `docs/` (development guides + ADRs)
 - [Local Development](docs/development/local-development.md)
 - [Testing Strategy](docs/development/testing-strategy.md)
 - [Performance Benchmarks and Diagnostics](docs/development/performance-benchmarks.md)
 - [Release Packaging Guide](docs/development/release-packaging.md)
+- [Phase Closure Audit](docs/development/phase-closure-audit.md)
+- [Future Viewer and Approval Extension Boundaries](docs/development/future-viewers-and-approvals.md)
 - [ADR 0001: Tauri v2, Rust backend, React/TypeScript/Vite frontend](docs/decisions/0001-tauri-v2-rust-react-web-frontend.md)
 - [ADR 0002: Typed PDM API Client, Configuration, and Error Boundary](docs/decisions/0002-pdm-api-client-boundary.md)
 - [ADR 0003: Authentication Session and OS-Secure Credential Boundary](docs/decisions/0003-authentication-session-and-credential-boundary.md)
@@ -106,6 +117,7 @@ Studio phases on top of this foundation.
 - [ADR 0009: Safe Local CAD Application Opening for Workspace Files](docs/decisions/0009-safe-local-cad-application-opening.md)
 - [ADR 0010: Desktop UX Hardening, Performance Budgets, Accessibility, and Redacted Diagnostics](docs/decisions/0010-desktop-ux-hardening-budgets-accessibility-diagnostics.md)
 - [ADR 0011: Desktop Packaging, Release Artifacts, and Update-Distribution Boundary](docs/decisions/0011-desktop-packaging-release-artifacts-and-update-boundary.md)
+- [ADR 0012: Typed Tauri IPC Command and Event Transport Contract](docs/decisions/0012-typed-tauri-ipc-and-event-transport.md)
 
 Canonical product documentation stays in
 [`parametron-docs`](https://github.com/parametron-io/parametron-docs):
@@ -118,7 +130,22 @@ Canonical product documentation stays in
 
 ```bash
 nix develop --command python3 scripts/check_repository.py
+nix develop --command python3 scripts/check_accessibility.py
+nix develop --command pnpm --dir apps/desktop/web lint
+nix develop --command pnpm --dir apps/desktop/web typecheck
+nix develop --command pnpm --dir apps/desktop/web test
+nix develop --command pnpm --dir apps/desktop/web build
+nix develop --command cargo fmt --check
+nix develop --command cargo clippy --workspace --all-targets -- -D warnings
+nix develop --command cargo test --workspace
+nix develop --command cargo build --workspace
+nix develop --command python3 scripts/run_benchmarks.py
+nix develop --command python3 scripts/build_release.py --plan --bundles deb --verify-version 0.1.0
 ```
+
+Detailed commands and opt-in prerequisites live in
+[Testing Strategy](docs/development/testing-strategy.md) and
+[Local Development](docs/development/local-development.md).
 
 ## License
 
