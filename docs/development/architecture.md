@@ -33,10 +33,20 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   `.parametron-cache-pins.json`; GC removes stale temp files and unpinned
   corrupt/oldest entries to meet the bounded size limit while never deleting
   pinned objects. See [ADR 0004](../decisions/0004-local-content-cache-integrity-and-gc.md).
-- **Workspace safety:** checkout/check-in operates on explicit local working
-  folders; local file state is tracked separately from cache; stale-base,
-  lock-conflict, and read-only/partial states surface deterministic PDM errors
-  and never silently overwrite user files.
+- **Workspace safety:** checkout/check-in operates on explicit absolute local
+  working folders (`<root>/files` + atomic `.parametron-workspace.json`
+  metadata), tracked separately from cache with overlap/symlink/path-traversal
+  rejection. Checkout and server-resolved `checkout --append` materialize
+  cache-verified files without overwriting existing modified local files;
+  change detection rejects read-only path edits; presigned uploads verify
+  local/target SHA-256 and omit bearer auth; check-in carries
+  `base_commit_sha` + persisted idempotency retry identity; lock
+  heartbeat/transfer/release/expiry and safe metadata cleanup are supported.
+  Stale-base, lock-conflict, read-only/partial, expired-lease, and no-change
+  states surface deterministic PDM/workspace errors, and metadata never stores
+  presigned URLs or raw credentials. See
+  [ADR 0006](../decisions/0006-workspace-checkout-checkin-and-locks.md) and
+  [Workspace Flows](workspace-flows.md).
 - **CAD application opening:** Studio may launch the user's local CAD
   application for a workspace file through confined process spawning without
   shell interpolation and without automating CAD-native mutation. CAD/Engine

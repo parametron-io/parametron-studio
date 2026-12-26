@@ -509,6 +509,259 @@ pub struct BrowseDiffResponse {
     pub offset: usize,
 }
 
+// ---------------------------------------------------------------------------
+// Workspace checkout / check-in / lock workflow DTOs
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceCheckoutRequest {
+    pub connection: AuthConnectionRequest,
+    pub workspace_root: String,
+    pub repo_id: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_slug: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo_slug: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default)]
+    pub paths: Vec<String>,
+    #[serde(default)]
+    pub partial: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceAppendRequest {
+    pub connection: AuthConnectionRequest,
+    pub workspace_root: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paths: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partial: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceCheckinRequest {
+    pub connection: AuthConnectionRequest,
+    pub workspace_root: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idempotency_key: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceHeartbeatRequest {
+    pub connection: AuthConnectionRequest,
+    pub workspace_root: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceTransferLockRequest {
+    pub connection: AuthConnectionRequest,
+    pub workspace_root: String,
+    pub lock_id: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_id: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceReleaseLocksRequest {
+    pub connection: AuthConnectionRequest,
+    pub workspace_root: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceLoadRequest {
+    pub workspace_root: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceCleanupRequest {
+    pub workspace_root: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceLockConflictIpc {
+    pub path: String,
+    pub owner_id: i64,
+    pub lock_group_id: String,
+    pub expires_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceFileIpc {
+    pub path: String,
+    pub sha256: String,
+    pub size_bytes: i64,
+    pub base_commit_sha: String,
+    pub locked: bool,
+    pub writable: bool,
+    pub lock_id: Option<i64>,
+    pub lock_group_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceMetadataIpc {
+    pub version: u32,
+    pub project_id: i64,
+    pub repo_id: i64,
+    pub project_slug: Option<String>,
+    pub repo_slug: Option<String>,
+    pub branch: String,
+    pub base_commit_sha: String,
+    pub lock_scope: String,
+    pub lock_group_id: String,
+    pub partial: bool,
+    pub lock_expires_at: Option<String>,
+    pub conflicts: Vec<WorkspaceLockConflictIpc>,
+    pub excluded_paths: Vec<String>,
+    pub files: Vec<WorkspaceFileIpc>,
+    pub has_pending_checkin: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceChangeIpc {
+    pub action: String,
+    pub path: String,
+    pub sha256: Option<String>,
+    pub size_bytes: i64,
+    pub writable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceLockStateIpc {
+    pub has_lock_group: bool,
+    pub lock_group_id: String,
+    pub expires_at: Option<String>,
+    pub expired: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceMaterializedFileIpc {
+    pub path: String,
+    pub sha256: String,
+    pub size_bytes: i64,
+    pub locked: bool,
+    pub writable: bool,
+    pub lock_id: Option<i64>,
+    pub status: String,
+    pub cache_hit: bool,
+    pub repaired_corrupt: bool,
+    pub bytes_downloaded: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceCheckoutResponse {
+    pub metadata: WorkspaceMetadataIpc,
+    pub files: Vec<WorkspaceMaterializedFileIpc>,
+    pub local_conflicts: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceCheckinResultIpc {
+    pub repo_id: i64,
+    pub branch: String,
+    pub base_commit_sha: String,
+    pub commit_sha: String,
+    pub request_hash: String,
+    pub idempotency_key: String,
+    pub changed_paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceCheckinResponse {
+    pub metadata: WorkspaceMetadataIpc,
+    pub result: WorkspaceCheckinResultIpc,
+    pub uploaded_objects: u64,
+    pub skipped_present_objects: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceHeartbeatResultIpc {
+    pub repo_id: i64,
+    pub lock_group_id: String,
+    pub extended_paths: Vec<String>,
+    pub expires_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceHeartbeatResponse {
+    pub metadata: WorkspaceMetadataIpc,
+    pub result: WorkspaceHeartbeatResultIpc,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceFileLockIpc {
+    pub id: i64,
+    pub repo_id: i64,
+    pub owner_id: i64,
+    pub lock_group_id: String,
+    pub scope: String,
+    pub path: String,
+    pub expires_at: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceTransferResponse {
+    pub metadata: WorkspaceMetadataIpc,
+    pub lock: WorkspaceFileLockIpc,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceLockReleaseResultIpc {
+    pub repo_id: i64,
+    pub lock_group_id: String,
+    pub released_paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceReleaseResponse {
+    pub metadata: WorkspaceMetadataIpc,
+    pub result: WorkspaceLockReleaseResultIpc,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceLoadResponse {
+    pub exists: bool,
+    pub metadata: Option<WorkspaceMetadataIpc>,
+    pub changes: Vec<WorkspaceChangeIpc>,
+    pub lock_state: Option<WorkspaceLockStateIpc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceCleanupResponse {
+    pub removed: bool,
+}
+
 /// Typed backend event payloads delivered on [`EVENT_CHANNEL`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
@@ -671,5 +924,60 @@ mod tests {
         let encoded = serde_json::to_string(&diff).expect("diff json");
         assert!(encoded.contains("\"binarySummary\":\"binary changed\""));
         assert!(encoded.contains("\"truncated\":false"));
+    }
+
+    #[test]
+    fn workspace_dtos_serialize_camel_case_and_never_include_presigned_urls() {
+        let metadata = WorkspaceMetadataIpc {
+            version: 1,
+            project_id: 1,
+            repo_id: 7,
+            project_slug: Some("alpha".to_string()),
+            repo_slug: Some("part".to_string()),
+            branch: "main".to_string(),
+            base_commit_sha: "base".to_string(),
+            lock_scope: "dependencies".to_string(),
+            lock_group_id: "group-1".to_string(),
+            partial: false,
+            lock_expires_at: Some("2099-01-01T00:00:00Z".to_string()),
+            conflicts: Vec::new(),
+            excluded_paths: vec!["library/bolt.FCStd".to_string()],
+            files: vec![WorkspaceFileIpc {
+                path: "parts/a.FCStd".to_string(),
+                sha256: "a".repeat(64),
+                size_bytes: 8,
+                base_commit_sha: "base".to_string(),
+                locked: true,
+                writable: true,
+                lock_id: Some(1),
+                lock_group_id: "group-1".to_string(),
+            }],
+            has_pending_checkin: true,
+        };
+        let encoded = serde_json::to_string(&metadata).expect("metadata json");
+        assert!(encoded.contains("\"baseCommitSha\":\"base\""));
+        assert!(encoded.contains("\"lockGroupId\":\"group-1\""));
+        assert!(encoded.contains("\"hasPendingCheckin\":true"));
+        assert!(!encoded.contains("download"));
+        assert!(!encoded.contains("upload"));
+        assert!(!encoded.contains("signature"));
+        assert!(!encoded.contains("token"));
+
+        let transfer = WorkspaceTransferResponse {
+            metadata,
+            lock: WorkspaceFileLockIpc {
+                id: 1,
+                repo_id: 7,
+                owner_id: 2,
+                lock_group_id: "group-1".to_string(),
+                scope: "dependencies".to_string(),
+                path: "parts/a.FCStd".to_string(),
+                expires_at: None,
+                created_at: "now".to_string(),
+            },
+        };
+        let encoded = serde_json::to_string(&transfer).expect("transfer json");
+        assert!(encoded.contains("\"ownerId\":2"));
+        assert!(encoded.contains("\"lockGroupId\":\"group-1\""));
     }
 }

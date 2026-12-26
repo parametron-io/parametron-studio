@@ -74,6 +74,16 @@ The scaffold provides hermetic checks with no external services:
   deterministic sorting, cache-backed file preview, binary/truncated markers,
   presigned URL redaction, and 400/401/403/404 codes; desktop tests cover
   browse command mapping and managed cache state.
+- Workspace flow Rust fake-PDM tests: checkout materialization through cache,
+  dependency/partial read-only metadata, preserved modified local files,
+  server-resolved append, add/modify/delete check-in uploads with presigned PUT
+  body/checksum + idempotent retry key reuse, read-only/empty-change and
+  upload-target mismatch rejection, heartbeat/transfer/release/expiry/cleanup,
+  stale-base/lock-conflict codes, relative-path/cache-overlap safety, and cache
+  integrity separation. Real PDM integration is an ignored opt-in test documented
+  in [Workspace Flows](workspace-flows.md). Frontend tests cover workspace IPC
+  wrappers and WorkspacePanel checkout/append/check-in/heartbeat/transfer/
+  release/cleanup/error mapping/sign-in flows.
 - Rust unit tests for `studio-ipc` typed request/response/error/event serde
   contracts (including credential-free auth DTOs and `auth-changed` events) and
   `studio-desktop` `ping`/`validate_pdm_config`/`auth_*` command success and

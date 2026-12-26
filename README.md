@@ -36,8 +36,15 @@ provides read-only project/repository selection, virtualized/keyboard-navigable
 tree and commit history lists, file metadata/preview via the local cache,
 binary/truncated diff views, RBAC-aware errors, and non-secret selection
 persistence; `browse_*` Tauri commands wrap the read-only `BrowseService`.
-Checkout/check-in flows, notifications UI, WorkItems/PR screens, 3D/Office/PDF
-viewers, CAD launching, and packaging are added by the following Phase tasks.
+The workspace flows UI (`WorkspacePanel`) and `WorkspaceService` implement safe
+local checkout (file/dependency scopes, partial read-only), server-resolved
+`checkout --append`, cache-backed materialization without overwriting modified
+local files, add/modify/delete change detection, presigned object uploads,
+check-in with base commit + idempotent retries, and lock
+heartbeat/transfer/release/expiry plus safe metadata cleanup in
+`<workspace_root>/files` with atomic non-secret metadata. Notifications UI,
+WorkItems/PR screens, 3D/Office/PDF viewers, CAD launching, and packaging are
+added by the following Phase tasks.
 
 ## Technology
 
@@ -67,6 +74,7 @@ Studio phases on top of this foundation.
 - [ADR 0003: Authentication Session and OS-Secure Credential Boundary](docs/decisions/0003-authentication-session-and-credential-boundary.md)
 - [ADR 0004: Local Content-Addressed Cache with Integrity and Pin-Aware GC](docs/decisions/0004-local-content-cache-integrity-and-gc.md)
 - [ADR 0005: Read-Only Repository Browsing UI and Cached File Preview](docs/decisions/0005-read-only-repository-browsing-ui.md)
+- [ADR 0006: Safe Local Workspace Checkout, Check-In, and Lock Lifecycle](docs/decisions/0006-workspace-checkout-checkin-and-locks.md)
 
 Canonical product documentation stays in
 [`parametron-docs`](https://github.com/parametron-io/parametron-docs):

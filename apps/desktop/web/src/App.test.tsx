@@ -21,6 +21,17 @@ vi.mock("./lib/browse", () => ({
   browseTree: vi.fn(),
 }));
 
+vi.mock("./lib/workspace", () => ({
+  workspaceAppend: vi.fn(),
+  workspaceCheckin: vi.fn(),
+  workspaceCheckout: vi.fn(),
+  workspaceCleanupMetadata: vi.fn(),
+  workspaceHeartbeat: vi.fn(),
+  workspaceLoad: vi.fn(),
+  workspaceReleaseLocks: vi.fn(),
+  workspaceTransferLock: vi.fn(),
+}));
+
 import { App } from "./App";
 import { browseProjects } from "./lib/browse";
 import { authLogin, authStatus, onStudioEvent, ping } from "./lib/ipc";
@@ -120,6 +131,17 @@ describe("App shell and PDM connection/auth boundary", () => {
       password: "secret",
     });
     expect(window.localStorage.getItem("parametron-studio:connection")).not.toContain("secret");
+  });
+
+  it("switches to the workspace checkout and lock view", async () => {
+    render(<App />);
+    await screen.findByText(/Signed in as/);
+    fireEvent.click(screen.getByRole("button", { name: "Workspace flows" }));
+    expect(
+      screen.getByRole("heading", { name: "Workspace checkout and locks" }),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Workspace folder")).toBeInTheDocument();
+    await screen.findByText("No projects"); // workspace project selector has no visible projects
   });
 
   it("surfaces connection errors without crashing the shell", async () => {

@@ -28,6 +28,8 @@ design manifest live in `parametron-docs`:
 | Authentication session, 401/expiry invalidation, and OS-secure credential store | [ADR 0003](../decisions/0003-authentication-session-and-credential-boundary.md) |
 | Local content-addressed cache, integrity, concurrency, pins, and bounded GC | [ADR 0004](../decisions/0004-local-content-cache-integrity-and-gc.md) |
 | Read-only repository browsing UI, virtualization, and cached file preview | [ADR 0005](../decisions/0005-read-only-repository-browsing-ui.md) |
+| Workspace checkout, check-in, and lock workflows | [ADR 0006](../decisions/0006-workspace-checkout-checkin-and-locks.md) |
+| Workspace checkout/append/check-in/lock guide and opt-in real PDM test | [Workspace Flows](workspace-flows.md) |
 
 ## Ownership notes
 

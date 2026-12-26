@@ -7,8 +7,9 @@ use studio_core::pdm::model::{
 };
 use studio_core::{
     AuthError, AuthManager, AuthStatus, AuthStatusReason, AuthTokenKind, BrowseError,
-    BrowseService, CacheConfig, ContentCache, CredentialStore, OsKeychainCredentialStore,
-    PdmClientConfig,
+    BrowseService, CacheConfig, ContentCache, CredentialStore, MaterializeStatus,
+    OsKeychainCredentialStore, PdmClientConfig, Workspace, WorkspaceCheckinOptions, WorkspaceError,
+    WorkspaceLabels, WorkspaceMetadata, WorkspaceService,
 };
 use studio_ipc::{
     AuthApiTokenListResponse, AuthApiTokenSummary, AuthConnectionRequest, AuthIssueApiTokenRequest,
@@ -20,7 +21,15 @@ use studio_ipc::{
     BrowseFileRequest, BrowseProject, BrowseProjectsRequest, BrowseProjectsResponse,
     BrowseRepositoriesRequest, BrowseRepositoriesResponse, BrowseRepository, BrowseTreeEntry,
     BrowseTreeRequest, BrowseTreeResponse, IpcError, PdmClientConfigSummary, PingRequest,
-    PingResponse, StudioEvent, ValidatePdmConfigRequest, EVENT_CHANNEL,
+    PingResponse, StudioEvent, ValidatePdmConfigRequest, WorkspaceAppendRequest,
+    WorkspaceChangeIpc, WorkspaceCheckinRequest, WorkspaceCheckinResponse,
+    WorkspaceCheckinResultIpc, WorkspaceCheckoutRequest, WorkspaceCheckoutResponse,
+    WorkspaceCleanupRequest, WorkspaceCleanupResponse, WorkspaceFileIpc, WorkspaceFileLockIpc,
+    WorkspaceHeartbeatRequest, WorkspaceHeartbeatResponse, WorkspaceHeartbeatResultIpc,
+    WorkspaceLoadRequest, WorkspaceLoadResponse, WorkspaceLockConflictIpc,
+    WorkspaceLockReleaseResultIpc, WorkspaceLockStateIpc, WorkspaceMaterializedFileIpc,
+    WorkspaceMetadataIpc, WorkspaceReleaseLocksRequest, WorkspaceReleaseResponse,
+    WorkspaceTransferLockRequest, WorkspaceTransferResponse, EVENT_CHANNEL,
 };
 use tauri::Emitter;
 
@@ -794,6 +803,382 @@ async fn browse_compare(
     browse_compare_impl(&auth_state, &cache_state, request).await
 }
 
+fn resolve_workspace_root(raw: &str) -> Result<std::path::PathBuf, IpcError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.contains('\0') {
+        return Err(IpcError::new(
+            "invalid_workspace_path",
+            "workspace folder path is invalid",
+        ));
+    }
+    if trimmed == "~" || trimmed.starts_with("~/") {
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(std::path::PathBuf::from)
+            .ok_or_else(|| {
+                IpcError::new(
+                    "workspace_path_must_be_absolute",
+                    "home directory is unavailable to expand workspace folder",
+                )
+            })?;
+        if trimmed == "~" {
+            return Ok(home);
+        }
+        return Ok(home.join(&trimmed[2..]));
+    }
+    let path = std::path::PathBuf::from(trimmed);
+    if !path.is_absolute() {
+        return Err(IpcError::new(
+            "workspace_path_must_be_absolute",
+            "workspace folder must be an absolute path",
+        ));
+    }
+    Ok(path)
+}
+
+fn map_workspace_error(error: WorkspaceError) -> IpcError {
+    IpcError::new(error.code(), error.to_string())
+}
+
+fn workspace_service(
+    auth_state: &AuthState,
+    cache_state: &CacheState,
+    connection: &AuthConnectionRequest,
+) -> Result<WorkspaceService, IpcError> {
+    let manager = manager_for(auth_state, connection)?;
+    let client = manager.client().clone();
+    let cache = cache_state.cache()?;
+    Ok(WorkspaceService::new(client, (*cache).clone()))
+}
+
+fn map_workspace_metadata(metadata: &WorkspaceMetadata) -> WorkspaceMetadataIpc {
+    WorkspaceMetadataIpc {
+        version: metadata.version,
+        project_id: metadata.project_id,
+        repo_id: metadata.repo_id,
+        project_slug: metadata.project_slug.clone(),
+        repo_slug: metadata.repo_slug.clone(),
+        branch: metadata.branch.clone(),
+        base_commit_sha: metadata.base_commit_sha.clone(),
+        lock_scope: metadata.lock_scope.clone(),
+        lock_group_id: metadata.lock_group_id.clone(),
+        partial: metadata.partial,
+        lock_expires_at: metadata.lock_expires_at.clone(),
+        conflicts: metadata
+            .conflicts
+            .iter()
+            .map(|conflict| WorkspaceLockConflictIpc {
+                path: conflict.path.clone(),
+                owner_id: conflict.owner_id,
+                lock_group_id: conflict.lock_group_id.clone(),
+                expires_at: conflict.expires_at.clone(),
+            })
+            .collect(),
+        excluded_paths: metadata.excluded_paths.clone(),
+        files: metadata
+            .files
+            .iter()
+            .map(|file| WorkspaceFileIpc {
+                path: file.path.clone(),
+                sha256: file.sha256.clone(),
+                size_bytes: file.size_bytes,
+                base_commit_sha: file.base_commit_sha.clone(),
+                locked: file.locked,
+                writable: file.writable,
+                lock_id: file.lock_id,
+                lock_group_id: file.lock_group_id.clone(),
+            })
+            .collect(),
+        has_pending_checkin: metadata.pending_checkin.is_some(),
+    }
+}
+
+fn map_materialize_status(status: MaterializeStatus) -> String {
+    match status {
+        MaterializeStatus::Materialized => "materialized",
+        MaterializeStatus::AlreadyMaterialized => "already_materialized",
+        MaterializeStatus::PreservedModified => "preserved_modified",
+    }
+    .to_string()
+}
+
+fn map_workspace_checkout_outcome(
+    outcome: studio_core::WorkspaceCheckoutOutcome,
+) -> WorkspaceCheckoutResponse {
+    WorkspaceCheckoutResponse {
+        metadata: map_workspace_metadata(&outcome.metadata),
+        files: outcome
+            .files
+            .into_iter()
+            .map(|file| WorkspaceMaterializedFileIpc {
+                path: file.path,
+                sha256: file.sha256,
+                size_bytes: file.size_bytes,
+                locked: file.locked,
+                writable: file.writable,
+                lock_id: file.lock_id,
+                status: map_materialize_status(file.status),
+                cache_hit: file.cache_hit,
+                repaired_corrupt: file.repaired_corrupt,
+                bytes_downloaded: file.bytes_downloaded,
+            })
+            .collect(),
+        local_conflicts: outcome.local_conflicts,
+    }
+}
+
+fn map_changes(changes: &[studio_core::WorkspaceChange]) -> Vec<WorkspaceChangeIpc> {
+    changes
+        .iter()
+        .map(|change| WorkspaceChangeIpc {
+            action: change.action.clone(),
+            path: change.path.clone(),
+            sha256: change.sha256.clone(),
+            size_bytes: change.size_bytes,
+            writable: change.writable,
+        })
+        .collect()
+}
+
+async fn workspace_checkout_impl(
+    auth_state: &AuthState,
+    cache_state: &CacheState,
+    request: WorkspaceCheckoutRequest,
+) -> Result<WorkspaceCheckoutResponse, IpcError> {
+    let service = workspace_service(auth_state, cache_state, &request.connection)?;
+    let root = resolve_workspace_root(&request.workspace_root)?;
+    let outcome = service
+        .checkout(
+            root,
+            request.repo_id,
+            studio_core::pdm::model::CheckoutRequest {
+                scope: request.scope,
+                branch: request.branch,
+                paths: request.paths,
+                partial: Some(request.partial),
+            },
+            WorkspaceLabels {
+                project_slug: request.project_slug,
+                repo_slug: request.repo_slug,
+            },
+        )
+        .await
+        .map_err(map_workspace_error)?;
+    Ok(map_workspace_checkout_outcome(outcome))
+}
+
+async fn workspace_append_impl(
+    auth_state: &AuthState,
+    cache_state: &CacheState,
+    request: WorkspaceAppendRequest,
+) -> Result<WorkspaceCheckoutResponse, IpcError> {
+    let service = workspace_service(auth_state, cache_state, &request.connection)?;
+    let root = resolve_workspace_root(&request.workspace_root)?;
+    let outcome = service
+        .append(root, request.paths, request.partial)
+        .await
+        .map_err(map_workspace_error)?;
+    Ok(map_workspace_checkout_outcome(outcome))
+}
+
+async fn workspace_checkin_impl(
+    auth_state: &AuthState,
+    cache_state: &CacheState,
+    request: WorkspaceCheckinRequest,
+) -> Result<WorkspaceCheckinResponse, IpcError> {
+    let service = workspace_service(auth_state, cache_state, &request.connection)?;
+    let root = resolve_workspace_root(&request.workspace_root)?;
+    let outcome = service
+        .check_in(
+            root,
+            WorkspaceCheckinOptions {
+                idempotency_key: request.idempotency_key,
+            },
+        )
+        .await
+        .map_err(map_workspace_error)?;
+    Ok(WorkspaceCheckinResponse {
+        metadata: map_workspace_metadata(&outcome.metadata),
+        result: WorkspaceCheckinResultIpc {
+            repo_id: outcome.result.repo_id,
+            branch: outcome.result.branch,
+            base_commit_sha: outcome.result.base_commit_sha,
+            commit_sha: outcome.result.commit_sha,
+            request_hash: outcome.result.request_hash,
+            idempotency_key: outcome.result.idempotency_key,
+            changed_paths: outcome.result.changed_paths,
+        },
+        uploaded_objects: outcome.uploaded_objects,
+        skipped_present_objects: outcome.skipped_present_objects,
+    })
+}
+
+async fn workspace_heartbeat_impl(
+    auth_state: &AuthState,
+    cache_state: &CacheState,
+    request: WorkspaceHeartbeatRequest,
+) -> Result<WorkspaceHeartbeatResponse, IpcError> {
+    let service = workspace_service(auth_state, cache_state, &request.connection)?;
+    let root = resolve_workspace_root(&request.workspace_root)?;
+    let outcome = service.heartbeat(root).await.map_err(map_workspace_error)?;
+    Ok(WorkspaceHeartbeatResponse {
+        metadata: map_workspace_metadata(&outcome.metadata),
+        result: WorkspaceHeartbeatResultIpc {
+            repo_id: outcome.result.repo_id,
+            lock_group_id: outcome.result.lock_group_id,
+            extended_paths: outcome.result.extended_paths,
+            expires_at: outcome.result.expires_at,
+        },
+    })
+}
+
+async fn workspace_transfer_lock_impl(
+    auth_state: &AuthState,
+    cache_state: &CacheState,
+    request: WorkspaceTransferLockRequest,
+) -> Result<WorkspaceTransferResponse, IpcError> {
+    let service = workspace_service(auth_state, cache_state, &request.connection)?;
+    let root = resolve_workspace_root(&request.workspace_root)?;
+    let outcome = service
+        .transfer_lock(root, request.lock_id, request.user_id, request.username)
+        .await
+        .map_err(map_workspace_error)?;
+    Ok(WorkspaceTransferResponse {
+        metadata: map_workspace_metadata(&outcome.metadata),
+        lock: WorkspaceFileLockIpc {
+            id: outcome.lock.id,
+            repo_id: outcome.lock.repo_id,
+            owner_id: outcome.lock.owner_id,
+            lock_group_id: outcome.lock.lock_group_id,
+            scope: outcome.lock.scope,
+            path: outcome.lock.path,
+            expires_at: outcome.lock.expires_at,
+            created_at: outcome.lock.created_at,
+        },
+    })
+}
+
+async fn workspace_release_locks_impl(
+    auth_state: &AuthState,
+    cache_state: &CacheState,
+    request: WorkspaceReleaseLocksRequest,
+) -> Result<WorkspaceReleaseResponse, IpcError> {
+    let service = workspace_service(auth_state, cache_state, &request.connection)?;
+    let root = resolve_workspace_root(&request.workspace_root)?;
+    let outcome = service
+        .release_locks(root)
+        .await
+        .map_err(map_workspace_error)?;
+    Ok(WorkspaceReleaseResponse {
+        metadata: map_workspace_metadata(&outcome.metadata),
+        result: WorkspaceLockReleaseResultIpc {
+            repo_id: outcome.result.repo_id,
+            lock_group_id: outcome.result.lock_group_id,
+            released_paths: outcome.result.released_paths,
+        },
+    })
+}
+
+fn workspace_load_impl(request: WorkspaceLoadRequest) -> Result<WorkspaceLoadResponse, IpcError> {
+    let root = resolve_workspace_root(&request.workspace_root)?;
+    if !Workspace::metadata_exists(&root) {
+        return Ok(WorkspaceLoadResponse {
+            exists: false,
+            metadata: None,
+            changes: Vec::new(),
+            lock_state: None,
+        });
+    }
+    let workspace = Workspace::load(&root).map_err(map_workspace_error)?;
+    let changes = workspace.detect_changes().map_err(map_workspace_error)?;
+    let lock_state = workspace.lock_state().map_err(map_workspace_error)?;
+    Ok(WorkspaceLoadResponse {
+        exists: true,
+        metadata: Some(map_workspace_metadata(workspace.metadata())),
+        changes: map_changes(&changes),
+        lock_state: Some(WorkspaceLockStateIpc {
+            has_lock_group: lock_state.has_lock_group,
+            lock_group_id: lock_state.lock_group_id,
+            expires_at: lock_state.expires_at,
+            expired: lock_state.expired,
+        }),
+    })
+}
+
+fn workspace_cleanup_impl(
+    request: WorkspaceCleanupRequest,
+) -> Result<WorkspaceCleanupResponse, IpcError> {
+    let root = resolve_workspace_root(&request.workspace_root)?;
+    let removed = Workspace::cleanup_metadata(&root).map_err(map_workspace_error)?;
+    Ok(WorkspaceCleanupResponse { removed })
+}
+
+#[tauri::command]
+async fn workspace_checkout(
+    auth_state: tauri::State<'_, AuthState>,
+    cache_state: tauri::State<'_, CacheState>,
+    request: WorkspaceCheckoutRequest,
+) -> Result<WorkspaceCheckoutResponse, IpcError> {
+    workspace_checkout_impl(&auth_state, &cache_state, request).await
+}
+
+#[tauri::command]
+async fn workspace_append(
+    auth_state: tauri::State<'_, AuthState>,
+    cache_state: tauri::State<'_, CacheState>,
+    request: WorkspaceAppendRequest,
+) -> Result<WorkspaceCheckoutResponse, IpcError> {
+    workspace_append_impl(&auth_state, &cache_state, request).await
+}
+
+#[tauri::command]
+async fn workspace_checkin(
+    auth_state: tauri::State<'_, AuthState>,
+    cache_state: tauri::State<'_, CacheState>,
+    request: WorkspaceCheckinRequest,
+) -> Result<WorkspaceCheckinResponse, IpcError> {
+    workspace_checkin_impl(&auth_state, &cache_state, request).await
+}
+
+#[tauri::command]
+async fn workspace_heartbeat(
+    auth_state: tauri::State<'_, AuthState>,
+    cache_state: tauri::State<'_, CacheState>,
+    request: WorkspaceHeartbeatRequest,
+) -> Result<WorkspaceHeartbeatResponse, IpcError> {
+    workspace_heartbeat_impl(&auth_state, &cache_state, request).await
+}
+
+#[tauri::command]
+async fn workspace_transfer_lock(
+    auth_state: tauri::State<'_, AuthState>,
+    cache_state: tauri::State<'_, CacheState>,
+    request: WorkspaceTransferLockRequest,
+) -> Result<WorkspaceTransferResponse, IpcError> {
+    workspace_transfer_lock_impl(&auth_state, &cache_state, request).await
+}
+
+#[tauri::command]
+async fn workspace_release_locks(
+    auth_state: tauri::State<'_, AuthState>,
+    cache_state: tauri::State<'_, CacheState>,
+    request: WorkspaceReleaseLocksRequest,
+) -> Result<WorkspaceReleaseResponse, IpcError> {
+    workspace_release_locks_impl(&auth_state, &cache_state, request).await
+}
+
+#[tauri::command]
+fn workspace_load(request: WorkspaceLoadRequest) -> Result<WorkspaceLoadResponse, IpcError> {
+    workspace_load_impl(request)
+}
+
+#[tauri::command]
+fn workspace_cleanup_metadata(
+    request: WorkspaceCleanupRequest,
+) -> Result<WorkspaceCleanupResponse, IpcError> {
+    workspace_cleanup_impl(request)
+}
+
 /// Tauri desktop application entry point.
 pub fn run() {
     tauri::Builder::default()
@@ -818,7 +1203,15 @@ pub fn run() {
             browse_commit,
             browse_commit_changes,
             browse_commit_diff,
-            browse_compare
+            browse_compare,
+            workspace_checkout,
+            workspace_append,
+            workspace_checkin,
+            workspace_heartbeat,
+            workspace_transfer_lock,
+            workspace_release_locks,
+            workspace_load,
+            workspace_cleanup_metadata
         ])
         .setup(|app| {
             let _ = app.emit(
@@ -1107,6 +1500,41 @@ mod tests {
         assert_eq!(tree.entries[0].entry_type, "file");
         assert_eq!(tree.entries[0].size_bytes, Some(1));
         let _ = std::fs::remove_dir_all(cache_path);
+    }
+
+    #[test]
+    fn workspace_load_and_cleanup_reject_missing_or_active_metadata_safely() {
+        let root = std::env::temp_dir().join(format!(
+            "parametron-studio-desktop-workspace-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let missing = workspace_load_impl(WorkspaceLoadRequest {
+            workspace_root: root.to_string_lossy().to_string(),
+        })
+        .expect("missing load");
+        assert!(!missing.exists);
+
+        let relative = workspace_load_impl(WorkspaceLoadRequest {
+            workspace_root: "relative/path".to_string(),
+        });
+        assert_eq!(
+            relative.expect_err("relative").code,
+            "workspace_path_must_be_absolute"
+        );
+        let cleanup = workspace_cleanup_impl(WorkspaceCleanupRequest {
+            workspace_root: "relative/path".to_string(),
+        });
+        assert_eq!(
+            cleanup.expect_err("relative").code,
+            "workspace_path_must_be_absolute"
+        );
+
+        let root_cleanup = workspace_cleanup_impl(WorkspaceCleanupRequest {
+            workspace_root: root.to_string_lossy().to_string(),
+        });
+        assert!(!root_cleanup.expect("cleanup missing").removed);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -13,6 +13,7 @@ pub mod credentials;
 pub mod error;
 pub mod pdm;
 pub mod session;
+pub mod workspace;
 
 pub use auth::{
     no_token_provider, static_token_provider, SecretString, SharedTokenProvider,
@@ -34,6 +35,12 @@ pub use pdm::PdmClient;
 pub use session::{
     credential_store_key, AuthApiToken, AuthError, AuthManager, AuthStatus, AuthStatusReason,
     AuthTokenKind,
+};
+pub use workspace::{
+    MaterializeStatus, Workspace, WorkspaceChange, WorkspaceCheckinOptions,
+    WorkspaceCheckinOutcome, WorkspaceCheckoutOutcome, WorkspaceError, WorkspaceFileRecord,
+    WorkspaceLabels, WorkspaceLockState, WorkspaceMaterializedFile, WorkspaceMetadata,
+    WorkspaceService,
 };
 
 /// Product name shown in diagnostics and backend handshakes.
