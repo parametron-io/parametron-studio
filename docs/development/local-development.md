@@ -49,8 +49,10 @@ nix develop --command python3 scripts/check_repository.py
 ```
 
 `cargo build --workspace` compiles the Tauri desktop binary for the host
-platform and is the default CI build smoke; full cross-platform packaging and
-bundles are a later Phase task. Default checks require no display server, PDM
+platform and is the default CI build smoke. Linux primary packaging is verified
+with `scripts/build_release.py --bundles deb` (requires host `dpkg-deb`);
+cross-platform bundles and release workflow prerequisites are documented in
+[Release Packaging Guide](release-packaging.md). Default checks require no display server, PDM
 server, Engine CLI, or FreeCAD.
 
 ## Authentication and OS-secure credential storage
@@ -245,6 +247,21 @@ schema, safety rules, error codes, and verification.
   via the command) with classified codes, request ids, and sanitized messages only;
   tokens, secrets, presigned URLs, and raw user content are never included. Rust
   panic locations are captured without payloads.
+
+## Release packaging
+
+Build and smoke-check the primary Linux bundle locally:
+
+```bash
+nix develop --command pnpm --dir apps/desktop/web install --frozen-lockfile
+nix develop --command python3 scripts/build_release.py \
+  --bundles deb --skip-tests --verify-version 0.1.0
+```
+
+The staged artifacts, `SHA256SUMS`, and `release-manifest.json` land in
+`dist/release/`. See [Release Packaging Guide](release-packaging.md) for
+versioning, target prerequisites, artifact naming, signing/update boundaries,
+and the tag/manual release workflow.
 
 ## Application layout
 

@@ -1,0 +1,144 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Expected release version (must match tauri/Cargo/package versions; optional)"
+        required: false
+        type: string
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Release tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Determine release version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="${{ inputs.version }}"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+
+      - name: Install frontend dependencies
+        run: nix develop --command pnpm --dir apps/desktop/web install --frozen-lockfile
+
+      - name: Run release verification suite
+        run: |
+          nix develop --command python3 scripts/check_repository.py
+          nix develop --command python3 scripts/check_accessibility.py
+          nix develop --command python3 scripts/build_release.py \
+            --tests-only --verify-version "${{ steps.version.outputs.version }}"
+
+  bundles:
+    name: Bundle (${{ matrix.name }})
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux
+            os: ubuntu-latest
+            runner: nix
+            bundles: deb
+            python: python3
+          - name: macos
+            os: macos-latest
+            runner: host
+            bundles: dmg,app
+            python: python3
+          - name: windows
+            os: windows-latest
+            runner: host
+            bundles: nsis,msi
+            python: python
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Determine release version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="${{ inputs.version }}"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Install Nix (Linux)
+        if: matrix.runner == 'nix'
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+
+      - name: Install frontend dependencies (Linux)
+        if: matrix.runner == 'nix'
+        run: nix develop --command pnpm --dir apps/desktop/web install --frozen-lockfile
+
+      - name: Set up Node.js (macOS/Windows)
+        if: matrix.runner == 'host'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Set up pnpm (macOS/Windows)
+        if: matrix.runner == 'host'
+        uses: pnpm/action-setup@v4
+        with:
+          version: "12.9.0"
+
+      - name: Set up Rust toolchain (macOS/Windows)
+        if: matrix.runner == 'host'
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install frontend dependencies (macOS/Windows)
+        if: matrix.runner == 'host'
+        shell: bash
+        run: pnpm --dir apps/desktop/web install --frozen-lockfile
+
+      - name: Build, stage, checksum, and smoke-check bundles (Linux)
+        if: matrix.runner == 'nix'
+        run: |
+          nix develop --command python3 scripts/build_release.py \
+            --bundles "${{ matrix.bundles }}" --skip-tests \
+            --verify-version "${{ steps.version.outputs.version }}"
+
+      - name: Build, stage, checksum, and smoke-check bundles (macOS/Windows)
+        if: matrix.runner == 'host'
+        shell: bash
+        run: |
+          ${{ matrix.python }} scripts/build_release.py \
+            --bundles "${{ matrix.bundles }}" --skip-tests \
+            --verify-version "${{ steps.version.outputs.version }}"
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: parametron-studio-${{ matrix.name }}-${{ steps.version.outputs.version || 'current' }}
+          path: dist/release/**
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 6

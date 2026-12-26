@@ -28,10 +28,20 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "Parametron",
+    "copyright": "Copyright \u00a9 2026 Parametron contributors",
+    "category": "DeveloperTool",
+    "shortDescription": "Parametron Studio desktop client",
+    "longDescription": "Parametron Studio is the desktop client for Parametron: repository browser, workspace checkout/check-in, notifications, WorkItems/pull requests, and safe local CAD launching.",
+    "homepage": "https://github.com/parametron-io/parametron-studio",
+    "license": "AGPL-3.0-or-later",
+    "createUpdaterArtifacts": false,
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico",
       "icons/icon.png"
     ]
   }

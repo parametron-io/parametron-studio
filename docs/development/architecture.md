@@ -61,6 +61,20 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   captures Rust panic locations without payloads, and exports redacted JSONL
   atomically; frontend error reporting sends only classified metadata. See
   [ADR 0010](../decisions/0010-desktop-ux-hardening-budgets-accessibility-diagnostics.md).
+- **Packaging and release boundary:** Tauri bundle metadata/icons cover
+  Linux/macOS/Windows; the Linux primary `.deb` is built/smoke-verified by
+  `scripts/build_release.py` and CI, while macOS/Windows bundles are configured
+  on native unsigned release matrix runners. Release staging uses normalized
+  names, `SHA256SUMS`, sorted manifests, version/tag validation, and artifact
+  smoke checks (metadata/version/arch/desktop entry/icon/ELF payload; no secrets).
+  Release workflow runs tests, builds bundles, and uploads artifacts with no
+  signing secrets; local/CI artifacts are unsigned non-claims. Automatic updates
+  are not enabled (`createUpdaterArtifacts: false`, `updater.enabled: false`):
+  distribution is manual OS-package updates; hosted update servers, paid
+  code-signing/notarization, and app stores are documented integration points
+  requiring a future ADR. See
+  [ADR 0011](../decisions/0011-desktop-packaging-release-artifacts-and-update-boundary.md)
+  and [Release Packaging Guide](release-packaging.md).
 - **Notifications and SSE:** PDM owns notification rules/outbox, recipient
   filtering, visibility/RBAC, and read-state storage; Studio never fabricates
   notification rules or queries other recipients. `NotificationService` streams
