@@ -171,6 +171,23 @@ The desktop web UI opens the read-only repository browser:
   and `nix develop --command cargo run -p studio-desktop` alongside a PDM
   server; automated coverage lives in the hermetic Vitest/Rust fake-PDM tests.
 
+## Workspace checkout and check-in
+
+Use the **Workspace flows** view (or `WorkspaceService` directly) against a PDM
+server:
+
+- Choose an absolute workspace folder (or `~/...`); working files live under
+  `<root>/files` and metadata in `<root>/.parametron-workspace.json`. The folder
+  must not overlap the Studio cache root.
+- Checkout with `file`/`dependencies` scope and optional partial read-only
+  behavior; append locks uses PDM server-side dependency resolution.
+- Edit local files, refresh changes, append locks for new paths, then check in;
+  presigned uploads and downloads remain entirely in Rust without bearer
+  leakage. Heartbeat, transfer, release, lease expiry, and metadata cleanup are
+  available from the same view.
+- See [Workspace Flows](workspace-flows.md) for the full contract, error codes,
+  fake-PDM coverage, and the opt-in real PDM test environment variables.
+
 ## Application layout
 
 ```text

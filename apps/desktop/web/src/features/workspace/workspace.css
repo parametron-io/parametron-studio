@@ -1,0 +1,238 @@
+.workspace-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.workspace-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  min-width: 0;
+  padding: 1rem 1.1rem;
+  border: 1px solid #1d2a3a;
+  border-radius: 0.9rem;
+  background: rgba(14, 21, 31, 0.86);
+}
+
+.workspace-card h2 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.workspace-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.workspace-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+.workspace-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  color: #8fa1b6;
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.workspace-field-wide {
+  flex: 1 1 18rem;
+}
+
+.workspace-field input,
+.workspace-field select {
+  min-width: 9rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid #253547;
+  border-radius: 0.55rem;
+  background: #0d141e;
+  color: #e7ecf3;
+  font: inherit;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.workspace-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: #b2c1d3;
+  font-size: 0.8rem;
+}
+
+.workspace-button {
+  border: 1px solid #3d75ac;
+  border-radius: 0.55rem;
+  background: rgba(79, 138, 199, 0.22);
+  color: #eff7ff;
+  padding: 0.55rem 0.85rem;
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.workspace-button-secondary {
+  border-color: #2c3e52;
+  background: #111b27;
+}
+
+.workspace-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.workspace-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.workspace-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.workspace-inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.65rem;
+}
+
+.workspace-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.65rem;
+  margin: 0;
+}
+
+.workspace-details dt {
+  color: #7f93aa;
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.workspace-details dd {
+  margin: 0.2rem 0 0;
+  color: #e4eef9;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+.workspace-files,
+.workspace-changes,
+.workspace-conflicts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.workspace-files li,
+.workspace-changes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  color: #c8d6e7;
+  font-size: 0.8rem;
+}
+
+.workspace-conflicts {
+  color: #f5d681;
+  font-size: 0.78rem;
+}
+
+.workspace-file-path {
+  font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: 0.76rem;
+  overflow-wrap: anywhere;
+}
+
+.workspace-mono {
+  font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+}
+
+.workspace-badge {
+  padding: 0.16rem 0.45rem;
+  border-radius: 999px;
+  background: rgba(124, 204, 255, 0.13);
+  color: #9ad8ff;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.workspace-badge-readonly {
+  background: rgba(183, 148, 255, 0.16);
+  color: #ceb8ff;
+}
+
+.workspace-badge-locked {
+  background: rgba(247, 206, 104, 0.15);
+  color: #f5d681;
+}
+
+.workspace-error {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.8rem 0.95rem;
+  border: 1px solid rgba(248, 113, 113, 0.4);
+  border-radius: 0.7rem;
+  background: rgba(127, 29, 29, 0.25);
+  color: #fecaca;
+  font-size: 0.82rem;
+}
+
+.workspace-error strong {
+  color: #fca5a5;
+  font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: 0.72rem;
+}
+
+.workspace-status,
+.workspace-warning,
+.workspace-muted {
+  margin: 0;
+  color: #91a4ba;
+  font-size: 0.82rem;
+}
+
+.workspace-warning {
+  color: #f5d681;
+}
+
+.workspace-empty {
+  padding: 2rem;
+  border: 1px dashed #2b3d52;
+  border-radius: 0.9rem;
+  text-align: center;
+  color: #9eb0c5;
+}
+
+.workspace-empty h2 {
+  margin: 0 0 0.5rem;
+  color: #e6effa;
+  font-size: 1.05rem;
+}
+
+@media (max-width: 920px) {
+  .workspace-columns {
+    grid-template-columns: 1fr;
+  }
+}
