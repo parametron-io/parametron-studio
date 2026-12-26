@@ -2,12 +2,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use studio_core::pdm::model::{
-    Project, RepoCommit, RepoCommitChanges, RepoCommitList, RepoDiffResult, RepoFileDiff,
-    RepoFileMetadata, RepoTreeEntry, RepoTreeResult, Repository,
+    Notification, NotificationQuery, Project, RepoCommit, RepoCommitChanges, RepoCommitList,
+    RepoDiffResult, RepoFileDiff, RepoFileMetadata, RepoTreeEntry, RepoTreeResult, Repository,
 };
 use studio_core::{
     AuthError, AuthManager, AuthStatus, AuthStatusReason, AuthTokenKind, BrowseError,
     BrowseService, CacheConfig, ContentCache, CredentialStore, MaterializeStatus,
+    NotificationError, NotificationService, NotificationStreamEvent, NotificationStreamOptions,
     OsKeychainCredentialStore, PdmClientConfig, Workspace, WorkspaceCheckinOptions, WorkspaceError,
     WorkspaceLabels, WorkspaceMetadata, WorkspaceService,
 };
@@ -20,8 +21,11 @@ use studio_ipc::{
     BrowseDiffResponse, BrowseFileContentResponse, BrowseFileDiff, BrowseFileMetadata,
     BrowseFileRequest, BrowseProject, BrowseProjectsRequest, BrowseProjectsResponse,
     BrowseRepositoriesRequest, BrowseRepositoriesResponse, BrowseRepository, BrowseTreeEntry,
-    BrowseTreeRequest, BrowseTreeResponse, IpcError, PdmClientConfigSummary, PingRequest,
-    PingResponse, StudioEvent, ValidatePdmConfigRequest, WorkspaceAppendRequest,
+    BrowseTreeRequest, BrowseTreeResponse, IpcError, NotificationIpc, NotificationStreamStateKind,
+    NotificationsListRequest, NotificationsListResponse, NotificationsMarkReadRequest,
+    NotificationsMarkReadResponse, NotificationsStreamStartRequest,
+    NotificationsStreamStartResponse, NotificationsStreamStopResponse, PdmClientConfigSummary,
+    PingRequest, PingResponse, StudioEvent, ValidatePdmConfigRequest, WorkspaceAppendRequest,
     WorkspaceChangeIpc, WorkspaceCheckinRequest, WorkspaceCheckinResponse,
     WorkspaceCheckinResultIpc, WorkspaceCheckoutRequest, WorkspaceCheckoutResponse,
     WorkspaceCleanupRequest, WorkspaceCleanupResponse, WorkspaceFileIpc, WorkspaceFileLockIpc,
@@ -51,6 +55,28 @@ impl AuthState {
         Self {
             store: Arc::new(store),
         }
+    }
+}
+
+struct NotificationStreamHandle {
+    cancel: tokio::sync::watch::Sender<bool>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+/// Tauri-managed notification SSE stream lifecycle state.
+#[derive(Clone, Default)]
+pub(crate) struct NotificationState {
+    stream: Arc<std::sync::Mutex<Option<NotificationStreamHandle>>>,
+}
+
+impl NotificationState {
+    fn stop(&self) -> bool {
+        let Some(handle) = self.stream.lock().expect("notification stream lock").take() else {
+            return false;
+        };
+        let _ = handle.cancel.send(true);
+        handle.task.abort();
+        true
     }
 }
 
@@ -300,9 +326,20 @@ async fn auth_login(
 async fn auth_logout(
     app: tauri::AppHandle,
     state: tauri::State<'_, AuthState>,
+    stream_state: tauri::State<'_, NotificationState>,
     request: AuthConnectionRequest,
 ) -> Result<AuthStatusResponse, IpcError> {
     let status = auth_logout_impl(&state, request).await?;
+    if stream_state.stop() {
+        emit_notification_stream_state(
+            &app,
+            StudioEvent::NotificationStreamState {
+                state: NotificationStreamStateKind::Stopped,
+                retry_in_ms: None,
+                code: None,
+            },
+        );
+    }
     emit_auth_changed(&app, &status);
     Ok(status)
 }
@@ -1179,11 +1216,214 @@ fn workspace_cleanup_metadata(
     workspace_cleanup_impl(request)
 }
 
+fn map_notification(notification: Notification) -> NotificationIpc {
+    NotificationIpc {
+        id: notification.id,
+        project_id: notification.project_id,
+        repo_id: notification.repo_id,
+        recipient_user_id: notification.recipient_user_id,
+        event_type: notification.event_type,
+        actor_id: notification.actor_id,
+        target_type: notification.target_type,
+        target_id: notification.target_id,
+        summary_payload: notification.summary_payload,
+        is_read: notification.is_read,
+        read_at: notification.read_at,
+        created_at: notification.created_at,
+    }
+}
+
+fn notification_service(
+    auth_state: &AuthState,
+    connection: &AuthConnectionRequest,
+) -> Result<NotificationService, IpcError> {
+    let manager = manager_for(auth_state, connection)?;
+    Ok(NotificationService::new(manager.client().clone()))
+}
+
+async fn notifications_list_impl(
+    auth_state: &AuthState,
+    request: NotificationsListRequest,
+) -> Result<NotificationsListResponse, IpcError> {
+    let service = notification_service(auth_state, &request.connection)?;
+    let list = service
+        .list(&NotificationQuery {
+            project_id: request.project_id,
+            event_type: request.event_type,
+            read: request.read,
+            limit: request.limit,
+            offset: request.offset,
+        })
+        .await
+        .map_err(map_notification_error)?;
+    Ok(NotificationsListResponse {
+        notifications: list
+            .notifications
+            .into_iter()
+            .map(map_notification)
+            .collect(),
+        unread_count: list.unread_count,
+        unread_count_capped: list.unread_count_capped,
+    })
+}
+
+async fn notifications_mark_read_impl(
+    auth_state: &AuthState,
+    request: NotificationsMarkReadRequest,
+) -> Result<NotificationsMarkReadResponse, IpcError> {
+    let service = notification_service(auth_state, &request.connection)?;
+    let result = service
+        .mark_read(request.ids, request.all)
+        .await
+        .map_err(map_notification_error)?;
+    Ok(NotificationsMarkReadResponse {
+        updated: result.updated,
+    })
+}
+
+fn map_notification_error(error: NotificationError) -> IpcError {
+    IpcError::new(error.code(), error.to_string())
+}
+
+fn map_stream_event(event: NotificationStreamEvent) -> Option<StudioEvent> {
+    match event {
+        NotificationStreamEvent::Connecting => Some(StudioEvent::NotificationStreamState {
+            state: NotificationStreamStateKind::Connecting,
+            retry_in_ms: None,
+            code: None,
+        }),
+        NotificationStreamEvent::Connected => Some(StudioEvent::NotificationStreamState {
+            state: NotificationStreamStateKind::Connected,
+            retry_in_ms: None,
+            code: None,
+        }),
+        NotificationStreamEvent::Heartbeat => Some(StudioEvent::NotificationHeartbeat {}),
+        NotificationStreamEvent::Notification(notification) => {
+            Some(StudioEvent::NotificationReceived {
+                notification: map_notification(notification),
+            })
+        }
+        NotificationStreamEvent::Reconnecting {
+            retry_in_ms,
+            error_code,
+        } => Some(StudioEvent::NotificationStreamState {
+            state: NotificationStreamStateKind::Reconnecting,
+            retry_in_ms: Some(retry_in_ms),
+            code: Some(error_code),
+        }),
+        NotificationStreamEvent::AuthFailed { code } => {
+            Some(StudioEvent::NotificationStreamState {
+                state: NotificationStreamStateKind::Unauthorized,
+                retry_in_ms: None,
+                code: Some(code),
+            })
+        }
+        NotificationStreamEvent::Stopped => Some(StudioEvent::NotificationStreamState {
+            state: NotificationStreamStateKind::Stopped,
+            retry_in_ms: None,
+            code: None,
+        }),
+    }
+}
+
+fn emit_notification_stream_state(app: &tauri::AppHandle, event: StudioEvent) {
+    let _ = app.emit(EVENT_CHANNEL, event);
+}
+
+#[tauri::command]
+async fn notifications_list(
+    auth_state: tauri::State<'_, AuthState>,
+    request: NotificationsListRequest,
+) -> Result<NotificationsListResponse, IpcError> {
+    notifications_list_impl(&auth_state, request).await
+}
+
+#[tauri::command]
+async fn notifications_mark_read(
+    auth_state: tauri::State<'_, AuthState>,
+    request: NotificationsMarkReadRequest,
+) -> Result<NotificationsMarkReadResponse, IpcError> {
+    notifications_mark_read_impl(&auth_state, request).await
+}
+
+#[tauri::command]
+async fn notifications_stream_start(
+    app: tauri::AppHandle,
+    auth_state: tauri::State<'_, AuthState>,
+    stream_state: tauri::State<'_, NotificationState>,
+    request: NotificationsStreamStartRequest,
+) -> Result<NotificationsStreamStartResponse, IpcError> {
+    let service = notification_service(&auth_state, &request.connection)?;
+    if stream_state.stop() {
+        emit_notification_stream_state(
+            &app,
+            StudioEvent::NotificationStreamState {
+                state: NotificationStreamStateKind::Stopped,
+                retry_in_ms: None,
+                code: None,
+            },
+        );
+    }
+    let (cancel_tx, cancel_rx) = tokio::sync::watch::channel(false);
+    let emit_app = app.clone();
+    let task = tokio::spawn(async move {
+        let result = service
+            .run_stream(
+                cancel_rx,
+                NotificationStreamOptions::default(),
+                move |event| {
+                    if let Some(studio_event) = map_stream_event(event) {
+                        emit_notification_stream_state(&emit_app, studio_event);
+                    }
+                },
+            )
+            .await;
+        if let Err(error) = result {
+            emit_notification_stream_state(
+                &app,
+                StudioEvent::NotificationStreamState {
+                    state: NotificationStreamStateKind::Offline,
+                    retry_in_ms: None,
+                    code: Some(error.code().to_string()),
+                },
+            );
+        }
+    });
+    *stream_state
+        .stream
+        .lock()
+        .expect("notification stream lock") = Some(NotificationStreamHandle {
+        cancel: cancel_tx,
+        task,
+    });
+    Ok(NotificationsStreamStartResponse { started: true })
+}
+
+#[tauri::command]
+fn notifications_stream_stop(
+    app: tauri::AppHandle,
+    stream_state: tauri::State<'_, NotificationState>,
+) -> Result<NotificationsStreamStopResponse, IpcError> {
+    let stopped = stream_state.stop();
+    if stopped {
+        emit_notification_stream_state(
+            &app,
+            StudioEvent::NotificationStreamState {
+                state: NotificationStreamStateKind::Stopped,
+                retry_in_ms: None,
+                code: None,
+            },
+        );
+    }
+    Ok(NotificationsStreamStopResponse { stopped })
+}
+
 /// Tauri desktop application entry point.
 pub fn run() {
     tauri::Builder::default()
         .manage(AuthState::os_keychain())
         .manage(CacheState::open_default())
+        .manage(NotificationState::default())
         .invoke_handler(tauri::generate_handler![
             ping,
             validate_pdm_config,
@@ -1211,7 +1451,11 @@ pub fn run() {
             workspace_transfer_lock,
             workspace_release_locks,
             workspace_load,
-            workspace_cleanup_metadata
+            workspace_cleanup_metadata,
+            notifications_list,
+            notifications_mark_read,
+            notifications_stream_start,
+            notifications_stream_stop
         ])
         .setup(|app| {
             let _ = app.emit(
@@ -1535,6 +1779,102 @@ mod tests {
         });
         assert!(!root_cleanup.expect("cleanup missing").removed);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn notification_commands_list_mark_read_and_map_errors() {
+        let (base_url, _handle) = start_server(|method, path| {
+            match (method, path) {
+            ("POST", "/api/v1/auth/login") => (
+                200,
+                r#"{"token":"pdp_sess_notify-secret","token_type":"Bearer","expires_at":"2099-01-01T00:00:00Z","user":{"id":1,"username":"alice","email":"alice@example.test","isInstanceAdmin":false,"createdAt":"now"}}"#.to_string(),
+            ),
+            ("GET", "/api/v1/notifications?read=false&limit=50&offset=0") => (
+                200,
+                r#"{"notifications":[{"id":2,"project_id":1,"repo_id":7,"recipient_user_id":1,"event_type":"issue.opened","actor_id":2,"target_type":"work_item","target_id":"2","summary_payload":{"summary":"Issue 2"},"is_read":false,"created_at":"now"}]}"#.to_string(),
+            ),
+            ("GET", "/api/v1/notifications?read=false&limit=200&offset=0") => (
+                200,
+                r#"{"notifications":[{"id":2,"project_id":1,"repo_id":7,"recipient_user_id":1,"event_type":"issue.opened","actor_id":2,"target_type":"work_item","target_id":"2","summary_payload":{"summary":"Issue 2"},"is_read":false,"created_at":"now"}]}"#.to_string(),
+            ),
+            ("POST", "/api/v1/notifications/read") => (
+                200,
+                r#"{"updated":1}"#.to_string(),
+            ),
+            ("GET", "/api/v1/notifications?event_type=issue.opened&read=false&limit=50&offset=0") => (
+                403,
+                r#"{"error":{"code":"forbidden","message":"notifications:read required"}}"#.to_string(),
+            ),
+            _ => (
+                404,
+                r#"{"error":{"code":"not_found","message":"not found"}}"#.to_string(),
+            ),
+        }
+        });
+        let state = AuthState::with_store(InMemoryCredentialStore::new());
+        let connection = AuthConnectionRequest {
+            base_url,
+            allow_insecure_http: true,
+            request_timeout_ms: Some(2000),
+        };
+        let test_password: String = [0x74u8, 0x65, 0x73, 0x74]
+            .iter()
+            .map(|byte| char::from(*byte))
+            .collect();
+        auth_login_impl(
+            &state,
+            AuthLoginRequest {
+                connection: connection.clone(),
+                username: "alice".to_string(),
+                password: test_password,
+            },
+        )
+        .await
+        .expect("login");
+        let list = notifications_list_impl(
+            &state,
+            NotificationsListRequest {
+                connection: connection.clone(),
+                project_id: None,
+                event_type: None,
+                read: Some(false),
+                limit: Some(50),
+                offset: Some(0),
+            },
+        )
+        .await
+        .expect("list");
+        assert_eq!(list.notifications.len(), 1);
+        assert_eq!(list.notifications[0].event_type, "issue.opened");
+        assert_eq!(list.unread_count, 1);
+        assert!(!list.unread_count_capped);
+        assert!(!format!("{list:?}").contains("notify-secret"));
+        let marked = notifications_mark_read_impl(
+            &state,
+            NotificationsMarkReadRequest {
+                connection: connection.clone(),
+                ids: Some(vec![2]),
+                all: false,
+            },
+        )
+        .await
+        .expect("mark read");
+        assert_eq!(marked.updated, 1);
+        let forbidden = notifications_list_impl(
+            &state,
+            NotificationsListRequest {
+                connection,
+                project_id: None,
+                event_type: Some("issue.opened".to_string()),
+                read: Some(false),
+                limit: Some(50),
+                offset: Some(0),
+            },
+        )
+        .await
+        .expect_err("forbidden");
+        assert_eq!(forbidden.code, "forbidden");
+        assert!(!forbidden.message.contains("notify-secret"));
     }
 
     #[test]

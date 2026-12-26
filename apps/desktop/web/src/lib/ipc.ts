@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
+import type { NotificationIpc } from "./notifications";
+
 export const STUDIO_EVENT_CHANNEL = "studio://event";
 
 export interface PingRequest {
@@ -102,9 +104,25 @@ export interface AuthRevokeApiTokenRequest {
   tokenId: number;
 }
 
+export type NotificationStreamStateKind =
+  | "connecting"
+  | "connected"
+  | "reconnecting"
+  | "unauthorized"
+  | "stopped"
+  | "offline";
+
 export type StudioEvent =
   | { kind: "backend-ready"; version: string }
-  | { kind: "auth-changed"; authenticated: boolean; reason?: AuthStatusReason };
+  | { kind: "auth-changed"; authenticated: boolean; reason?: AuthStatusReason }
+  | {
+      kind: "notification-stream-state";
+      state: NotificationStreamStateKind;
+      retryInMs?: number;
+      code?: string;
+    }
+  | { kind: "notification-received"; notification: NotificationIpc }
+  | { kind: "notification-heartbeat" };
 
 /** Typed scaffold command proving frontend-to-Rust IPC wiring. */
 export async function ping(client: string): Promise<PingResponse> {

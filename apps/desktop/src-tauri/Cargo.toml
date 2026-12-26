@@ -18,6 +18,4 @@ serde_json = { workspace = true }
 studio-core = { path = "../../../crates/studio-core" }
 studio-ipc = { path = "../../../crates/studio-ipc" }
 tauri = { version = "2", features = [] }
-
-[dev-dependencies]
 tokio = { workspace = true }

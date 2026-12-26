@@ -762,8 +762,98 @@ pub struct WorkspaceCleanupResponse {
     pub removed: bool,
 }
 
-/// Typed backend event payloads delivered on [`EVENT_CHANNEL`].
+// ---------------------------------------------------------------------------
+// Notification inbox and SSE stream DTOs
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationIpc {
+    pub id: i64,
+    pub project_id: i64,
+    pub repo_id: Option<i64>,
+    pub recipient_user_id: i64,
+    pub event_type: String,
+    pub actor_id: Option<i64>,
+    pub target_type: String,
+    pub target_id: String,
+    pub summary_payload: serde_json::Value,
+    pub is_read: bool,
+    pub read_at: Option<String>,
+    pub created_at: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationsListRequest {
+    pub connection: AuthConnectionRequest,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationsListResponse {
+    pub notifications: Vec<NotificationIpc>,
+    pub unread_count: usize,
+    pub unread_count_capped: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationsMarkReadRequest {
+    pub connection: AuthConnectionRequest,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ids: Option<Vec<i64>>,
+    #[serde(default)]
+    pub all: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationsMarkReadResponse {
+    pub updated: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationsStreamStartRequest {
+    pub connection: AuthConnectionRequest,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationsStreamStartResponse {
+    pub started: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationsStreamStopResponse {
+    pub stopped: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NotificationStreamStateKind {
+    Connecting,
+    Connected,
+    Reconnecting,
+    Unauthorized,
+    Stopped,
+    Offline,
+}
+
+/// Typed backend event payloads delivered on [`EVENT_CHANNEL`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum StudioEvent {
     /// Emitted once the Rust backend has finished setup.
@@ -774,6 +864,18 @@ pub enum StudioEvent {
         #[serde(skip_serializing_if = "Option::is_none")]
         reason: Option<String>,
     },
+    /// Notification SSE connection lifecycle changes.
+    NotificationStreamState {
+        state: NotificationStreamStateKind,
+        #[serde(rename = "retryInMs", skip_serializing_if = "Option::is_none")]
+        retry_in_ms: Option<u64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        code: Option<String>,
+    },
+    /// One live notification received on the SSE stream (recipient-filtered by PDM).
+    NotificationReceived { notification: NotificationIpc },
+    /// Keepalive/heartbeat observed on the notification SSE stream.
+    NotificationHeartbeat {},
 }
 
 #[cfg(test)]
@@ -979,5 +1081,47 @@ mod tests {
         let encoded = serde_json::to_string(&transfer).expect("transfer json");
         assert!(encoded.contains("\"ownerId\":2"));
         assert!(encoded.contains("\"lockGroupId\":\"group-1\""));
+    }
+
+    #[test]
+    fn notification_events_serialize_typed_payloads_without_secrets() {
+        let state = StudioEvent::NotificationStreamState {
+            state: NotificationStreamStateKind::Reconnecting,
+            retry_in_ms: Some(500),
+            code: Some("stream_closed".to_string()),
+        };
+        let encoded = serde_json::to_string(&state).expect("state json");
+        assert_eq!(
+            encoded,
+            r#"{"kind":"notification-stream-state","state":"reconnecting","retryInMs":500,"code":"stream_closed"}"#
+        );
+        let heartbeat = StudioEvent::NotificationHeartbeat {};
+        assert_eq!(
+            serde_json::to_string(&heartbeat).expect("heartbeat json"),
+            r#"{"kind":"notification-heartbeat"}"#
+        );
+        let received = StudioEvent::NotificationReceived {
+            notification: NotificationIpc {
+                id: 2,
+                project_id: 1,
+                repo_id: Some(7),
+                recipient_user_id: 1,
+                event_type: "issue.opened".to_string(),
+                actor_id: Some(2),
+                target_type: "work_item".to_string(),
+                target_id: "2".to_string(),
+                summary_payload: serde_json::json!({"summary": "Issue 2"}),
+                is_read: false,
+                read_at: None,
+                created_at: "now".to_string(),
+            },
+        };
+        let encoded = serde_json::to_string(&received).expect("received json");
+        assert!(encoded.contains(r#""kind":"notification-received""#));
+        assert!(encoded.contains(r#""eventType":"issue.opened""#));
+        assert!(encoded.contains(r#""summaryPayload":{"summary":"Issue 2"}"#));
+        assert!(!encoded.contains("token"));
+        assert!(!encoded.contains("password"));
+        assert!(!encoded.contains("download"));
     }
 }
