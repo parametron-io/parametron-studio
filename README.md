@@ -17,13 +17,16 @@ Studio.
 
 ## Status
 
-Desktop foundation scaffold. This repository contains the repository
-configuration, architecture decision, devShell, Tauri v2 application shell,
-Rust workspace (`studio-core`, `studio-ipc`, `studio-desktop`), React/TypeScript/
-Vite web frontend, typed IPC ping smoke path, and CI verification. Product
-workflows (PDM API client, authentication, local cache, browsing, checkout,
-notifications, WorkItems/PRs, CAD launching, packaging) are added by the
-following Phase tasks.
+Desktop foundation scaffold with the typed PDM API client. This repository
+contains repository configuration, architecture decisions, devShell, Tauri v2
+application shell, Rust workspace (`studio-core`, `studio-ipc`,
+`studio-desktop`), React/TypeScript/Vite web frontend, typed IPC boundary, and
+CI verification. `studio-core` now provides typed PDM client configuration,
+auth token boundary, request primitives, endpoint models, typed error envelope,
+safe-GET retry policy, presigned transfer helpers, and redacted errors.
+Authentication UI/token storage, local cache, browsing UI, checkout flows,
+notifications UI, WorkItems/PR screens, CAD launching, and packaging are added
+by the following Phase tasks.
 
 ## Technology
 
@@ -43,11 +46,13 @@ Studio phases on top of this foundation.
 
 - [Documentation Map](docs/development/docs-map.md)
 - [Architecture and Invariants](docs/development/architecture.md)
-- **Scaffolded layout:** `Cargo.toml`/`Cargo.lock`, `crates/studio-core`,
-  `crates/studio-ipc`, `apps/desktop/src-tauri`, and `apps/desktop/web`
+- **Current layout:** `Cargo.toml`/`Cargo.lock`, `crates/studio-core` (PDM API
+  client/config/error/auth token boundary), `crates/studio-ipc`,
+  `apps/desktop/src-tauri`, and `apps/desktop/web`
 - [Local Development](docs/development/local-development.md)
 - [Testing Strategy](docs/development/testing-strategy.md)
 - [ADR 0001: Tauri v2, Rust backend, React/TypeScript/Vite frontend](docs/decisions/0001-tauri-v2-rust-react-web-frontend.md)
+- [ADR 0002: Typed PDM API Client, Configuration, and Error Boundary](docs/decisions/0002-pdm-api-client-boundary.md)
 
 Canonical product documentation stays in
 [`parametron-docs`](https://github.com/parametron-io/parametron-docs):

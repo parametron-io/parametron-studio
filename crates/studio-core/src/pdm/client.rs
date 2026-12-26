@@ -1,0 +1,1435 @@
+//! PDM HTTP client primitives and typed endpoint methods.
+//!
+//! Every request goes through [`PdmClient::send_json`] so authentication,
+//! timeouts, retry-safety, error envelope decoding, and secret redaction stay
+//! centralized.
+
+use std::fmt;
+
+use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
+use reqwest::{Method, Url};
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::auth::{no_token_provider, static_token_provider, SecretString, SharedTokenProvider};
+use crate::config::{ConfigError, PdmClientConfig};
+use crate::error::{ApiErrorEnvelope, PdmError, TransportErrorKind};
+
+use super::model::*;
+
+const PATH_SEGMENT_ENCODE_SET: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'.')
+    .remove(b'_')
+    .remove(b'~');
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RequestAuth {
+    Bearer,
+    None,
+}
+
+/// Reusable typed PDM HTTP client.
+#[derive(Clone)]
+pub struct PdmClient {
+    inner: reqwest::Client,
+    config: PdmClientConfig,
+    tokens: SharedTokenProvider,
+}
+
+impl fmt::Debug for PdmClient {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PdmClient")
+            .field("base_url", &self.config.base_url())
+            .finish_non_exhaustive()
+    }
+}
+
+impl PdmClient {
+    /// Construct a client using validated configuration and a token provider.
+    pub fn new(config: PdmClientConfig, tokens: SharedTokenProvider) -> Result<Self, PdmError> {
+        let inner = reqwest::Client::builder()
+            .connect_timeout(config.connect_timeout())
+            .timeout(config.request_timeout())
+            .user_agent(config.user_agent())
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|_| PdmError::Transport {
+                kind: TransportErrorKind::Other,
+                status: None,
+                retryable: false,
+            })?;
+        Ok(Self {
+            inner,
+            config,
+            tokens,
+        })
+    }
+
+    /// Construct a client with a static optional bearer token.
+    pub fn with_static_token(
+        config: PdmClientConfig,
+        token: Option<impl Into<SecretString>>,
+    ) -> Result<Self, PdmError> {
+        let provider = match token {
+            Some(token) => static_token_provider(token.into()),
+            None => no_token_provider(),
+        };
+        Self::new(config, provider)
+    }
+
+    #[must_use]
+    pub fn config(&self) -> &PdmClientConfig {
+        &self.config
+    }
+
+    #[must_use]
+    pub fn base_url(&self) -> &str {
+        self.config.base_url()
+    }
+
+    // -----------------------------------------------------------------------
+    // Shared request primitives
+    // -----------------------------------------------------------------------
+
+    /// Send an authenticated GET against an API-relative path without query.
+    pub async fn get_json<T: DeserializeOwned>(&self, path: &str) -> Result<T, PdmError> {
+        self.send_json(
+            Method::GET,
+            path,
+            &[],
+            None::<&()>,
+            RequestAuth::Bearer,
+            true,
+        )
+        .await
+    }
+
+    /// Send an authenticated GET with query pairs.
+    pub async fn get_json_query<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+    ) -> Result<T, PdmError> {
+        let owned: Vec<(&str, String)> = query
+            .iter()
+            .map(|(key, value)| (*key, (*value).to_string()))
+            .collect();
+        self.send_json(
+            Method::GET,
+            path,
+            &owned,
+            None::<&()>,
+            RequestAuth::Bearer,
+            true,
+        )
+        .await
+    }
+
+    /// Send an authenticated POST with a JSON body.
+    pub async fn post_json<T: DeserializeOwned, B: Serialize + ?Sized>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> Result<T, PdmError> {
+        self.send_json(
+            Method::POST,
+            path,
+            &[],
+            Some(body),
+            RequestAuth::Bearer,
+            false,
+        )
+        .await
+    }
+
+    /// Send an authenticated POST without a body.
+    pub async fn post_no_body<T: DeserializeOwned>(&self, path: &str) -> Result<T, PdmError> {
+        self.send_json(
+            Method::POST,
+            path,
+            &[],
+            None::<&()>,
+            RequestAuth::Bearer,
+            false,
+        )
+        .await
+    }
+
+    /// Send an authenticated PATCH with a JSON body.
+    pub async fn patch_json<T: DeserializeOwned, B: Serialize + ?Sized>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> Result<T, PdmError> {
+        self.send_json(
+            Method::PATCH,
+            path,
+            &[],
+            Some(body),
+            RequestAuth::Bearer,
+            false,
+        )
+        .await
+    }
+
+    /// Send an authenticated PUT with a JSON body.
+    pub async fn put_json<T: DeserializeOwned, B: Serialize + ?Sized>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> Result<T, PdmError> {
+        self.send_json(
+            Method::PUT,
+            path,
+            &[],
+            Some(body),
+            RequestAuth::Bearer,
+            false,
+        )
+        .await
+    }
+
+    /// Send an authenticated DELETE against an API-relative path.
+    pub async fn delete_json<T: DeserializeOwned>(&self, path: &str) -> Result<T, PdmError> {
+        self.send_json(
+            Method::DELETE,
+            path,
+            &[],
+            None::<&()>,
+            RequestAuth::Bearer,
+            false,
+        )
+        .await
+    }
+
+    async fn send_json<T: DeserializeOwned, B: Serialize + ?Sized>(
+        &self,
+        method: Method,
+        path: &str,
+        query: &[(&str, String)],
+        body: Option<&B>,
+        auth: RequestAuth,
+        retry_safe: bool,
+    ) -> Result<T, PdmError> {
+        let url = self.config.endpoint_url(path, query)?;
+        let encoded_body = match body {
+            Some(body) => Some(serde_json::to_vec(body).map_err(|_| PdmError::RequestEncoding)?),
+            None => None,
+        };
+        let attempts = if retry_safe && method != Method::POST {
+            self.config.max_retries() + 1
+        } else {
+            1
+        };
+        let mut last_error = PdmError::Transport {
+            kind: TransportErrorKind::Other,
+            status: None,
+            retryable: false,
+        };
+        for attempt in 0..attempts {
+            if attempt > 0 {
+                let delay = self
+                    .config
+                    .retry_base_delay()
+                    .saturating_mul(1u32 << (attempt - 1));
+                if !delay.is_zero() {
+                    tokio::time::sleep(delay).await;
+                }
+            }
+            match self
+                .send_once::<T>(&method, url.clone(), encoded_body.as_deref(), auth)
+                .await
+            {
+                Ok(value) => return Ok(value),
+                Err(error) => {
+                    let retryable = error.is_retryable();
+                    last_error = error;
+                    if !retryable || attempt + 1 >= attempts {
+                        break;
+                    }
+                }
+            }
+        }
+        Err(last_error)
+    }
+
+    async fn send_once<T: DeserializeOwned>(
+        &self,
+        method: &Method,
+        url: Url,
+        body: Option<&[u8]>,
+        auth: RequestAuth,
+    ) -> Result<T, PdmError> {
+        let mut request = self.inner.request(method.clone(), url);
+        request = request.header(reqwest::header::ACCEPT, "application/json");
+        if let Some(body) = body {
+            request = request
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .body(body.to_vec());
+        }
+        if auth == RequestAuth::Bearer {
+            let token = self.tokens.token().ok_or(PdmError::MissingAuthentication)?;
+            request = request.bearer_auth(token.expose_secret());
+        }
+        let response = request.send().await.map_err(map_reqwest_error)?;
+        let status = response.status().as_u16();
+        let request_id = response
+            .headers()
+            .get("x-request-id")
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string);
+        let bytes = response.bytes().await.map_err(map_reqwest_error)?;
+        if (200..300).contains(&status) {
+            if bytes.is_empty() {
+                return Err(PdmError::InvalidResponse { status, request_id });
+            }
+            return serde_json::from_slice(&bytes)
+                .map_err(|_| PdmError::InvalidResponse { status, request_id });
+        }
+        let envelope = serde_json::from_slice::<ApiErrorEnvelope>(&bytes);
+        match envelope {
+            Ok(envelope) => Err(PdmError::Api {
+                status,
+                code: envelope.error.code,
+                message: envelope.error.message,
+                details: envelope.error.details,
+                request_id,
+            }),
+            Err(_) => Err(PdmError::UnexpectedStatus { status, request_id }),
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Health
+    // -----------------------------------------------------------------------
+
+    pub async fn health(&self) -> Result<HealthStatus, PdmError> {
+        self.send_json(
+            Method::GET,
+            "/healthz",
+            &[],
+            None::<&()>,
+            RequestAuth::None,
+            true,
+        )
+        .await
+    }
+
+    pub async fn readiness(&self) -> Result<ReadinessStatus, PdmError> {
+        self.send_json(
+            Method::GET,
+            "/readyz",
+            &[],
+            None::<&()>,
+            RequestAuth::None,
+            true,
+        )
+        .await
+    }
+
+    // -----------------------------------------------------------------------
+    // Auth and users
+    // -----------------------------------------------------------------------
+
+    pub async fn login(&self, request: &LoginRequest) -> Result<UserSession, PdmError> {
+        self.send_json(
+            Method::POST,
+            "/api/v1/auth/login",
+            &[],
+            Some(request),
+            RequestAuth::None,
+            false,
+        )
+        .await
+    }
+
+    pub async fn logout(&self) -> Result<LogoutResponse, PdmError> {
+        self.send_json(
+            Method::POST,
+            "/api/v1/auth/logout",
+            &[],
+            None::<&()>,
+            RequestAuth::Bearer,
+            false,
+        )
+        .await
+    }
+
+    pub async fn current_user(&self) -> Result<User, PdmError> {
+        self.get_json("/api/v1/auth/me").await
+    }
+
+    pub async fn issue_api_token(
+        &self,
+        request: &CreateAPITokenRequest,
+    ) -> Result<IssuedAPIToken, PdmError> {
+        self.post_json("/api/v1/auth/tokens", request).await
+    }
+
+    pub async fn list_api_tokens(&self) -> Result<APITokensResponse, PdmError> {
+        self.get_json("/api/v1/auth/tokens").await
+    }
+
+    pub async fn revoke_api_token(&self, token_id: i64) -> Result<Value, PdmError> {
+        self.delete_json(&format!("/api/v1/auth/tokens/{token_id}"))
+            .await
+    }
+
+    pub async fn rotate_bootstrap_token(&self) -> Result<BootstrapTokenResult, PdmError> {
+        self.post_no_body("/api/v1/auth/bootstrap/rotate").await
+    }
+
+    pub async fn disable_bootstrap_token(&self) -> Result<BootstrapStatus, PdmError> {
+        self.post_no_body("/api/v1/auth/bootstrap/disable").await
+    }
+
+    pub async fn create_user(&self, request: &CreateUserRequest) -> Result<User, PdmError> {
+        self.post_json("/api/v1/users", request).await
+    }
+
+    pub async fn list_users(
+        &self,
+        limit: Option<u32>,
+        offset: Option<u32>,
+    ) -> Result<UserList, PdmError> {
+        let mut query = Vec::new();
+        if let Some(limit) = limit {
+            query.push(("limit", limit.to_string()));
+        }
+        if let Some(offset) = offset {
+            query.push(("offset", offset.to_string()));
+        }
+        self.send_json(
+            Method::GET,
+            "/api/v1/users",
+            &query,
+            None::<&()>,
+            RequestAuth::Bearer,
+            true,
+        )
+        .await
+    }
+
+    // -----------------------------------------------------------------------
+    // Projects, repositories, quota, lifecycle
+    // -----------------------------------------------------------------------
+
+    pub async fn list_projects(
+        &self,
+        include_archived: bool,
+    ) -> Result<ProjectsResponse, PdmError> {
+        let mut query = Vec::new();
+        if include_archived {
+            query.push(("include_archived", "true".to_string()));
+        }
+        self.send_json(
+            Method::GET,
+            "/api/v1/projects",
+            &query,
+            None::<&()>,
+            RequestAuth::Bearer,
+            true,
+        )
+        .await
+    }
+
+    pub async fn create_project(
+        &self,
+        request: &CreateProjectRequest,
+    ) -> Result<Project, PdmError> {
+        self.post_json("/api/v1/projects", request).await
+    }
+
+    pub async fn get_project(&self, project: &str) -> Result<Project, PdmError> {
+        self.get_json(&project_path(project)).await
+    }
+
+    pub async fn update_project(
+        &self,
+        project: &str,
+        request: &UpdateProjectRequest,
+    ) -> Result<Project, PdmError> {
+        self.patch_json(&project_path(project), request).await
+    }
+
+    pub async fn archive_project(&self, project: &str) -> Result<Project, PdmError> {
+        self.post_no_body(&format!("{}/archive", project_path(project)))
+            .await
+    }
+
+    pub async fn unarchive_project(&self, project: &str) -> Result<Project, PdmError> {
+        self.post_no_body(&format!("{}/unarchive", project_path(project)))
+            .await
+    }
+
+    pub async fn delete_project(
+        &self,
+        project: &str,
+        request: &LifecycleDeleteRequest,
+    ) -> Result<ProjectDeleteResult, PdmError> {
+        self.send_json(
+            Method::DELETE,
+            &project_path(project),
+            &[],
+            Some(request),
+            RequestAuth::Bearer,
+            false,
+        )
+        .await
+    }
+
+    pub async fn get_project_storage_quota(
+        &self,
+        project: &str,
+    ) -> Result<ProjectStorageUsage, PdmError> {
+        self.get_json(&format!("{}/storage-quota", project_path(project)))
+            .await
+    }
+
+    pub async fn update_project_storage_quota(
+        &self,
+        project: &str,
+        storage_quota_bytes: Option<i64>,
+    ) -> Result<ProjectStorageUsage, PdmError> {
+        self.patch_json(
+            &format!("{}/storage-quota", project_path(project)),
+            &UpdateStorageQuotaRequest {
+                storage_quota_bytes,
+            },
+        )
+        .await
+    }
+
+    pub async fn validate_project_policy(
+        &self,
+        project: &str,
+        files: Option<Value>,
+    ) -> Result<PolicyValidationResult, PdmError> {
+        let body = match files {
+            Some(files) => serde_json::json!({ "files": files }),
+            None => serde_json::json!({}),
+        };
+        self.post_json(&format!("{}/policy/validate", project_path(project)), &body)
+            .await
+    }
+
+    pub async fn list_repositories(
+        &self,
+        project: &str,
+        include_archived: bool,
+    ) -> Result<RepositoriesResponse, PdmError> {
+        let mut query = Vec::new();
+        if include_archived {
+            query.push(("include_archived", "true".to_string()));
+        }
+        self.send_json(
+            Method::GET,
+            &format!("{}/repos", project_path(project)),
+            &query,
+            None::<&()>,
+            RequestAuth::Bearer,
+            true,
+        )
+        .await
+    }
+
+    pub async fn create_repository(
+        &self,
+        project: &str,
+        request: &CreateRepositoryRequest,
+    ) -> Result<Repository, PdmError> {
+        self.post_json(&format!("{}/repos", project_path(project)), request)
+            .await
+    }
+
+    pub async fn get_repository(&self, project: &str, repo: &str) -> Result<Repository, PdmError> {
+        self.get_json(&format!(
+            "{}/repos/{}",
+            project_path(project),
+            encode_segment(repo)
+        ))
+        .await
+    }
+
+    pub async fn update_repository(
+        &self,
+        project: &str,
+        repo: &str,
+        request: &UpdateRepositoryRequest,
+    ) -> Result<Repository, PdmError> {
+        self.patch_json(
+            &format!("{}/repos/{}", project_path(project), encode_segment(repo)),
+            request,
+        )
+        .await
+    }
+
+    pub async fn archive_repository(
+        &self,
+        project: &str,
+        repo: &str,
+    ) -> Result<Repository, PdmError> {
+        self.post_no_body(&format!(
+            "{}/repos/{}/archive",
+            project_path(project),
+            encode_segment(repo)
+        ))
+        .await
+    }
+
+    pub async fn unarchive_repository(
+        &self,
+        project: &str,
+        repo: &str,
+    ) -> Result<Repository, PdmError> {
+        self.post_no_body(&format!(
+            "{}/repos/{}/unarchive",
+            project_path(project),
+            encode_segment(repo)
+        ))
+        .await
+    }
+
+    pub async fn delete_repository(
+        &self,
+        project: &str,
+        repo: &str,
+        request: &LifecycleDeleteRequest,
+    ) -> Result<RepositoryDeleteResult, PdmError> {
+        self.send_json(
+            Method::DELETE,
+            &format!("{}/repos/{}", project_path(project), encode_segment(repo)),
+            &[],
+            Some(request),
+            RequestAuth::Bearer,
+            false,
+        )
+        .await
+    }
+
+    // -----------------------------------------------------------------------
+    // Read-only repository browsing, history, diffs
+    // -----------------------------------------------------------------------
+
+    pub async fn list_repository_tree(
+        &self,
+        repo_id: i64,
+        query: &RepoTreeQuery,
+    ) -> Result<RepoTreeResult, PdmError> {
+        self.send_json(
+            Method::GET,
+            &format!("{}/tree", repo_path(repo_id)),
+            &query.pairs(),
+            None::<&()>,
+            RequestAuth::Bearer,
+            true,
+        )
+        .await
+    }
+
+    pub async fn get_repository_file(
+        &self,
+        repo_id: i64,
+        path: &str,
+        query: &RepoFileQuery,
+    ) -> Result<RepoFileMetadata, PdmError> {
+        self.send_json(
+            Method::GET,
+            &format!("{}/files/{}", repo_path(repo_id), encode_repo_path(path)),
+            &query.pairs(),
+            None::<&()>,
+            RequestAuth::Bearer,
+            true,
+        )
+        .await
+    }
+
+    pub async fn get_repository_file_download_target(
+        &self,
+        repo_id: i64,
+        path: &str,
+        query: &RepoFileQuery,
+    ) -> Result<RepoFileDownloadTarget, PdmError> {
+        let mut pairs = query.pairs();
+        pairs.push(("path", path.to_string()));
+        self.send_json(
+            Method::GET,
+            &format!("{}/file-download", repo_path(repo_id)),
+            &pairs,
+            None::<&()>,
+            RequestAuth::Bearer,
+            true,
+        )
+        .await
+    }
+
+    pub async fn list_repository_commits(
+        &self,
+        repo_id: i64,
+        query: &CommitListQuery,
+    ) -> Result<RepoCommitList, PdmError> {
+        self.send_json(
+            Method::GET,
+            &format!("{}/commits", repo_path(repo_id)),
+            &query.pairs(),
+            None::<&()>,
+            RequestAuth::Bearer,
+            true,
+        )
+        .await
+    }
+
+    pub async fn get_repository_commit(
+        &self,
+        repo_id: i64,
+        commit_sha: &str,
+    ) -> Result<RepoCommit, PdmError> {
+        self.get_json(&format!(
+            "{}/commits/{}",
+            repo_path(repo_id),
+            encode_segment(commit_sha)
+        ))
+        .await
+    }
+
+    pub async fn list_repository_commit_changes(
+        &self,
+        repo_id: i64,
+        commit_sha: &str,
+        query: &CommitDiffQuery,
+    ) -> Result<RepoCommitChanges, PdmError> {
+        self.send_json(
+            Method::GET,
+            &format!(
+                "{}/commits/{}/changes",
+                repo_path(repo_id),
+                encode_segment(commit_sha)
+            ),
+            &query.pairs(),
+            None::<&()>,
+            RequestAuth::Bearer,
+            true,
+        )
+        .await
+    }
+
+    pub async fn get_repository_commit_diff(
+        &self,
+        repo_id: i64,
+        commit_sha: &str,
+        query: &CommitDiffQuery,
+    ) -> Result<RepoDiffResult, PdmError> {
+        self.send_json(
+            Method::GET,
+            &format!(
+                "{}/commits/{}/diff",
+                repo_path(repo_id),
+                encode_segment(commit_sha)
+            ),
+            &query.pairs(),
+            None::<&()>,
+            RequestAuth::Bearer,
+            true,
+        )
+        .await
+    }
+
+    pub async fn compare_repository_commits(
+        &self,
+        repo_id: i64,
+        query: &DiffQuery,
+    ) -> Result<RepoDiffResult, PdmError> {
+        self.send_json(
+            Method::GET,
+            &format!("{}/diff", repo_path(repo_id)),
+            &query.pairs(),
+            None::<&()>,
+            RequestAuth::Bearer,
+            true,
+        )
+        .await
+    }
+
+    // -----------------------------------------------------------------------
+    // Checkout / check-in / locks / object transfer
+    // -----------------------------------------------------------------------
+
+    pub async fn checkout(
+        &self,
+        repo_id: i64,
+        request: &CheckoutRequest,
+    ) -> Result<CheckoutResult, PdmError> {
+        self.post_json(&format!("{}/checkout", repo_path(repo_id)), request)
+            .await
+    }
+
+    pub async fn checkout_append(
+        &self,
+        repo_id: i64,
+        request: &CheckoutAppendRequest,
+    ) -> Result<CheckoutResult, PdmError> {
+        self.post_json(&format!("{}/checkout/append", repo_path(repo_id)), request)
+            .await
+    }
+
+    pub async fn checkin(
+        &self,
+        repo_id: i64,
+        request: &CheckinRequest,
+    ) -> Result<CheckinResult, PdmError> {
+        self.post_json(&format!("{}/checkin", repo_path(repo_id)), request)
+            .await
+    }
+
+    pub async fn heartbeat_locks(
+        &self,
+        repo_id: i64,
+        request: &LockHeartbeatRequest,
+    ) -> Result<LockHeartbeatResult, PdmError> {
+        self.post_json(&format!("{}/locks/heartbeat", repo_path(repo_id)), request)
+            .await
+    }
+
+    pub async fn transfer_lock(
+        &self,
+        repo_id: i64,
+        lock_id: i64,
+        request: &LockTransferRequest,
+    ) -> Result<FileLock, PdmError> {
+        self.post_json(
+            &format!("{}/locks/{lock_id}/transfer", repo_path(repo_id)),
+            request,
+        )
+        .await
+    }
+
+    pub async fn release_lock_group(
+        &self,
+        repo_id: i64,
+        group: &str,
+    ) -> Result<LockReleaseResult, PdmError> {
+        self.delete_json(&format!(
+            "{}/locks/{}",
+            repo_path(repo_id),
+            encode_segment(group)
+        ))
+        .await
+    }
+
+    pub async fn create_object_upload_target(
+        &self,
+        repo_id: i64,
+        request: &ObjectUploadTargetRequest,
+    ) -> Result<ObjectUploadTarget, PdmError> {
+        self.post_json(&format!("{}/objects", repo_path(repo_id)), request)
+            .await
+    }
+
+    /// Upload bytes to a presigned URL without attaching a bearer token.
+    pub async fn presigned_put(
+        &self,
+        presigned_url: &str,
+        bytes: &[u8],
+        content_type: Option<&str>,
+    ) -> Result<(), PdmError> {
+        let url = self.resolve_presigned_url(presigned_url)?;
+        let mut request = self.inner.put(url).body(bytes.to_vec());
+        if let Some(content_type) = content_type {
+            request = request.header(reqwest::header::CONTENT_TYPE, content_type);
+        }
+        let response = request.send().await.map_err(|error| {
+            let kind = reqwest_error_kind(&error);
+            PdmError::PresignedTransfer {
+                operation: "upload",
+                status: None,
+                retryable: kind.retryable(),
+            }
+        })?;
+        if response.status().is_success() {
+            Ok(())
+        } else {
+            Err(PdmError::PresignedTransfer {
+                operation: "upload",
+                status: Some(response.status().as_u16()),
+                retryable: false,
+            })
+        }
+    }
+
+    /// Download bytes from a presigned URL without attaching a bearer token.
+    pub async fn presigned_get(&self, presigned_url: &str) -> Result<Vec<u8>, PdmError> {
+        let url = self.resolve_presigned_url(presigned_url)?;
+        let response = self.inner.get(url).send().await.map_err(|error| {
+            let kind = reqwest_error_kind(&error);
+            PdmError::PresignedTransfer {
+                operation: "download",
+                status: None,
+                retryable: kind.retryable(),
+            }
+        })?;
+        if !response.status().is_success() {
+            return Err(PdmError::PresignedTransfer {
+                operation: "download",
+                status: Some(response.status().as_u16()),
+                retryable: false,
+            });
+        }
+        response
+            .bytes()
+            .await
+            .map(|bytes| bytes.to_vec())
+            .map_err(|error| {
+                let kind = reqwest_error_kind(&error);
+                PdmError::PresignedTransfer {
+                    operation: "download",
+                    status: None,
+                    retryable: kind.retryable(),
+                }
+            })
+    }
+
+    fn resolve_presigned_url(&self, raw: &str) -> Result<Url, PdmError> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+            return Err(PdmError::PresignedTransfer {
+                operation: "request",
+                status: None,
+                retryable: false,
+            });
+        }
+        let candidate = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+            trimmed.to_string()
+        } else if trimmed.starts_with('/') {
+            format!("{}{}", self.config.base_url(), trimmed)
+        } else {
+            return Err(PdmError::PresignedTransfer {
+                operation: "request",
+                status: None,
+                retryable: false,
+            });
+        };
+        let url = Url::parse(&candidate).map_err(|_| PdmError::PresignedTransfer {
+            operation: "request",
+            status: None,
+            retryable: false,
+        })?;
+        if !url.username().is_empty() || url.password().is_some() {
+            return Err(PdmError::PresignedTransfer {
+                operation: "request",
+                status: None,
+                retryable: false,
+            });
+        }
+        if url.scheme() == "http" && !self.config.allow_insecure_http() {
+            return Err(ConfigError::InsecureHttpRejected.into());
+        }
+        if url.scheme() != "http" && url.scheme() != "https" {
+            return Err(PdmError::PresignedTransfer {
+                operation: "request",
+                status: None,
+                retryable: false,
+            });
+        }
+        Ok(url)
+    }
+
+    // -----------------------------------------------------------------------
+    // Notifications and delivery observability
+    // -----------------------------------------------------------------------
+
+    pub async fn list_notifications(
+        &self,
+        query: &NotificationQuery,
+    ) -> Result<NotificationsResponse, PdmError> {
+        self.send_json(
+            Method::GET,
+            "/api/v1/notifications",
+            &query.pairs(),
+            None::<&()>,
+            RequestAuth::Bearer,
+            true,
+        )
+        .await
+    }
+
+    pub async fn mark_notifications_read(
+        &self,
+        request: &MarkNotificationsReadRequest,
+    ) -> Result<MarkNotificationsReadResult, PdmError> {
+        self.post_json("/api/v1/notifications/read", request).await
+    }
+
+    pub async fn list_project_outbox(
+        &self,
+        project: &str,
+        query: &OutboxQuery,
+    ) -> Result<NotificationOutboxObservationList, PdmError> {
+        self.send_json(
+            Method::GET,
+            &format!("{}/notification-outbox", project_path(project)),
+            &query.pairs(),
+            None::<&()>,
+            RequestAuth::Bearer,
+            true,
+        )
+        .await
+    }
+
+    pub async fn list_project_deliveries(
+        &self,
+        project: &str,
+        query: &DeliveryQuery,
+    ) -> Result<NotificationDeliveryObservationList, PdmError> {
+        self.send_json(
+            Method::GET,
+            &format!("{}/notification-deliveries", project_path(project)),
+            &query.pairs(),
+            None::<&()>,
+            RequestAuth::Bearer,
+            true,
+        )
+        .await
+    }
+
+    // -----------------------------------------------------------------------
+    // WorkItems, attachments, pull requests
+    // -----------------------------------------------------------------------
+
+    pub async fn list_work_items(
+        &self,
+        repo_id: i64,
+        query: &WorkItemQuery,
+    ) -> Result<WorkItemsResponse, PdmError> {
+        self.send_json(
+            Method::GET,
+            &format!("{}/work-items", repo_path(repo_id)),
+            &query.pairs(),
+            None::<&()>,
+            RequestAuth::Bearer,
+            true,
+        )
+        .await
+    }
+
+    pub async fn create_issue(
+        &self,
+        repo_id: i64,
+        request: &CreateIssueRequest,
+    ) -> Result<WorkItem, PdmError> {
+        self.post_json(&format!("{}/work-items", repo_path(repo_id)), request)
+            .await
+    }
+
+    pub async fn get_work_item(&self, repo_id: i64, number: i64) -> Result<WorkItem, PdmError> {
+        self.get_json(&format!("{}/work-items/{number}", repo_path(repo_id)))
+            .await
+    }
+
+    pub async fn patch_work_item(
+        &self,
+        repo_id: i64,
+        number: i64,
+        request: &PatchWorkItemRequest,
+    ) -> Result<WorkItem, PdmError> {
+        self.patch_json(
+            &format!("{}/work-items/{number}", repo_path(repo_id)),
+            request,
+        )
+        .await
+    }
+
+    pub async fn close_work_item(&self, repo_id: i64, number: i64) -> Result<WorkItem, PdmError> {
+        self.post_no_body(&format!("{}/work-items/{number}/close", repo_path(repo_id)))
+            .await
+    }
+
+    pub async fn reopen_work_item(&self, repo_id: i64, number: i64) -> Result<WorkItem, PdmError> {
+        self.post_no_body(&format!(
+            "{}/work-items/{number}/reopen",
+            repo_path(repo_id)
+        ))
+        .await
+    }
+
+    pub async fn list_work_item_comments(
+        &self,
+        repo_id: i64,
+        number: i64,
+    ) -> Result<CommentsResponse, PdmError> {
+        self.get_json(&format!(
+            "{}/work-items/{number}/comments",
+            repo_path(repo_id)
+        ))
+        .await
+    }
+
+    pub async fn add_work_item_comment(
+        &self,
+        repo_id: i64,
+        number: i64,
+        request: &AddCommentRequest,
+    ) -> Result<WorkItemComment, PdmError> {
+        self.post_json(
+            &format!("{}/work-items/{number}/comments", repo_path(repo_id)),
+            request,
+        )
+        .await
+    }
+
+    pub async fn add_work_item_relation(
+        &self,
+        repo_id: i64,
+        number: i64,
+        request: &AddRelationRequest,
+    ) -> Result<WorkItemRelation, PdmError> {
+        self.post_json(
+            &format!("{}/work-items/{number}/relations", repo_path(repo_id)),
+            request,
+        )
+        .await
+    }
+
+    pub async fn remove_work_item_relation(
+        &self,
+        repo_id: i64,
+        number: i64,
+        relation_type: &str,
+        target: i64,
+    ) -> Result<Value, PdmError> {
+        self.delete_json(&format!(
+            "{}/work-items/{number}/relations/{}/{}",
+            repo_path(repo_id),
+            encode_segment(relation_type),
+            target
+        ))
+        .await
+    }
+
+    pub async fn get_work_item_linked_paths(
+        &self,
+        repo_id: i64,
+        number: i64,
+    ) -> Result<LinkedPathsResult, PdmError> {
+        self.get_json(&format!(
+            "{}/work-items/{number}/linked-paths",
+            repo_path(repo_id)
+        ))
+        .await
+    }
+
+    pub async fn set_work_item_linked_paths(
+        &self,
+        repo_id: i64,
+        number: i64,
+        request: &SetLinkedPathsRequest,
+    ) -> Result<LinkedPathsResult, PdmError> {
+        self.put_json(
+            &format!("{}/work-items/{number}/linked-paths", repo_path(repo_id)),
+            request,
+        )
+        .await
+    }
+
+    pub async fn list_work_item_attachments(
+        &self,
+        repo_id: i64,
+        number: i64,
+        query: &[(&str, &str)],
+    ) -> Result<WorkItemAttachmentList, PdmError> {
+        let owned: Vec<(&str, String)> = query
+            .iter()
+            .map(|(key, value)| (*key, (*value).to_string()))
+            .collect();
+        self.send_json(
+            Method::GET,
+            &format!("{}/work-items/{number}/attachments", repo_path(repo_id)),
+            &owned,
+            None::<&()>,
+            RequestAuth::Bearer,
+            true,
+        )
+        .await
+    }
+
+    pub async fn create_attachment_upload_target(
+        &self,
+        repo_id: i64,
+        number: i64,
+        request: &WorkItemAttachmentRequest,
+    ) -> Result<ObjectUploadTarget, PdmError> {
+        self.post_json(
+            &format!(
+                "{}/work-items/{number}/attachments/upload-target",
+                repo_path(repo_id)
+            ),
+            request,
+        )
+        .await
+    }
+
+    pub async fn create_attachment(
+        &self,
+        repo_id: i64,
+        number: i64,
+        request: &WorkItemAttachmentRequest,
+    ) -> Result<WorkItemAttachment, PdmError> {
+        self.post_json(
+            &format!("{}/work-items/{number}/attachments", repo_path(repo_id)),
+            request,
+        )
+        .await
+    }
+
+    pub async fn get_attachment(
+        &self,
+        repo_id: i64,
+        number: i64,
+        attachment_id: i64,
+    ) -> Result<WorkItemAttachment, PdmError> {
+        self.get_json(&format!(
+            "{}/work-items/{number}/attachments/{attachment_id}",
+            repo_path(repo_id)
+        ))
+        .await
+    }
+
+    pub async fn get_attachment_download_target(
+        &self,
+        repo_id: i64,
+        number: i64,
+        attachment_id: i64,
+    ) -> Result<AttachmentDownloadTarget, PdmError> {
+        self.get_json(&format!(
+            "{}/work-items/{number}/attachments/{attachment_id}/download",
+            repo_path(repo_id)
+        ))
+        .await
+    }
+
+    pub async fn delete_attachment(
+        &self,
+        repo_id: i64,
+        number: i64,
+        attachment_id: i64,
+    ) -> Result<WorkItemAttachment, PdmError> {
+        self.delete_json(&format!(
+            "{}/work-items/{number}/attachments/{attachment_id}",
+            repo_path(repo_id)
+        ))
+        .await
+    }
+
+    pub async fn list_pull_requests(
+        &self,
+        repo_id: i64,
+        query: &[(&str, &str)],
+    ) -> Result<WorkItemsResponse, PdmError> {
+        let owned: Vec<(&str, String)> = query
+            .iter()
+            .map(|(key, value)| (*key, (*value).to_string()))
+            .collect();
+        self.send_json(
+            Method::GET,
+            &format!("{}/pull-requests", repo_path(repo_id)),
+            &owned,
+            None::<&()>,
+            RequestAuth::Bearer,
+            true,
+        )
+        .await
+    }
+
+    pub async fn create_pull_request(
+        &self,
+        repo_id: i64,
+        request: &CreatePullRequestRequest,
+    ) -> Result<WorkItem, PdmError> {
+        self.post_json(&format!("{}/pull-requests", repo_path(repo_id)), request)
+            .await
+    }
+
+    pub async fn get_pull_request(&self, repo_id: i64, number: i64) -> Result<WorkItem, PdmError> {
+        self.get_json(&format!("{}/pull-requests/{number}", repo_path(repo_id)))
+            .await
+    }
+
+    pub async fn list_pull_request_reviews(
+        &self,
+        repo_id: i64,
+        number: i64,
+    ) -> Result<ReviewsResponse, PdmError> {
+        self.get_json(&format!(
+            "{}/pull-requests/{number}/reviews",
+            repo_path(repo_id)
+        ))
+        .await
+    }
+
+    pub async fn add_pull_request_review(
+        &self,
+        repo_id: i64,
+        number: i64,
+        request: &AddPullRequestReviewRequest,
+    ) -> Result<WorkItemReview, PdmError> {
+        self.post_json(
+            &format!("{}/pull-requests/{number}/reviews", repo_path(repo_id)),
+            request,
+        )
+        .await
+    }
+
+    pub async fn release_pull_request(
+        &self,
+        repo_id: i64,
+        number: i64,
+        request: &ReleasePullRequestRequest,
+    ) -> Result<WorkItem, PdmError> {
+        self.post_json(
+            &format!("{}/pull-requests/{number}/release", repo_path(repo_id)),
+            request,
+        )
+        .await
+    }
+
+    // -----------------------------------------------------------------------
+    // Durable records, packages, audit evidence
+    // -----------------------------------------------------------------------
+
+    pub async fn list_repository_records(
+        &self,
+        repo_id: i64,
+        query: &RecordQuery,
+    ) -> Result<RecordListResponse, PdmError> {
+        self.send_json(
+            Method::GET,
+            &format!("{}/records", repo_path(repo_id)),
+            &query.pairs(),
+            None::<&()>,
+            RequestAuth::Bearer,
+            true,
+        )
+        .await
+    }
+
+    pub async fn list_project_records(
+        &self,
+        project: &str,
+        query: &RecordQuery,
+    ) -> Result<RecordListResponse, PdmError> {
+        self.send_json(
+            Method::GET,
+            &format!("{}/records", project_path(project)),
+            &query.pairs(),
+            None::<&()>,
+            RequestAuth::Bearer,
+            true,
+        )
+        .await
+    }
+
+    pub async fn get_repository_record(
+        &self,
+        repo_id: i64,
+        record_id: i64,
+    ) -> Result<NormalizedRecord, PdmError> {
+        self.get_json(&format!("{}/records/{record_id}", repo_path(repo_id)))
+            .await
+    }
+
+    pub async fn list_repository_record_packages(
+        &self,
+        repo_id: i64,
+        query: &RecordQuery,
+    ) -> Result<RecordPackageListResponse, PdmError> {
+        self.send_json(
+            Method::GET,
+            &format!("{}/record-packages", repo_path(repo_id)),
+            &query.pairs(),
+            None::<&()>,
+            RequestAuth::Bearer,
+            true,
+        )
+        .await
+    }
+
+    pub async fn get_repository_record_package(
+        &self,
+        repo_id: i64,
+        package_id: i64,
+    ) -> Result<RecordPackage, PdmError> {
+        self.get_json(&format!(
+            "{}/record-packages/{package_id}",
+            repo_path(repo_id)
+        ))
+        .await
+    }
+
+    pub async fn get_job_record_package(&self, job_id: i64) -> Result<RecordPackage, PdmError> {
+        self.get_json(&format!("/api/v1/jobs/{job_id}/record-package"))
+            .await
+    }
+
+    pub async fn list_project_audit_events(
+        &self,
+        project: &str,
+        query: &[(&str, &str)],
+    ) -> Result<AuditEventsResponse, PdmError> {
+        let owned: Vec<(&str, String)> = query
+            .iter()
+            .map(|(key, value)| (*key, (*value).to_string()))
+            .collect();
+        self.send_json(
+            Method::GET,
+            &format!("{}/audit-events", project_path(project)),
+            &owned,
+            None::<&()>,
+            RequestAuth::Bearer,
+            true,
+        )
+        .await
+    }
+}
+
+fn encode_segment(segment: &str) -> String {
+    utf8_percent_encode(segment, PATH_SEGMENT_ENCODE_SET).to_string()
+}
+
+fn encode_repo_path(path: &str) -> String {
+    path.split('/')
+        .map(encode_segment)
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn project_path(project: &str) -> String {
+    format!("/api/v1/projects/{}", encode_segment(project))
+}
+
+fn repo_path(repo_id: i64) -> String {
+    format!("/api/v1/repos/{repo_id}")
+}
+
+fn reqwest_error_kind(error: &reqwest::Error) -> TransportErrorKind {
+    if error.is_timeout() {
+        TransportErrorKind::Timeout
+    } else if error.is_connect() {
+        TransportErrorKind::Connect
+    } else if error.is_redirect() {
+        TransportErrorKind::Redirect
+    } else if error.is_request() || error.is_body() || error.is_decode() {
+        TransportErrorKind::Protocol
+    } else {
+        TransportErrorKind::Other
+    }
+}
+
+fn map_reqwest_error(error: reqwest::Error) -> PdmError {
+    let kind = reqwest_error_kind(&error);
+    PdmError::Transport {
+        kind,
+        status: error.status().map(|status| status.as_u16()),
+        retryable: kind.retryable(),
+    }
+}

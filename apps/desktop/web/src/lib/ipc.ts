@@ -19,6 +19,21 @@ export interface IpcError {
   message: string;
 }
 
+export interface ValidatePdmConfigRequest {
+  baseUrl: string;
+  allowInsecureHttp?: boolean;
+  requestTimeoutMs?: number;
+}
+
+export interface PdmClientConfigSummary {
+  baseUrl: string;
+  allowInsecureHttp: boolean;
+  userAgent: string;
+  connectTimeoutMs: number;
+  requestTimeoutMs: number;
+  maxRetries: number;
+}
+
 export type StudioEvent = {
   kind: "backend-ready";
   version: string;
@@ -28,6 +43,13 @@ export type StudioEvent = {
 export async function ping(client: string): Promise<PingResponse> {
   const request: PingRequest = { client };
   return invoke<PingResponse>("ping", { request });
+}
+
+/** Validate PDM client configuration through the Rust config/error layer. */
+export async function validatePdmConfig(
+  request: ValidatePdmConfigRequest,
+): Promise<PdmClientConfigSummary> {
+  return invoke<PdmClientConfigSummary>("validate_pdm_config", { request });
 }
 
 /** Subscribe to typed backend events on the Studio event channel. */

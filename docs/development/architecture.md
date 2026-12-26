@@ -35,10 +35,23 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   application for a workspace file through confined process spawning without
   shell interpolation and without automating CAD-native mutation. CAD/Engine
   execution behavior remains behind PDM/Runner/Engine contracts.
+- **PDM API client boundary:** all PDM HTTP calls route through
+  `studio_core::pdm::PdmClient` using validated configuration
+  (`PdmClientConfig`: HTTPS by default, explicit `allow_insecure_http` for
+  local development, path/query/credential validation, timeouts, User-Agent,
+  bounded safe-GET retries). Bearer tokens come only from an injectable
+  `TokenProvider`/`SecretString`; missing auth fails deterministically.
+  Mutating requests never auto-retry. Presigned PUT/GET helpers never attach
+  bearer auth and never expose raw URLs/query strings. PDM error envelopes
+  decode to typed `PdmError` code/status/details/request-id with recursive
+  detail and message redaction; PDM authorization/policy/workflow rules remain
+  server-owned. See
+  [ADR 0002](../decisions/0002-pdm-api-client-boundary.md).
 
 ## Current scaffold layout
 
-- `crates/studio-core`: UI-independent Rust domain foundation.
+- `crates/studio-core`: UI-independent Rust domain foundation with typed PDM
+  API client, configuration, auth token boundary, and typed errors.
 - `crates/studio-ipc`: typed serde request/response/error/event contract shared
   by the Rust backend and TypeScript frontend (`ping` command and
   `studio://event` backend-ready event at scaffold time).
