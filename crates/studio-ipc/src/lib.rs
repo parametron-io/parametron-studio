@@ -56,6 +56,29 @@ impl fmt::Display for IpcError {
 
 impl std::error::Error for IpcError {}
 
+/// Request to validate PDM client configuration without storing credentials.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ValidatePdmConfigRequest {
+    pub base_url: String,
+    #[serde(default)]
+    pub allow_insecure_http: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_timeout_ms: Option<u64>,
+}
+
+/// Redacted summary of validated PDM client configuration.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PdmClientConfigSummary {
+    pub base_url: String,
+    pub allow_insecure_http: bool,
+    pub user_agent: String,
+    pub connect_timeout_ms: u64,
+    pub request_timeout_ms: u64,
+    pub max_retries: u32,
+}
+
 /// Typed backend event payloads delivered on [`EVENT_CHANNEL`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]

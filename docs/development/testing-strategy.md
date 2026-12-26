@@ -45,11 +45,19 @@ client fast, deterministic, and honest about its PDM/Engine boundaries.
 
 The scaffold provides hermetic checks with no external services:
 
-- Rust unit tests for `studio-core` product identity, `studio-ipc` typed
-  request/response/event serde contracts, and `studio-desktop` `ping` command
-  success/error paths (no display server or Tauri runtime needed).
+- Rust unit/integration tests for `studio-core`: product identity,
+  configuration validation/URL policy, redaction helpers, auth token wrapper,
+  typed PDM models/query builders, and PDM client behavior against a local
+  fake HTTP server (auth header injection/omission, error envelope/details/
+  request-id, pagination/query/path encoding, safe GET retry vs non-retried
+  POST, timeout classification, presigned transfer without bearer auth, and
+  secret redaction).
+- Rust unit tests for `studio-ipc` typed request/response/error/event serde
+  contracts and `studio-desktop` `ping`/`validate_pdm_config` command success
+  and stable-error paths (no display server or Tauri runtime needed).
 - Frontend Vitest tests for the typed `ipc` wrapper (mocked Tauri `invoke`/
-  `listen` contract) and the `App` shell backend handshake/error states.
+  `listen` contract, including PDM config validation) and the `App` shell
+  backend handshake/error states.
 - Bootstrap documentation/link checks with
   `nix develop --command python3 scripts/check_repository.py`.
 

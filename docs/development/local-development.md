@@ -53,6 +53,38 @@ platform and is the default CI build smoke; full cross-platform packaging and
 bundles are a later Phase task. Default checks require no display server, PDM
 server, Engine CLI, or FreeCAD.
 
+## PDM client usage
+
+`studio-core` exposes the typed PDM client used by Studio backend commands.
+Example (configuration and errors are deterministic; plaintext HTTP requires
+explicit local-development opt-in):
+
+```rust
+use studio_core::pdm::model::RepoTreeQuery;
+use studio_core::{PdmClient, PdmClientConfig, PdmError, SecretString};
+
+# async fn example() -> Result<(), PdmError> {
+let config = PdmClientConfig::builder("https://pdm.example.internal")
+    .request_timeout(std::time::Duration::from_secs(20))
+    .build()?;
+let client = PdmClient::with_static_token(
+    config,
+    Some(SecretString::new("pdp_api_token")),
+)?;
+let tree = client.list_repository_tree(1, &RepoTreeQuery::default()).await?;
+# let _ = tree;
+# Ok(())
+# }
+```
+
+For local PDM over HTTP, explicitly build with
+`.allow_insecure_http(true)`. Never put tokens in frontend storage or logs;
+Task #3/auth UI will supply the token provider from the OS credential store.
+The client exposes typed endpoint methods for projects/repositories/lifecycle,
+browsing/commits/diffs, checkout/check-in/locks/object targets, notifications/
+outbox/delivery observations, WorkItems/attachments, pull requests/reviews,
+records/packages, and audit events, plus shared JSON request primitives.
+
 ## Application layout
 
 ```text

@@ -11,7 +11,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-import { onStudioEvent, ping, STUDIO_EVENT_CHANNEL } from "./ipc";
+import { onStudioEvent, ping, STUDIO_EVENT_CHANNEL, validatePdmConfig } from "./ipc";
 
 const mockedInvoke = vi.mocked(invoke);
 const mockedListen = vi.mocked(listen);
@@ -36,6 +36,28 @@ describe("typed Studio IPC wrapper", () => {
     expect(response.pong).toBe(true);
     expect(response.service).toBe("parametron-studio");
     expect(response.echo).toBe("web");
+  });
+
+  it("invokes PDM configuration validation with a typed request", async () => {
+    mockedInvoke.mockResolvedValue({
+      baseUrl: "https://pdm.example.test",
+      allowInsecureHttp: false,
+      userAgent: "parametron-studio/0.1.0",
+      connectTimeoutMs: 5000,
+      requestTimeoutMs: 15000,
+      maxRetries: 1,
+    });
+
+    const summary = await validatePdmConfig({
+      baseUrl: "https://pdm.example.test",
+      requestTimeoutMs: 15000,
+    });
+
+    expect(mockedInvoke).toHaveBeenCalledWith("validate_pdm_config", {
+      request: { baseUrl: "https://pdm.example.test", requestTimeoutMs: 15000 },
+    });
+    expect(summary.baseUrl).toBe("https://pdm.example.test");
+    expect(summary.requestTimeoutMs).toBe(15000);
   });
 
   it("subscribes to backend events on the Studio event channel", async () => {

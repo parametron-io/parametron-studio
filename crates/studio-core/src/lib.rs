@@ -1,9 +1,22 @@
 //! Core, UI-independent Studio domain foundation.
 //!
-//! Feature modules (PDM API client, authentication boundary, local cache, and
-//! workflows) are added by subsequent Phase tasks. This crate intentionally
-//! has no Tauri or webview dependency so it remains fast to test and reusable
-//! from the desktop shell.
+//! This crate intentionally has no Tauri or webview dependency so it remains
+//! fast to test and reusable from the desktop shell. It currently exposes the
+//! typed PDM API client, configuration, error classification, and auth token
+//! boundary.
+
+pub mod auth;
+pub mod config;
+pub mod error;
+pub mod pdm;
+
+pub use auth::{
+    no_token_provider, static_token_provider, SecretString, SharedTokenProvider,
+    StaticTokenProvider, TokenProvider,
+};
+pub use config::{ConfigError, PdmClientConfig, PdmClientConfigBuilder};
+pub use error::{ApiErrorBody, ApiErrorEnvelope, PdmError, TransportErrorKind};
+pub use pdm::PdmClient;
 
 /// Product name shown in diagnostics and backend handshakes.
 pub const PRODUCT_NAME: &str = "Parametron Studio";

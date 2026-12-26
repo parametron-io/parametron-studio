@@ -24,6 +24,7 @@ design manifest live in `parametron-docs`:
 | Local build, toolchain, and bootstrap validation | [Local Development](local-development.md) |
 | Test layers, hermetic/opt-in policy, and verification commands | [Testing Strategy](testing-strategy.md) |
 | Desktop stack decision (Tauri v2, Rust, React/TypeScript/Vite) | [ADR 0001](../decisions/0001-tauri-v2-rust-react-web-frontend.md) |
+| PDM API client, configuration, error, auth token, and retry boundaries | [ADR 0002](../decisions/0002-pdm-api-client-boundary.md) |
 
 ## Ownership notes
 
