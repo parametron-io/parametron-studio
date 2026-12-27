@@ -319,7 +319,10 @@ impl ContentCache {
     }
 
     fn lock_for(&self, digest: &str) -> Arc<AsyncMutex<()>> {
-        let mut locks = self.digest_locks.lock().expect("cache digest lock map");
+        let mut locks = self
+            .digest_locks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         Arc::clone(
             locks
                 .entry(digest.to_string())
@@ -328,7 +331,9 @@ impl ContentCache {
     }
 
     fn pins(&self) -> std::sync::MutexGuard<'_, BTreeSet<String>> {
-        self.pins.lock().expect("cache pins lock")
+        self.pins
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Pin a digest so GC never removes it (for active workspaces).

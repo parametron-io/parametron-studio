@@ -40,6 +40,20 @@ Future 3D, Office (.xlsx/.docx), and PDF viewers and advanced PR approval
 screens are later Studio phases; do not add speculative viewer code while
 building the foundation. Keep a clean extension boundary for them.
 
+## Rust safety and quality rules
+
+- **No `unsafe` code.** The workspace enforces `unsafe_code = "forbid"` in
+  [Cargo.toml](Cargo.toml). Do not add `unsafe` blocks, `unsafe fn`,
+  `unsafe impl`, or weaken/override this lint to work around borrow-checker or
+  lifetime errors; fix ownership boundaries or data modeling instead.
+- **No silent shortcuts in production code.** Avoid adding `.unwrap()`,
+  `.expect()`, or unnecessary `.clone()` calls in non-test code; propagate
+  errors explicitly using the crate's typed error types. The workspace enforces
+  `clippy::unwrap_used = "deny"` and `clippy::expect_used = "deny"` in
+  [Cargo.toml](Cargo.toml) (tests remain allowed via
+  [clippy.toml](clippy.toml)). Keep `clippy` clean under `-D warnings` and
+  review diffs for accidental shortcuts.
+
 ## Local environment and verification
 
 When `flake.nix` / Nix is available, run commands inside the devShell:

@@ -11,6 +11,8 @@
 //! companion frontend interaction benchmark in
 //! `apps/desktop/web/src/test/performance.test.tsx`.
 
+#![allow(clippy::expect_used)]
+
 use std::fs;
 use std::time::Instant;
 
