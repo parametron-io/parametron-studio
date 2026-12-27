@@ -135,7 +135,7 @@ impl InMemoryCredentialStore {
         let mut keys: Vec<String> = self
             .entries
             .lock()
-            .expect("credential store lock")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .keys()
             .cloned()
             .collect();
@@ -145,7 +145,10 @@ impl InMemoryCredentialStore {
 
     #[must_use]
     pub fn len(&self) -> usize {
-        self.entries.lock().expect("credential store lock").len()
+        self.entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .len()
     }
 
     #[must_use]
@@ -159,7 +162,7 @@ impl CredentialStore for InMemoryCredentialStore {
         Ok(self
             .entries
             .lock()
-            .expect("credential store lock")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(key)
             .cloned())
     }
@@ -167,7 +170,7 @@ impl CredentialStore for InMemoryCredentialStore {
     fn save(&self, key: &str, value: &SecretString) -> Result<(), CredentialStoreError> {
         self.entries
             .lock()
-            .expect("credential store lock")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(key.to_string(), value.clone());
         Ok(())
     }
@@ -175,7 +178,7 @@ impl CredentialStore for InMemoryCredentialStore {
     fn delete(&self, key: &str) -> Result<(), CredentialStoreError> {
         self.entries
             .lock()
-            .expect("credential store lock")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(key);
         Ok(())
     }

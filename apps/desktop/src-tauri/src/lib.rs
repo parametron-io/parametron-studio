@@ -88,7 +88,12 @@ pub(crate) struct NotificationState {
 
 impl NotificationState {
     fn stop(&self) -> bool {
-        let Some(handle) = self.stream.lock().expect("notification stream lock").take() else {
+        let Some(handle) = self
+            .stream
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+        else {
             return false;
         };
         let _ = handle.cancel.send(true);
@@ -1421,7 +1426,7 @@ async fn notifications_stream_start(
     *stream_state
         .stream
         .lock()
-        .expect("notification stream lock") = Some(NotificationStreamHandle {
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(NotificationStreamHandle {
         cancel: cancel_tx,
         task,
     });
@@ -2286,13 +2291,16 @@ impl DiagnosticsState {
     ) -> u64 {
         self.log
             .lock()
-            .expect("diagnostics lock")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .record(level, component, code, message, request_id)
             .sequence
     }
 
     fn entries(&self) -> Vec<DiagnosticEntry> {
-        self.log.lock().expect("diagnostics lock").entries()
+        self.log
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entries()
     }
 
     fn export(
@@ -2301,7 +2309,7 @@ impl DiagnosticsState {
     ) -> Result<studio_core::DiagnosticsExport, IpcError> {
         self.log
             .lock()
-            .expect("diagnostics lock")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .export(destination)
             .map_err(|error| IpcError::new(error.code(), error.to_string()))
     }
@@ -2325,7 +2333,7 @@ fn install_diagnostics_panic_hook(state: DiagnosticsState) {
         state
             .log
             .lock()
-            .expect("diagnostics lock")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .record_panic(&location, "");
         previous(info);
     }));
@@ -2420,7 +2428,7 @@ fn diagnostics_export(
 pub fn run() {
     let diagnostics_state = DiagnosticsState::default();
     install_diagnostics_panic_hook(diagnostics_state.clone());
-    tauri::Builder::default()
+    if let Err(error) = tauri::Builder::default()
         .manage(diagnostics_state)
         .manage(AuthState::os_keychain())
         .manage(CacheState::open_default())
@@ -2491,7 +2499,10 @@ pub fn run() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("error while running Parametron Studio");
+    {
+        eprintln!("error while running Parametron Studio: {error}");
+        std::process::exit(1);
+    }
 }
 
 #[cfg(test)]

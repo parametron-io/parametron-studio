@@ -135,7 +135,10 @@ impl DiagnosticsLog {
             self.entries.pop_front();
         }
         self.entries.push_back(entry);
-        self.entries.back().expect("entry just pushed")
+        match self.entries.back() {
+            Some(last) => last,
+            None => unreachable!("entry was just pushed to VecDeque"),
+        }
     }
 
     /// Record a panic location/redacted payload (Rust panic capture hook).
