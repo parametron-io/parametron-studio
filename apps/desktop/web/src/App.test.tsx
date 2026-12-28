@@ -209,12 +209,12 @@ describe("App shell and PDM connection/auth boundary", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Open project Alpha" }));
 
     expect(await screen.findByRole("heading", { name: "Alpha" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Open repository Part" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Open repository Part" })).toBeInTheDocument();
     expect(mockedBrowseRepositories).toHaveBeenCalledWith(
       expect.objectContaining({ project: "alpha", includeArchived: false }),
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Open repository Part" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open repository Part" }));
     expect(await screen.findByRole("heading", { name: "Part" })).toBeVisible();
     const repositoryTabs = screen.getByRole("tablist", { name: "Repository sections" });
     expect(within(repositoryTabs).getByRole("tab", { name: "Files" })).toHaveAttribute(
@@ -346,18 +346,18 @@ describe("App shell and PDM connection/auth boundary", () => {
     await waitFor(() => {
       expect(projectHeading).toHaveFocus();
     });
-    fireEvent.click(screen.getByRole("button", { name: "Open repository Part" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open repository Part" }));
     await screen.findByRole("heading", { name: "Part" });
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     await screen.findByRole("heading", { name: "Alpha" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Open repository Part" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open repository Part" }));
     await screen.findByRole("heading", { name: "Part" });
     fireEvent.keyDown(window, { key: "ArrowLeft", altKey: true });
     await screen.findByRole("heading", { name: "Alpha" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Open repository Part" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open repository Part" }));
     await screen.findByRole("heading", { name: "Part" });
     fireEvent.mouseUp(window, { button: 3 });
     await screen.findByRole("heading", { name: "Alpha" });
