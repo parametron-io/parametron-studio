@@ -47,11 +47,16 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   presigned URLs or raw credentials. See
   [ADR 0006](../decisions/0006-workspace-checkout-checkin-and-locks.md) and
   [Workspace Flows](workspace-flows.md).
-- **Desktop UX, performance budgets, and diagnostics:** The shell provides
+- **Desktop UX, performance budgets, and diagnostics:** Brand/shell foundation
+  uses tokenized dark/light themes from `styles/tokens.css` (System default,
+  Dark, Light; persisted preference), bundled Space Grotesk/Space Mono fonts
+  with OFL licences and the copied brand mark, a single typed English catalogue
+  (`ui/catalogue.ts`), and shared accessible `Button`/`Input`/`Dialog`/
+  `EmptyState`/`ErrorMessage` primitives. The shell provides
   semantic navigation with `aria-current`/`aria-keyshortcuts` (Alt+1–4), skip
   link, view-change focus management, online/offline status banner, bounded
   `aria-live` toast region, `:focus-visible` outlines, reduced-motion handling,
-  and verified dark-theme contrast. Large lists use memoized `VirtualList`;
+  and WCAG AA contrast checked for both themes from the real tokens. Large lists use memoized `VirtualList`;
   notification filtering is memoized; SSE seen ids, toasts, and diagnostics are
   bounded; previews are size-capped. `scripts/run_benchmarks.py` enforces
   documented headless Rust/frontend budgets (see

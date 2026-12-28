@@ -9,36 +9,87 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB_SRC = ROOT / "apps/desktop/web/src"
+TOKENS_CSS = WEB_SRC / "styles/tokens.css"
 
-# Documented dark-theme text/background pairs and WCAG AA thresholds.
-CONTRAST_PAIRS = [
-    ("primary text", "#e7ecf3", "#0d141e", 4.5),
-    ("muted text", "#8fa1b6", "#0e151f", 4.5),
-    ("secondary text", "#91a4ba", "#0e151f", 4.5),
-    ("body text", "#e4eef9", "#0e151f", 4.5),
-    ("error text", "#fecaca", "#7f1d1d", 4.5),
-    ("warning text", "#f5d681", "#4c390f", 4.5),
-    ("badge text", "#9ad8ff", "#0b121b", 4.5),
-    ("primary button", "#eff7ff", "#17304a", 4.5),
-]
+TEXT_TOKENS = ("ink", "muted", "mine", "mint", "warn", "bad", "info")
+SURFACE_TOKENS = ("void", "deep", "surface", "panel")
+MIN_CONTRAST = 4.5
 
 REQUIRED_MARKERS = [
-    ("apps/desktop/web/src/App.css", [".studio-skip-link", ":focus-visible", "prefers-reduced-motion"]),
-    ("apps/desktop/web/src/App.tsx", [
-        "Skip to main content",
-        "aria-keyshortcuts",
-        "tabIndex={-1}",
-        "studio-offline-banner",
-        "ToastHost",
-    ]),
+    (
+        "apps/desktop/web/src/App.css",
+        [
+            ".studio-skip-link",
+            ":focus-visible",
+            "prefers-reduced-motion",
+            "var(--void)",
+            "var(--ink)",
+            "var(--font-sans)",
+        ],
+    ),
+    (
+        "apps/desktop/web/src/App.tsx",
+        [
+            "Skip to main content",
+            "aria-keyshortcuts",
+            "tabIndex={-1}",
+            "studio-offline-banner",
+            "ToastHost",
+            "ThemeSwitcher",
+            "catalogue",
+            "styles/fonts.css",
+            "styles/tokens.css",
+        ],
+    ),
     ("apps/desktop/web/src/components/ToastHost.tsx", ['aria-live="polite"', 'role="status"']),
     ("apps/desktop/web/src/components/VirtualList.tsx", ['role="listbox"', 'aria-selected']),
+    (
+        "apps/desktop/web/src/ui/Dialog.tsx",
+        ["role=\"dialog\"", "aria-modal=\"true\"", 'event.key === "Escape"', 'event.key !== "Tab"', "openerRef"],
+    ),
+    ("apps/desktop/web/src/ui/Button.tsx", ["ui-button-${variant}", "ui-button"]),
+    ("apps/desktop/web/src/ui/Input.tsx", ["aria-invalid", "aria-describedby"]),
+    ("apps/desktop/web/src/ui/EmptyState.tsx", ['role="status"']),
+    ("apps/desktop/web/src/ui/ErrorMessage.tsx", ['role="alert"']),
+    (
+        "apps/desktop/web/src/ui/ThemeSwitcher.tsx",
+        ["catalogue.theme.system", "catalogue.theme.dark", "catalogue.theme.light"],
+    ),
+    ("apps/desktop/web/src/ui/catalogue.ts", ["export const catalogue", "as const"]),
+    ("apps/desktop/web/src/styles/fonts.css", ["Space Grotesk", "Space Mono", "woff2"]),
 ]
+
+REQUIRED_FILES = (
+    "apps/desktop/web/src/assets/fonts/SpaceGrotesk-latin.woff2",
+    "apps/desktop/web/src/assets/fonts/SpaceGrotesk-latin-ext.woff2",
+    "apps/desktop/web/src/assets/fonts/SpaceMono-latin.woff2",
+    "apps/desktop/web/src/assets/fonts/licenses/SpaceGrotesk-OFL.txt",
+    "apps/desktop/web/src/assets/fonts/licenses/SpaceMono-OFL.txt",
+    "apps/desktop/web/src/assets/brand/parametron-mark-on-dark.svg",
+    "apps/desktop/web/src/assets/brand/parametron-mark-on-light.svg",
+)
+
+
+def parse_theme_tokens(css: str) -> tuple[dict[str, str], dict[str, str]]:
+    dark_match = re.search(r"(?m)^:root\s*\{(.*?)^\}", css, flags=re.S)
+    light_match = re.search(r'(?m)^:root\[data-theme="light"\]\s*\{(.*?)^\}', css, flags=re.S)
+    if not dark_match or not light_match:
+        raise ValueError("tokens.css must define :root and :root[data-theme=\"light\"] blocks")
+
+    def variables(block: str) -> dict[str, str]:
+        return {
+            name: value
+            for name, value in re.findall(
+                r"--([a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{6})\s*;", block
+            )
+        }
+
+    return variables(dark_match.group(1)), variables(light_match.group(1))
 
 
 def luminance(color: str) -> float:
     value = color.lstrip("#")
-    channels = [int(value[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    channels = [int(value[i : i + 2], 16) / 255 for i in (0, 2, 4)]
     linear = [
         channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
         for channel in channels
@@ -53,14 +104,57 @@ def contrast_ratio(foreground: str, background: str) -> float:
 
 def main() -> int:
     errors: list[str] = []
-    for label, foreground, background, minimum in CONTRAST_PAIRS:
-        ratio = contrast_ratio(foreground, background)
-        if ratio < minimum:
+    if not TOKENS_CSS.is_file():
+        print(f"ACCESSIBILITY_ERROR: missing token file {TOKENS_CSS.relative_to(ROOT)}", file=sys.stderr)
+        return 1
+    try:
+        dark_tokens, light_tokens = parse_theme_tokens(TOKENS_CSS.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        print(f"ACCESSIBILITY_ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    for theme, tokens in (("dark", dark_tokens), ("light", light_tokens)):
+        missing = [
+            name
+            for name in (*SURFACE_TOKENS, *TEXT_TOKENS, "acid", "acid-ink")
+            if name not in tokens
+        ]
+        if missing:
+            errors.append(f"{theme} theme missing tokens: {', '.join(missing)}")
+            continue
+        for background in SURFACE_TOKENS:
+            for foreground in TEXT_TOKENS:
+                ratio = contrast_ratio(tokens[foreground], tokens[background])
+                label = f"{theme} {foreground}/{background}"
+                if ratio < MIN_CONTRAST:
+                    errors.append(
+                        f"contrast {label} {tokens[foreground]}/{tokens[background]} = {ratio:.2f} < {MIN_CONTRAST}"
+                    )
+                else:
+                    print(f"contrast {label}: {ratio:.2f} OK")
+        ratio = contrast_ratio(tokens["acid-ink"], tokens["acid"])
+        if ratio < MIN_CONTRAST:
             errors.append(
-                f"contrast {label} {foreground}/{background} = {ratio:.2f} < {minimum}"
+                f"contrast {theme} acid-ink/acid {tokens['acid-ink']}/{tokens['acid']} = {ratio:.2f} < {MIN_CONTRAST}"
             )
         else:
-            print(f"contrast {label}: {ratio:.2f} OK")
+            print(f"contrast {theme} acid-ink/acid: {ratio:.2f} OK")
+
+    for relative in REQUIRED_FILES:
+        if not (ROOT / relative).is_file():
+            errors.append(f"missing required file {relative}")
+
+    fonts_css_path = ROOT / "apps/desktop/web/src/styles/fonts.css"
+    if fonts_css_path.is_file():
+        fonts_css = fonts_css_path.read_text(encoding="utf-8")
+        if re.search(r"https?://", fonts_css):
+            errors.append("fonts.css must not load remote fonts")
+        if fonts_css.count("@font-face") < 2:
+            errors.append("fonts.css must bundle Space Grotesk and Space Mono faces")
+        if "data:font" in fonts_css:
+            errors.append("fonts.css must reference bundled woff2 files, not data URIs")
+    else:
+        errors.append("missing apps/desktop/web/src/styles/fonts.css")
 
     for relative, markers in REQUIRED_MARKERS:
         path = ROOT / relative
@@ -70,7 +164,7 @@ def main() -> int:
         content = path.read_text(encoding="utf-8")
         for marker in markers:
             if marker not in content:
-                errors.append(f"{relative} missing required accessibility marker: {marker}")
+                errors.append(f"{relative} missing required marker: {marker}")
 
     # Ensure interactive controls have accessible names (basic static check on key forms).
     for tsx in sorted(WEB_SRC.rglob("*.tsx")):

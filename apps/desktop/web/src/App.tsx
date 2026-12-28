@@ -8,6 +8,10 @@ import { WorkItemsWorkspace } from "./features/workflow/WorkItemsWorkspace";
 import { WorkspacePanel } from "./features/workspace/WorkspacePanel";
 import { diagnosticsExport, reportFrontendError } from "./lib/diagnostics";
 import { showToast } from "./lib/toast";
+import { catalogue, ThemeSwitcher } from "./ui";
+import { useTheme } from "./theme/useTheme";
+import markOnDark from "./assets/brand/parametron-mark-on-dark.svg";
+import markOnLight from "./assets/brand/parametron-mark-on-light.svg";
 import {
   authLogin,
   authLogout,
@@ -18,6 +22,9 @@ import {
   type AuthStatusResponse,
   type PingResponse,
 } from "./lib/ipc";
+import "./styles/fonts.css";
+import "./styles/tokens.css";
+import "./ui/ui.css";
 import "./App.css";
 
 const CONNECTION_STORAGE_KEY = "parametron-studio:connection";
@@ -75,6 +82,7 @@ function connectionError(error: unknown): string {
 }
 
 export function App() {
+  const { preference: themePreference, setPreference: setThemePreference } = useTheme();
   const [view, setView] = useState<
     "browser" | "workspace" | "notifications" | "work_items"
   >("browser");
@@ -291,11 +299,14 @@ export function App() {
       </a>
       <aside className="studio-sidebar" aria-label="Workspace navigation">
         <div className="studio-brand">
-          <span className="studio-brand-mark" aria-hidden="true" />
-          <div>
-            <span className="studio-brand-name">Parametron</span>
-            <span className="studio-brand-subtitle">Studio</span>
-          </div>
+          <span className="studio-brand-mark" aria-hidden="true">
+            <img className="studio-brand-mark-dark" src={markOnDark} alt="" width="32" height="32" />
+            <img className="studio-brand-mark-light" src={markOnLight} alt="" width="32" height="32" />
+          </span>
+          <span className="studio-brand-name">{catalogue.brand.wordmark}</span>
+        </div>
+        <div className="studio-theme-slot">
+          <ThemeSwitcher preference={themePreference} onChange={setThemePreference} />
         </div>
         <nav className="studio-nav" aria-label="Primary">
           <button
@@ -340,12 +351,16 @@ export function App() {
           </button>
         </nav>
         <div className="studio-sidebar-footer">
-          <span className="studio-status-dot" aria-hidden="true" />
-          {backend.phase === "ready"
-            ? `Backend v${backend.response.version}`
-            : backend.phase === "error"
-              ? "Backend unavailable"
-              : "Checking backend"}
+          <div className="studio-sidebar-status">
+            <span className="studio-status-dot" aria-hidden="true" />
+            <span>
+              {backend.phase === "ready"
+                ? `Backend v${backend.response.version}`
+                : backend.phase === "error"
+                  ? "Backend unavailable"
+                  : "Checking backend"}
+            </span>
+          </div>
           <span className="studio-shortcut-hint">Alt+1–4 switch views</span>
         </div>
       </aside>

@@ -10,9 +10,9 @@
   gap: 0.8rem;
   min-width: 0;
   padding: 1rem 1.1rem;
-  border: 1px solid #1d2a3a;
+  border: 1px solid var(--line);
   border-radius: 0.9rem;
-  background: rgba(14, 21, 31, 0.86);
+  background: color-mix(in srgb, var(--panel) 86%, transparent);
 }
 
 .workspace-card h2 {
@@ -38,7 +38,7 @@
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
-  color: #8fa1b6;
+  color: var(--muted);
   font-size: 0.72rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -52,10 +52,10 @@
 .workspace-field select {
   min-width: 9rem;
   padding: 0.5rem 0.65rem;
-  border: 1px solid #253547;
+  border: 1px solid var(--line);
   border-radius: 0.55rem;
-  background: #0d141e;
-  color: #e7ecf3;
+  background: var(--deep);
+  color: var(--ink);
   font: inherit;
   text-transform: none;
   letter-spacing: normal;
@@ -65,24 +65,31 @@
   display: flex;
   align-items: center;
   gap: 0.45rem;
-  color: #b2c1d3;
+  color: var(--ink);
   font-size: 0.8rem;
 }
 
 .workspace-button {
-  border: 1px solid #3d75ac;
+  border: 1px solid var(--acid);
   border-radius: 0.55rem;
-  background: rgba(79, 138, 199, 0.22);
-  color: #eff7ff;
+  background: var(--acid);
+  color: var(--acid-ink);
   padding: 0.55rem 0.85rem;
   font: inherit;
   font-size: 0.82rem;
+  font-weight: 600;
   cursor: pointer;
 }
 
+.workspace-button:hover:not(:disabled) {
+  background: var(--acid-hover);
+}
+
 .workspace-button-secondary {
-  border-color: #2c3e52;
-  background: #111b27;
+  border-color: var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  font-weight: 500;
 }
 
 .workspace-button:disabled {
@@ -117,7 +124,7 @@
 }
 
 .workspace-details dt {
-  color: #7f93aa;
+  color: var(--muted);
   font-size: 0.68rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -125,7 +132,7 @@
 
 .workspace-details dd {
   margin: 0.2rem 0 0;
-  color: #e4eef9;
+  color: var(--ink);
   font-size: 0.82rem;
   overflow-wrap: anywhere;
 }
@@ -147,12 +154,12 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.45rem;
-  color: #c8d6e7;
+  color: var(--ink);
   font-size: 0.8rem;
 }
 
 .workspace-conflicts {
-  color: #f5d681;
+  color: var(--warn);
   font-size: 0.78rem;
 }
 
@@ -169,8 +176,8 @@
 .workspace-badge {
   padding: 0.16rem 0.45rem;
   border-radius: 999px;
-  background: rgba(124, 204, 255, 0.13);
-  color: #9ad8ff;
+  background: color-mix(in srgb, var(--info) 14%, transparent);
+  color: var(--info);
   font-size: 0.66rem;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -178,13 +185,13 @@
 }
 
 .workspace-badge-readonly {
-  background: rgba(183, 148, 255, 0.16);
-  color: #ceb8ff;
+  background: color-mix(in srgb, var(--info) 16%, transparent);
+  color: var(--info);
 }
 
 .workspace-badge-locked {
-  background: rgba(247, 206, 104, 0.15);
-  color: #f5d681;
+  background: color-mix(in srgb, var(--warn) 15%, transparent);
+  color: var(--warn);
 }
 
 .workspace-error {
@@ -192,15 +199,15 @@
   flex-direction: column;
   gap: 0.25rem;
   padding: 0.8rem 0.95rem;
-  border: 1px solid rgba(248, 113, 113, 0.4);
+  border: 1px solid color-mix(in srgb, var(--bad) 40%, transparent);
   border-radius: 0.7rem;
-  background: rgba(127, 29, 29, 0.25);
-  color: #fecaca;
+  background: color-mix(in srgb, var(--bad) 16%, transparent);
+  color: var(--bad);
   font-size: 0.82rem;
 }
 
 .workspace-error strong {
-  color: #fca5a5;
+  color: var(--bad);
   font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
   font-size: 0.72rem;
 }
@@ -209,25 +216,25 @@
 .workspace-warning,
 .workspace-muted {
   margin: 0;
-  color: #91a4ba;
+  color: var(--muted);
   font-size: 0.82rem;
 }
 
 .workspace-warning {
-  color: #f5d681;
+  color: var(--warn);
 }
 
 .workspace-empty {
   padding: 2rem;
-  border: 1px dashed #2b3d52;
+  border: 1px dashed var(--line);
   border-radius: 0.9rem;
   text-align: center;
-  color: #9eb0c5;
+  color: var(--muted);
 }
 
 .workspace-empty h2 {
   margin: 0 0 0.5rem;
-  color: #e6effa;
+  color: var(--ink);
   font-size: 1.05rem;
 }
 
@@ -243,19 +250,19 @@
   flex-direction: column;
   gap: 0.6rem;
   padding: 0.7rem;
-  border: 1px solid #1c2a3a;
+  border: 1px solid var(--line);
   border-radius: 0.65rem;
-  background: #0c141e;
+  background: var(--deep);
 }
 
 .workspace-cad-settings textarea {
   width: 100%;
   box-sizing: border-box;
   padding: 0.55rem 0.65rem;
-  border: 1px solid #253547;
+  border: 1px solid var(--line);
   border-radius: 0.55rem;
-  background: #0d141e;
-  color: #e7ecf3;
+  background: var(--deep);
+  color: var(--ink);
   font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
   font-size: 0.74rem;
   line-height: 1.5;
