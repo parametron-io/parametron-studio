@@ -61,6 +61,30 @@ REQUIRED_MARKERS = [
     ("apps/desktop/web/src/ui/catalogue.ts", ["export const catalogue", "as const"]),
     ("apps/desktop/web/src/styles/fonts.css", ["Space Grotesk", "Space Mono", "woff2"]),
     (
+        "apps/desktop/web/src/App.css",
+        [
+            ".studio-skip-link",
+            ":focus-visible",
+            "prefers-reduced-motion",
+            "var(--void)",
+            "var(--ink)",
+            "var(--font-sans)",
+            ".studio-button-secondary:hover:not(:disabled)",
+        ],
+    ),
+    (
+        "apps/desktop/web/src/features/workspace/workspace.css",
+        [".workspace-button-secondary:hover:not(:disabled)", "background: var(--surface)"],
+    ),
+    (
+        "apps/desktop/web/src/features/notifications/notifications.css",
+        [".notifications-button-secondary:hover:not(:disabled)", "background: var(--surface)"],
+    ),
+    (
+        "apps/desktop/web/src/features/workflow/work-items.css",
+        [".workflow-button-secondary:hover:not(:disabled)", "background: var(--surface)"],
+    ),
+    (
         "apps/desktop/web/public/theme-init.js",
         ["parametron-studio:theme", "prefers-color-scheme: light", "dataset.theme", "colorScheme"],
     ),

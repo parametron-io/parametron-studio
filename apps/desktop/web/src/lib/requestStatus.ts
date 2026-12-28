@@ -28,7 +28,12 @@ const SESSION_ERROR_CODES = new Set([
   "bootstrap_token_not_accepted",
 ]);
 
-const SIGNED_OUT_ERROR_CODES = new Set(["not_authenticated", "logged_out"]);
+const SIGNED_OUT_ERROR_CODES = new Set([
+  "not_authenticated",
+  "logged_out",
+  "credential_store_unavailable",
+  "credential_store_operation_failed",
+]);
 
 export function errorCodeOf(error: unknown): string {
   if (typeof error === "object" && error !== null && "code" in error) {
@@ -78,7 +83,7 @@ export function statusFromError(error: unknown): ServerStatus | null {
   if (SIGNED_OUT_ERROR_CODES.has(code)) {
     return "signed_out";
   }
-  return "offline";
+  return null;
 }
 
 /** Broadcast transport failures so App can update PDM status immediately. */

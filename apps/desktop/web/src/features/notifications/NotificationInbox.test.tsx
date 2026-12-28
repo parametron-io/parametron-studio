@@ -56,10 +56,16 @@ function notification(
 function InboxHarness({
   initialUnread = 0,
   initialCapped = false,
+  streamState = "connecting",
+  streamRetryInMs,
+  streamHeartbeatCount = 0,
   streamError = null,
 }: {
   initialUnread?: number;
   initialCapped?: boolean;
+  streamState?: "connecting" | "connected" | "reconnecting" | "unauthorized" | "stopped" | "offline";
+  streamRetryInMs?: number;
+  streamHeartbeatCount?: number;
   streamError?: NotificationErrorView | null;
 }) {
   const [unreadCount, setUnreadCount] = useState(initialUnread);
@@ -70,6 +76,9 @@ function InboxHarness({
       authenticated
       unreadCount={unreadCount}
       unreadCountCapped={unreadCountCapped}
+      streamState={streamState}
+      streamRetryInMs={streamRetryInMs}
+      streamHeartbeatCount={streamHeartbeatCount}
       streamError={streamError}
       onUnreadCountChange={(count, capped) => {
         setUnreadCount(count);
@@ -95,18 +104,21 @@ describe("NotificationInbox filters, read-state and shared stream UX", () => {
   });
 
   it("loads notifications, uses controlled unread counter, and merges live events without double counting", async () => {
-    const { unmount } = render(<InboxHarness />);
+    const { rerender, unmount } = render(<InboxHarness streamState="connecting" />);
     expect(await screen.findByText("Issue #2 updated")).toBeInTheDocument();
     expect(screen.getByText("Comment on issue #1")).toBeInTheDocument();
     expect(screen.getByText("issue.opened")).toBeInTheDocument();
     expect(screen.getByText("work_item #2")).toBeInTheDocument();
     expect(screen.getByTestId("unread-count")).toHaveTextContent("1");
+    expect(screen.getByText("Connecting live notification stream...")).toBeInTheDocument();
 
-    hooks.handler?.({ kind: "notification-stream-state", state: "connected" } as StudioEvent);
+    rerender(<InboxHarness streamState="connected" />);
     expect(await screen.findByText("Live stream connected")).toBeInTheDocument();
     await waitFor(() => expect(notificationsList).toHaveBeenCalledTimes(2));
-    hooks.handler?.({ kind: "notification-heartbeat" } as StudioEvent);
-    expect(await screen.findByText("Live stream connected (heartbeat 1)")).toBeInTheDocument();
+    rerender(<InboxHarness streamState="connected" streamHeartbeatCount={1} />);
+    expect(
+      await screen.findByText("Live stream connected (heartbeat 1)"),
+    ).toBeInTheDocument();
 
     hooks.handler?.({
       kind: "notification-received",
@@ -124,8 +136,15 @@ describe("NotificationInbox filters, read-state and shared stream UX", () => {
     unmount();
   });
 
+  it("shows the already-connected stream state immediately when opened", async () => {
+    render(<InboxHarness streamState="connected" streamHeartbeatCount={2} />);
+    expect(await screen.findByText("Issue #2 updated")).toBeInTheDocument();
+    expect(screen.getByText("Live stream connected (heartbeat 2)")).toBeInTheDocument();
+    expect(screen.queryByText("Connecting live notification stream...")).not.toBeInTheDocument();
+  });
+
   it("marks one/all notifications read and updates unread state through the callback", async () => {
-    render(<InboxHarness />);
+    const { rerender } = render(<InboxHarness />);
     const summary = await screen.findByText("Issue #2 updated");
     await waitFor(() => {
       expect(screen.getByTestId("unread-count")).toHaveTextContent("1");
@@ -144,7 +163,7 @@ describe("NotificationInbox filters, read-state and shared stream UX", () => {
       unreadCount: 2,
       unreadCountCapped: true,
     });
-    hooks.handler?.({ kind: "notification-stream-state", state: "connected" } as StudioEvent);
+    rerender(<InboxHarness streamState="connected" />);
     expect(await screen.findByText("Issue closed")).toBeInTheDocument();
     expect(screen.getByTestId("unread-count")).toHaveTextContent("2+");
     fireEvent.click(screen.getByRole("button", { name: "Mark all read" }));
@@ -219,22 +238,20 @@ describe("NotificationInbox filters, read-state and shared stream UX", () => {
       unreadCount: 0,
       unreadCountCapped: false,
     });
-    render(<InboxHarness />);
+    const reconnect = render(<InboxHarness streamState="reconnecting" streamRetryInMs={500} />);
     await screen.findByText("No notifications yet");
-    hooks.handler?.({
-      kind: "notification-stream-state",
-      state: "reconnecting",
-      retryInMs: 500,
-      code: "stream_closed",
-    } as StudioEvent);
     expect(
       await screen.findByText("Live stream reconnecting in 500 ms..."),
     ).toBeInTheDocument();
-    hooks.handler?.({
-      kind: "notification-stream-state",
-      state: "unauthorized",
-      code: "unauthorized",
-    } as StudioEvent);
+    reconnect.rerender(
+      <InboxHarness
+        streamState="unauthorized"
+        streamError={{
+          code: "unauthorized",
+          message: "Your PDM session is not valid. Sign in again to resume notifications.",
+        }}
+      />,
+    );
     expect(await screen.findByText("Live stream unauthorized")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("unauthorized");
     expect(screen.getByRole("alert")).toHaveTextContent("session is not valid");

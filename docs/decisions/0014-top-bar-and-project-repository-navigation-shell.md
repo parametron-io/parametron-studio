@@ -36,7 +36,15 @@ reachable in repositories.
   <project>/<repo>`, hides files and all operations (check-in, append,
   heartbeat, release, transfer, cleanup, Open in CAD), disables checkout, and
   keeps the folder input/Load workspace available so another folder can be
-  chosen (actions also guard against invocation).
+  chosen (actions also guard against invocation). Editing the folder field
+  clears the loaded snapshot and invalidates in-flight loads; loaded-folder
+  operations use the loaded workspace path (not draft input text), while
+  checkout targets the field path, and responses from stale load requests are
+  ignored.
+- Secondary button hover states (`workspace-button-secondary`,
+  `notifications-button-secondary`, `workflow-button-secondary`,
+  `studio-button-secondary`) use `var(--surface)` instead of the primary acid
+  hover background.
 - Server status is the real PDM connection state (`checking`, `connected`,
   `offline`, `signed_out`, `session_expired`). Startup validates local auth
   with `auth_validate_session` when authenticated; window focus,
@@ -47,9 +55,16 @@ reachable in repositories.
   codes map to session expired), never error-message regexes.
 - The notification SSE stream is started/stopped once at App level while
   authenticated; App owns the unread count (deduplicating notification ids)
-  and exposes it in the top bar on every page. `NotificationInbox` listens to
-  the same stream events and is controlled by App unread props/callback, so the
-  same notification never increments twice.
+  and the stream state/retry/heartbeat, exposes the unread count in the top bar
+  on every page, and refreshes the unread count from PDM whenever the stream
+  becomes connected again. `NotificationInbox` listens to the same stream
+  events for item updates and receives stream state via props, so opening the
+  inbox while connected shows the connected state immediately and the same
+  notification never increments twice.
+- `statusFromError` maps typed credential-store failures
+  (`credential_store_unavailable` / `credential_store_operation_failed`) to
+  `signed_out` and surfaces the error message in the UI; unknown error codes
+  no longer imply `offline`.
 - Server address or authenticated user changes reset navigation to Projects,
   replacing the current history entry and tagging history entries with the
   connection/user context so Back cannot reopen a project/repository from the

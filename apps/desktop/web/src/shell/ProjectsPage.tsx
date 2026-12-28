@@ -10,6 +10,7 @@ import { Button, EmptyState, ErrorMessage, catalogue } from "../ui";
 export interface ProjectsPageProps {
   connection: AuthConnectionRequest;
   authenticated: boolean;
+  authError?: string | null;
   onOpenProject: (project: BrowseProject) => void;
   onOpenSettings: () => void;
 }
@@ -27,6 +28,7 @@ function projectErrorMessage(error: unknown): string {
 export function ProjectsPage({
   connection,
   authenticated,
+  authError = null,
   onOpenProject,
   onOpenSettings,
 }: ProjectsPageProps) {
@@ -70,6 +72,7 @@ export function ProjectsPage({
   if (!authenticated) {
     return (
       <section className="studio-page" aria-label={catalogue.projects.title}>
+        {authError && <ErrorMessage message={authError} />}
         <EmptyState
           title={catalogue.projects.signedOutTitle}
           description={catalogue.projects.signedOutDescription}
@@ -81,6 +84,7 @@ export function ProjectsPage({
 
   return (
     <section className="studio-page" aria-label={catalogue.projects.title}>
+      {authError && <ErrorMessage message={authError} />}
       {loading && (
         <p className="studio-status" role="status">
           {catalogue.projects.loading}

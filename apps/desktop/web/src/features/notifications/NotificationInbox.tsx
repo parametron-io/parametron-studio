@@ -63,6 +63,9 @@ export interface NotificationInboxProps {
   authenticated: boolean;
   unreadCount?: number;
   unreadCountCapped?: boolean;
+  streamState?: NotificationStreamStateKind;
+  streamRetryInMs?: number;
+  streamHeartbeatCount?: number;
   streamError?: NotificationErrorView | null;
   onUnreadCountChange?: (count: number, capped: boolean) => void;
 }
@@ -72,6 +75,9 @@ export function NotificationInbox({
   authenticated,
   unreadCount = 0,
   unreadCountCapped = false,
+  streamState = "stopped",
+  streamRetryInMs = undefined,
+  streamHeartbeatCount = 0,
   streamError = null,
   onUnreadCountChange,
 }: NotificationInboxProps) {
@@ -86,9 +92,6 @@ export function NotificationInbox({
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
-  const [streamState, setStreamState] = useState<NotificationStreamStateKind>("stopped");
-  const [retryInMs, setRetryInMs] = useState<number | undefined>(undefined);
-  const [heartbeatCount, setHeartbeatCount] = useState(0);
   const seenIdsRef = useRef<Set<number>>(new Set());
   const filterRef = useRef({ readFilter, eventTypeFilter });
 
@@ -143,60 +146,40 @@ export function NotificationInbox({
 
   useEffect(() => {
     if (!authenticated || !connection.baseUrl) {
-      setStreamState("stopped");
       return;
     }
-    setStreamState("connecting");
     let active = true;
     let unlisten: (() => void) | undefined;
     void onStudioEvent((event) => {
-      if (!active) {
+      if (!active || event.kind !== "notification-received") {
         return;
       }
-      if (event.kind === "notification-stream-state") {
-        setStreamState(event.state);
-        setRetryInMs(event.retryInMs);
-        if (event.state === "connected") {
-          setRefreshNonce((value) => value + 1);
-        }
-        if (event.state === "unauthorized") {
-          setError(
-            describeNotificationError(
-              { code: event.code ?? "unauthorized", message: "stream unauthorized" },
-              "The live notification stream was unauthorized.",
-            ),
-          );
-        }
-      } else if (event.kind === "notification-heartbeat") {
-        setHeartbeatCount((value) => value + 1);
-      } else if (event.kind === "notification-received") {
-        const incoming = event.notification;
-        const isNew = !seenIdsRef.current.has(incoming.id);
-        seenIdsRef.current.add(incoming.id);
-        if (isNew && !incoming.isRead) {
-          showToast(`New notification: ${formatSummary(incoming)}`, "info");
-        }
-        setNotifications((previous) => {
-          const exists = previous.some((item) => item.id === incoming.id);
-          const currentFilters = filterRef.current;
-          const matchesReadFilter =
-            currentFilters.readFilter === "all" ||
-            (currentFilters.readFilter === "unread" && !incoming.isRead) ||
-            (currentFilters.readFilter === "read" && incoming.isRead);
-          const matchesEventType =
-            !currentFilters.eventTypeFilter ||
-            incoming.eventType === currentFilters.eventTypeFilter;
-          if (!matchesReadFilter || !matchesEventType) {
-            return previous;
-          }
-          if (exists) {
-            return previous
-              .map((item) => (item.id === incoming.id ? incoming : item))
-              .sort((left, right) => right.id - left.id);
-          }
-          return [incoming, ...previous].sort((left, right) => right.id - left.id);
-        });
+      const incoming = event.notification;
+      const isNew = !seenIdsRef.current.has(incoming.id);
+      seenIdsRef.current.add(incoming.id);
+      if (isNew && !incoming.isRead) {
+        showToast(`New notification: ${formatSummary(incoming)}`, "info");
       }
+      setNotifications((previous) => {
+        const exists = previous.some((item) => item.id === incoming.id);
+        const currentFilters = filterRef.current;
+        const matchesReadFilter =
+          currentFilters.readFilter === "all" ||
+          (currentFilters.readFilter === "unread" && !incoming.isRead) ||
+          (currentFilters.readFilter === "read" && incoming.isRead);
+        const matchesEventType =
+          !currentFilters.eventTypeFilter ||
+          incoming.eventType === currentFilters.eventTypeFilter;
+        if (!matchesReadFilter || !matchesEventType) {
+          return previous;
+        }
+        if (exists) {
+          return previous
+            .map((item) => (item.id === incoming.id ? incoming : item))
+            .sort((left, right) => right.id - left.id);
+        }
+        return [incoming, ...previous].sort((left, right) => right.id - left.id);
+      });
     })
       .then((stopListening) => {
         if (active) {
@@ -213,6 +196,16 @@ export function NotificationInbox({
       }
     };
   }, [authenticated, connection]);
+
+  const previousStreamStateRef = useRef(streamState);
+
+  useEffect(() => {
+    const previous = previousStreamStateRef.current;
+    previousStreamStateRef.current = streamState;
+    if (streamState === "connected" && previous !== "connected") {
+      setRefreshNonce((value) => value + 1);
+    }
+  }, [streamState]);
 
   const applyFilters = () => {
     setOffset(0);
@@ -336,7 +329,7 @@ export function NotificationInbox({
         role="status"
         aria-label="Notification stream status"
       >
-        {streamLabel(streamState, retryInMs, heartbeatCount)}
+        {streamLabel(streamState, streamRetryInMs, streamHeartbeatCount)}
       </div>
 
       {visibleError && (

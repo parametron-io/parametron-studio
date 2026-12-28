@@ -363,6 +363,10 @@ textarea::placeholder {
   font-weight: 500;
 }
 
+.studio-button-secondary:hover:not(:disabled) {
+  background: var(--surface);
+}
+
 .studio-auth-row {
   display: flex;
   flex-wrap: wrap;

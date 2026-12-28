@@ -92,6 +92,10 @@
   font-weight: 500;
 }
 
+.workspace-button-secondary:hover:not(:disabled) {
+  background: var(--surface);
+}
+
 .workspace-button:disabled {
   opacity: 0.5;
   cursor: default;

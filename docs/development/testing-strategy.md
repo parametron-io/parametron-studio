@@ -130,7 +130,13 @@ The default suite is hermetic with no external services:
   requests the selected repository; a folder loaded with another repoId shows
   `This folder belongs to <project>/<repo>`, hides files/check-in/append/
   heartbeat/release/transfer/cleanup/Open in CAD, disables checkout, and allows
-  loading another matching folder.
+  loading another matching folder; editing the folder field clears the snapshot
+  and hides operations; late stale load responses are ignored; all workspace
+  operations use the loaded folder path (not draft field text); checkout uses
+  the field path.
+- Secondary button hover checks in `scripts/check_accessibility.py` require
+  `var(--surface)` hover rules for workspace/notifications/workflow/studio
+  secondary buttons.
 - Theme/UI foundation tests: `theme.test.tsx` covers System/Dark/Light
   resolution, live system changes, localStorage persistence across remount and
   invalid stored-value fallback; `ui.test.tsx` covers Button/Input/EmptyState/

@@ -30,6 +30,7 @@ import {
   onStudioEvent,
   type AuthConnectionRequest,
   type AuthStatusResponse,
+  type NotificationStreamStateKind,
 } from "./lib/ipc";
 import { ProfileDialog } from "./shell/ProfileDialog";
 import { ProjectPage } from "./shell/ProjectPage";
@@ -129,6 +130,9 @@ export function App() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [unreadCountCapped, setUnreadCountCapped] = useState(false);
   const [streamError, setStreamError] = useState<NotificationErrorView | null>(null);
+  const [streamState, setStreamState] = useState<NotificationStreamStateKind>("stopped");
+  const [streamRetryInMs, setStreamRetryInMs] = useState<number | undefined>(undefined);
+  const [streamHeartbeatCount, setStreamHeartbeatCount] = useState(0);
   const [online, setOnline] = useState(() =>
     typeof navigator === "undefined" ? true : navigator.onLine,
   );
@@ -362,6 +366,24 @@ export function App() {
 
   useEffect(() => {
     let active = true;
+    const refreshUnreadCount = () => {
+      Promise.resolve(notificationsList({ connection, limit: 1 }))
+        .then((response) => {
+          if (!active || !response) {
+            return;
+          }
+          for (const notification of response.notifications) {
+            seenNotificationIdsRef.current.add(notification.id);
+          }
+          setUnreadCount(response.unreadCount);
+          setUnreadCountCapped(response.unreadCountCapped);
+        })
+        .catch((error: unknown) => {
+          if (active && isNetworkError(error)) {
+            setServerStatus("offline");
+          }
+        });
+    };
     const unlistenPromise = onStudioEvent((event) => {
       if (!active) {
         return;
@@ -380,6 +402,22 @@ export function App() {
               reportFrontendError("auth-event", error);
             }
           });
+      } else if (event.kind === "notification-stream-state") {
+        setStreamState(event.state);
+        setStreamRetryInMs(event.retryInMs);
+        if (event.state === "connected") {
+          setStreamError(null);
+          refreshUnreadCount();
+        } else if (event.state === "unauthorized") {
+          setStreamError(
+            describeNotificationError(
+              { code: event.code ?? "unauthorized", message: "stream unauthorized" },
+              "The live notification stream was unauthorized.",
+            ),
+          );
+        }
+      } else if (event.kind === "notification-heartbeat") {
+        setStreamHeartbeatCount((value) => value + 1);
       } else if (event.kind === "notification-received") {
         const incoming = event.notification;
         if (!seenNotificationIdsRef.current.has(incoming.id)) {
@@ -432,14 +470,21 @@ export function App() {
   useEffect(() => {
     if (!authenticated || !connection.baseUrl.trim()) {
       setStreamError(null);
+      setStreamState("stopped");
+      setStreamRetryInMs(undefined);
+      setStreamHeartbeatCount(0);
       return;
     }
     let active = true;
     setStreamError(null);
+    setStreamState("connecting");
+    setStreamRetryInMs(undefined);
+    setStreamHeartbeatCount(0);
     Promise.resolve(notificationsStreamStart({ connection })).catch((error: unknown) => {
       if (!active) {
         return;
       }
+      setStreamState("offline");
       setStreamError(
         describeNotificationError(error, "The live notification stream could not start."),
       );
@@ -524,6 +569,11 @@ export function App() {
         setServerStatus((previous) =>
           previous === "offline" || previous === "checking" ? "signed_out" : previous,
         );
+      } else {
+        const mapped = statusFromError(error);
+        if (mapped) {
+          setServerStatus(mapped);
+        }
       }
       reportFrontendError("auth-login", error);
     } finally {
@@ -630,6 +680,7 @@ export function App() {
           <ProjectsPage
             connection={connection}
             authenticated={authenticated}
+            authError={authError}
             onOpenProject={(project) => navigate({ name: "project", project })}
             onOpenSettings={() => navigate({ name: "settings" })}
           />
@@ -666,6 +717,9 @@ export function App() {
               authenticated={authenticated}
               unreadCount={unreadCount}
               unreadCountCapped={unreadCountCapped}
+              streamState={streamState}
+              streamRetryInMs={streamRetryInMs}
+              streamHeartbeatCount={streamHeartbeatCount}
               streamError={streamError}
               onUnreadCountChange={(count, capped) => {
                 setUnreadCount(count);

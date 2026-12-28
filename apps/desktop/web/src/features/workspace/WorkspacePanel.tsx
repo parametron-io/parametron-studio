@@ -1,5 +1,5 @@
 /* eslint-disable react-hooks/set-state-in-effect -- workspace fetch/load effects synchronize remote/local state into view state. */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   browseProjects,
@@ -170,6 +170,8 @@ export interface WorkspacePanelProps {
 
 export function WorkspacePanel({ connection, authenticated, repositoryScope }: WorkspacePanelProps) {
   const [workspaceRoot, setWorkspaceRoot] = useState<string>(() => loadWorkspaceRoot());
+  const [loadedWorkspaceRoot, setLoadedWorkspaceRoot] = useState("");
+  const loadRequestIdRef = useRef(0);
   const [projects, setProjects] = useState<BrowseProject[]>([]);
   const [repositories, setRepositories] = useState<BrowseRepository[]>([]);
   const [projectSlug, setProjectSlug] = useState(repositoryScope?.projectSlug ?? "");
@@ -283,14 +285,32 @@ export function WorkspacePanel({ connection, authenticated, repositoryScope }: W
     ? `${metadata.projectSlug ?? `project #${metadata.projectId}`}/${metadata.repoSlug ?? `repo #${metadata.repoId}`}`
     : "";
 
+  const handleWorkspaceRootChange = (value: string) => {
+    loadRequestIdRef.current += 1;
+    setWorkspaceRoot(value);
+    setSnapshot(null);
+    setLoadedWorkspaceRoot("");
+    setLocalConflicts([]);
+    setStatusMessage(null);
+    setError(null);
+  };
+
   const refreshWorkspace = async (root = workspaceRoot) => {
+    const requestId = ++loadRequestIdRef.current;
     try {
       const loaded = await workspaceLoad({ workspaceRoot: root });
+      if (requestId !== loadRequestIdRef.current) {
+        return;
+      }
       setSnapshot(loaded);
+      setLoadedWorkspaceRoot(root);
       if (!loaded.exists) {
         setStatusMessage("No workspace metadata found in this folder.");
       }
     } catch (loadError: unknown) {
+      if (requestId !== loadRequestIdRef.current) {
+        return;
+      }
       setError(describeWorkspaceError(loadError, "Workspace metadata could not be loaded."));
     }
   };
@@ -317,10 +337,11 @@ export function WorkspacePanel({ connection, authenticated, repositoryScope }: W
         setError({ code: "invalid_request", message: "Select a repository before checkout." });
         return;
       }
+      const checkoutRoot = workspaceRoot;
       const paths = parsePaths(pathsInput);
       const response: WorkspaceCheckoutResponse = await workspaceCheckout({
         connection,
-        workspaceRoot,
+        workspaceRoot: checkoutRoot,
         repoId: selectedRepo.id,
         projectSlug,
         repoSlug: selectedRepo.slug,
@@ -335,10 +356,11 @@ export function WorkspacePanel({ connection, authenticated, repositoryScope }: W
         metadata: response.metadata,
         changes: [],
       });
+      setLoadedWorkspaceRoot(checkoutRoot);
       setStatusMessage(
         `Checked out ${response.files.length} file(s) into the workspace.`,
       );
-      await refreshWorkspace();
+      await refreshWorkspace(checkoutRoot);
     });
 
   const handleAppend = () =>
@@ -346,7 +368,7 @@ export function WorkspacePanel({ connection, authenticated, repositoryScope }: W
       const paths = parsePaths(appendPaths);
       const response = await workspaceAppend({
         connection,
-        workspaceRoot,
+        workspaceRoot: loadedWorkspaceRoot,
         paths: paths.length > 0 ? paths : undefined,
         partial: appendPartial,
       });
@@ -357,14 +379,14 @@ export function WorkspacePanel({ connection, authenticated, repositoryScope }: W
         changes: [],
       });
       setStatusMessage("Appended lock group paths and materialized new files.");
-      await refreshWorkspace();
+      await refreshWorkspace(loadedWorkspaceRoot);
     });
 
   const handleCheckin = () =>
     runAction(async () => {
       const response = await workspaceCheckin({
         connection,
-        workspaceRoot,
+        workspaceRoot: loadedWorkspaceRoot,
         idempotencyKey: idempotencyKey.trim() || undefined,
       });
       setSnapshot({
@@ -376,12 +398,12 @@ export function WorkspacePanel({ connection, authenticated, repositoryScope }: W
         `Checked in commit ${response.result.commitSha} (${response.uploadedObjects} uploaded, ${response.skippedPresentObjects} already present).`,
       );
       setIdempotencyKey("");
-      await refreshWorkspace();
+      await refreshWorkspace(loadedWorkspaceRoot);
     });
 
   const handleHeartbeat = () =>
     runAction(async () => {
-      const response = await workspaceHeartbeat({ connection, workspaceRoot });
+      const response = await workspaceHeartbeat({ connection, workspaceRoot: loadedWorkspaceRoot });
       setSnapshot((previous) => ({
         exists: true,
         metadata: response.metadata,
@@ -400,7 +422,7 @@ export function WorkspacePanel({ connection, authenticated, repositoryScope }: W
 
   const handleRelease = () =>
     runAction(async () => {
-      const response = await workspaceReleaseLocks({ connection, workspaceRoot });
+      const response = await workspaceReleaseLocks({ connection, workspaceRoot: loadedWorkspaceRoot });
       setSnapshot({
         exists: true,
         metadata: response.metadata,
@@ -409,7 +431,7 @@ export function WorkspacePanel({ connection, authenticated, repositoryScope }: W
       setStatusMessage(
         `Released ${response.result.releasedPaths.length} lock(s).`,
       );
-      await refreshWorkspace();
+      await refreshWorkspace(loadedWorkspaceRoot);
     });
 
   const handleTransfer = () =>
@@ -424,7 +446,7 @@ export function WorkspacePanel({ connection, authenticated, repositoryScope }: W
       }
       const response = await workspaceTransferLock({
         connection,
-        workspaceRoot,
+        workspaceRoot: loadedWorkspaceRoot,
         lockId,
         username: transferUsername.trim(),
       });
@@ -447,7 +469,7 @@ export function WorkspacePanel({ connection, authenticated, repositoryScope }: W
     setError(null);
     setStatusMessage(null);
     try {
-      const response = await cadOpenWorkspaceFile({ workspaceRoot, path: filePath });
+      const response = await cadOpenWorkspaceFile({ workspaceRoot: loadedWorkspaceRoot, path: filePath });
       setStatusMessage(
         `Opened ${response.filePath} in ${response.applicationName} (pid ${response.pid}).`,
       );
@@ -499,9 +521,10 @@ export function WorkspacePanel({ connection, authenticated, repositoryScope }: W
 
   const handleCleanup = () =>
     runAction(async () => {
-      const response = await workspaceCleanupMetadata({ workspaceRoot });
+      const response = await workspaceCleanupMetadata({ workspaceRoot: loadedWorkspaceRoot });
       if (response.removed) {
         setSnapshot({ exists: false, changes: [] });
+        setLoadedWorkspaceRoot("");
         setLocalConflicts([]);
         setStatusMessage("Workspace metadata removed; working files were preserved.");
       } else {
@@ -530,14 +553,14 @@ export function WorkspacePanel({ connection, authenticated, repositoryScope }: W
             <input
               aria-label="Workspace folder"
               value={workspaceRoot}
-              onChange={(event) => setWorkspaceRoot(event.target.value)}
+              onChange={(event) => handleWorkspaceRootChange(event.target.value)}
             />
           </label>
           <button
             type="button"
             className="workspace-button workspace-button-secondary"
             disabled={busy}
-            onClick={() => void refreshWorkspace()}
+            onClick={() => void refreshWorkspace(workspaceRoot)}
           >
             Load workspace
           </button>
@@ -830,7 +853,7 @@ export function WorkspacePanel({ connection, authenticated, repositoryScope }: W
                   type="button"
                   className="workspace-button workspace-button-secondary"
                   disabled={busy}
-                  onClick={() => void refreshWorkspace()}
+                  onClick={() => void refreshWorkspace(loadedWorkspaceRoot)}
                 >
                   Refresh changes
                 </button>

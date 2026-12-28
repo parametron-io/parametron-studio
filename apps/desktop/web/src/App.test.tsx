@@ -364,9 +364,17 @@ describe("App shell and PDM connection/auth boundary", () => {
     expect(await screen.findByTestId("notifications-unread-badge")).toHaveTextContent("4");
     expect(mockedNotificationsStreamStart).toHaveBeenCalledTimes(1);
 
+    emitStudioEvent({ kind: "notification-stream-state", state: "connected" });
+    await waitFor(() => {
+      expect(mockedNotificationsList).toHaveBeenCalledWith(
+        expect.objectContaining({ limit: 1 }),
+      );
+    });
     fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
     expect(await screen.findByRole("heading", { name: "Notifications" })).toBeVisible();
     expect(await screen.findByText("No notifications yet")).toBeInTheDocument();
+    expect(screen.getByText("Live stream connected")).toBeInTheDocument();
+    expect(screen.queryByText("Connecting live notification stream...")).not.toBeInTheDocument();
     expect(screen.getByTestId("unread-count")).toHaveTextContent("4");
     expect(mockedNotificationsStreamStart).toHaveBeenCalledTimes(1);
 
@@ -383,6 +391,18 @@ describe("App shell and PDM connection/auth boundary", () => {
     });
     expect(screen.getAllByText("Live check-in")).toHaveLength(1);
     expect(screen.getByTestId("unread-count")).toHaveTextContent("5");
+
+    mockedNotificationsList.mockResolvedValue({
+      notifications: [],
+      unreadCount: 7,
+      unreadCountCapped: false,
+    });
+    emitStudioEvent({ kind: "notification-stream-state", state: "reconnecting", retryInMs: 500 });
+    emitStudioEvent({ kind: "notification-stream-state", state: "connected" });
+    await waitFor(() => {
+      expect(screen.getByTestId("notifications-unread-badge")).toHaveTextContent("7");
+    });
+    expect(screen.getByTestId("unread-count")).toHaveTextContent("7");
 
     unmount();
     expect(mockedNotificationsStreamStop).toHaveBeenCalled();
@@ -546,5 +566,19 @@ describe("App shell and PDM connection/auth boundary", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("HTTPS is required");
+  });
+
+  it("maps credential store failures to signed out and shows the error message", async () => {
+    for (const code of ["credential_store_unavailable", "credential_store_operation_failed"]) {
+      mockedAuthStatus.mockRejectedValueOnce({
+        code,
+        message: `${code} message`,
+      });
+      const rendered = render(<App />);
+      expect(await screen.findByText("PDM signed out")).toBeInTheDocument();
+      expect(screen.queryByText("PDM offline")).not.toBeInTheDocument();
+      expect(await screen.findByRole("alert")).toHaveTextContent(`${code} message`);
+      rendered.unmount();
+    }
   });
 });
