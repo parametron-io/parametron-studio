@@ -72,6 +72,20 @@ vi.mock("./lib/cad", () => ({
   cadOpenWorkspaceFile: vi.fn(),
 }));
 
+
+vi.mock("./lib/settings", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./lib/settings")>();
+  return {
+    ...actual,
+    settingsLoad: vi.fn(),
+    settingsSave: vi.fn(),
+    settingsMigrateLegacy: vi.fn(),
+    settingsDiscoverFreecad: vi.fn(),
+    pickDirectory: vi.fn(),
+    pickFile: vi.fn(),
+  };
+});
+
 import { App } from "./App";
 import { diagnosticsExport } from "./lib/diagnostics";
 import { browseProjects, browseRepositories, browseTree } from "./lib/browse";
@@ -79,6 +93,17 @@ import { authLogin, authLogout, authStatus, authValidateSession, onStudioEvent, 
 import { notificationsList, notificationsStreamStart, notificationsStreamStop } from "./lib/notifications";
 import { pullRequestsList, workItemsList } from "./lib/workflow";
 import { workspaceLoad } from "./lib/workspace";
+import { cadConfigGet } from "./lib/cad";
+import {
+  pickDirectory,
+  pickFile,
+  settingsDiscoverFreecad,
+  settingsLoad,
+  settingsMigrateLegacy,
+  settingsSave,
+  type SettingsSaveRequest,
+  type StudioSettingsIpc,
+} from "./lib/settings";
 import { THEME_STORAGE_KEY } from "./theme/theme";
 
 const mockedAuthStatus = vi.mocked(authStatus);
@@ -95,6 +120,31 @@ const mockedNotificationsStreamStart = vi.mocked(notificationsStreamStart);
 const mockedNotificationsStreamStop = vi.mocked(notificationsStreamStop);
 const mockedWorkItemsList = vi.mocked(workItemsList);
 const mockedPullRequestsList = vi.mocked(pullRequestsList);
+const mockedSettingsLoad = vi.mocked(settingsLoad);
+const mockedSettingsSave = vi.mocked(settingsSave);
+const mockedSettingsMigrateLegacy = vi.mocked(settingsMigrateLegacy);
+const mockedSettingsDiscoverFreecad = vi.mocked(settingsDiscoverFreecad);
+const mockedPickDirectory = vi.mocked(pickDirectory);
+const mockedPickFile = vi.mocked(pickFile);
+const mockedCadConfigGet = vi.mocked(cadConfigGet);
+
+const defaultSettings: StudioSettingsIpc = {
+  version: 1,
+  serverUrl: "http://127.0.0.1:8080",
+  allowInsecureHttp: false,
+  workspaceFolder: "~/Parametron",
+  setupCompleted: true,
+};
+
+function settingsFromRequest(request: SettingsSaveRequest): StudioSettingsIpc {
+  return {
+    version: 1,
+    serverUrl: request.serverUrl.replace(/\/$/, ""),
+    allowInsecureHttp: request.allowInsecureHttp,
+    workspaceFolder: request.workspaceFolder,
+    setupCompleted: request.setupCompleted,
+  };
+}
 
 const eventHandlers: Array<(event: StudioEvent) => void> = [];
 
@@ -164,6 +214,19 @@ describe("App shell and PDM connection/auth boundary", () => {
     window.history.replaceState(null, "", "/");
     vi.clearAllMocks();
     eventHandlers.length = 0;
+    mockedSettingsLoad.mockResolvedValue({
+      settings: defaultSettings,
+      damaged: false,
+    });
+    mockedSettingsSave.mockImplementation(async (request) => settingsFromRequest(request));
+    mockedSettingsMigrateLegacy.mockResolvedValue({
+      settings: defaultSettings,
+      migrated: false,
+    });
+    mockedSettingsDiscoverFreecad.mockResolvedValue({ path: "/usr/bin/freecad" });
+    mockedPickDirectory.mockResolvedValue(null);
+    mockedPickFile.mockResolvedValue(null);
+    mockedCadConfigGet.mockResolvedValue({ version: 1, applications: [] });
     mockedOnStudioEvent.mockImplementation(async (handler) => {
       eventHandlers.push(handler);
       return () => {
@@ -284,7 +347,7 @@ describe("App shell and PDM connection/auth boundary", () => {
     expect(mockedWorkItemsList).toHaveBeenCalledWith(expect.objectContaining({ repoId: 7 }));
   });
 
-  it("keeps connection/login and diagnostics in Settings and profile theme/sign-out in profile menu", async () => {
+  it("supports sign-in server change, Settings values/diagnostics, and profile theme/sign-out", async () => {
     mockedAuthStatus.mockResolvedValue({
       authenticated: false,
       baseUrl: "http://127.0.0.1:8080",
@@ -292,28 +355,33 @@ describe("App shell and PDM connection/auth boundary", () => {
     });
     render(<App />);
 
-    expect(await screen.findByText("Sign in to view projects")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
-    expect(await screen.findByRole("heading", { name: "Settings" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Sign in to Parametron" })).toBeVisible();
+    expect(screen.getByText("http://127.0.0.1:8080")).toBeInTheDocument();
     expect(screen.queryByText(/Authentication tokens stay/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Backend v/i)).not.toBeInTheDocument();
+    expect(window.localStorage.getItem("parametron-studio:connection")).toBeNull();
 
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
     fireEvent.change(screen.getByLabelText("PDM server URL"), {
       target: { value: "https://pdm.example.test" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Apply connection" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save server" }));
     await waitFor(() => {
-      expect(mockedAuthStatus).toHaveBeenLastCalledWith(
+      expect(mockedSettingsSave).toHaveBeenCalledWith(
         expect.objectContaining({
-          baseUrl: "https://pdm.example.test",
+          serverUrl: "https://pdm.example.test",
           allowInsecureHttp: false,
+          workspaceFolder: "~/Parametron",
+          setupCompleted: true,
         }),
       );
     });
-    expect(window.localStorage.getItem("parametron-studio:connection")).toContain(
-      "https://pdm.example.test",
-    );
-    expect(await screen.findByRole("heading", { name: "Projects" })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
+    await waitFor(() => {
+      expect(mockedAuthStatus).toHaveBeenLastCalledWith(
+        expect.objectContaining({ baseUrl: "https://pdm.example.test" }),
+      );
+    });
+    expect(await screen.findByRole("heading", { name: "Sign in to Parametron" })).toBeVisible();
 
     fireEvent.change(screen.getByLabelText("Username"), { target: { value: "alice" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "secret" } });
@@ -327,10 +395,28 @@ describe("App shell and PDM connection/auth boundary", () => {
       username: "alice",
       password: "secret",
     });
-    expect(window.localStorage.getItem("parametron-studio:connection")).not.toContain("secret");
+    expect(window.localStorage.getItem("parametron-studio:connection")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(await screen.findByRole("heading", { name: "Settings" })).toBeVisible();
     expect(await screen.findByText(/Signed in as/)).toHaveTextContent("alice");
+    expect(screen.getByLabelText("Workspace folder")).toHaveValue("~/Parametron");
+    await waitFor(() => {
+      expect(screen.getByLabelText("FreeCAD executable")).toHaveValue("/usr/bin/freecad");
+    });
+    fireEvent.change(screen.getByLabelText("Workspace folder"), {
+      target: { value: "/tmp/work-folder" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => {
+      expect(mockedSettingsSave).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          workspaceFolder: "/tmp/work-folder",
+          freecadPath: "/usr/bin/freecad",
+          setupCompleted: true,
+        }),
+      );
+    });
     fireEvent.click(screen.getByRole("button", { name: "Export diagnostics" }));
     await waitFor(() => {
       expect(diagnosticsExport).toHaveBeenCalledWith({});
@@ -352,6 +438,7 @@ describe("App shell and PDM connection/auth boundary", () => {
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
+    expect(await screen.findByRole("heading", { name: "Sign in to Parametron" })).toBeVisible();
   });
 
   it("starts one notification stream at App level, shows live unread count and does not double count", async () => {
@@ -447,41 +534,41 @@ describe("App shell and PDM connection/auth boundary", () => {
     expect(screen.getByRole("button", { name: "Profile: alice" })).toBeInTheDocument();
   });
 
-  it("maps wrong password to signed out and session expiry to session expired from error codes", async () => {
+  it("shows distinct sign-in errors for wrong password, unreachable server and certificate problems", async () => {
     mockedAuthStatus.mockResolvedValue({
       authenticated: false,
       baseUrl: "http://127.0.0.1:8080",
       reason: "logged_out",
     });
-    const first = render(<App />);
-    expect(await screen.findByText("PDM signed out")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Sign in to Parametron" })).toBeVisible();
     fireEvent.change(screen.getByLabelText("Username"), { target: { value: "alice" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "wrong" } });
+
     mockedAuthLogin.mockRejectedValueOnce({
       code: "invalid_credentials",
       message: "invalid credentials",
     });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("invalid credentials");
-    expect(screen.getByText("PDM signed out")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Wrong username or password.");
     expect(screen.queryByText("PDM offline")).not.toBeInTheDocument();
-    first.unmount();
+    expect(screen.queryByText("The PDM server is not reachable.")).not.toBeInTheDocument();
 
-    mockedAuthStatus.mockResolvedValue({
-      authenticated: true,
-      baseUrl: "http://127.0.0.1:8080",
-      user: alice,
-      tokenKind: "session",
-      expiresAt: "2099-01-01T00:00:00Z",
+    mockedAuthLogin.mockRejectedValueOnce({
+      code: "connect_failed",
+      message: "connection refused",
     });
-    mockedAuthValidateSession.mockResolvedValueOnce({
-      authenticated: false,
-      baseUrl: "http://127.0.0.1:8080",
-      reason: "unauthorized",
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("PDM server is not reachable.");
+
+    mockedAuthLogin.mockRejectedValueOnce({
+      code: "certificate_error",
+      message: "certificate verify failed",
     });
-    render(<App />);
-    expect(await screen.findByText("PDM session expired")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "PDM server certificate could not be verified.",
+    );
   });
 
   it("returns to Projects and blocks old history when the server address or user changes", async () => {
@@ -493,7 +580,7 @@ describe("App shell and PDM connection/auth boundary", () => {
     fireEvent.change(screen.getByLabelText("PDM server URL"), {
       target: { value: "https://other.example.test" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Apply connection" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
     expect(await screen.findByRole("heading", { name: "Projects" })).toBeVisible();
     window.history.back();
     await waitFor(() => {
@@ -524,6 +611,18 @@ describe("App shell and PDM connection/auth boundary", () => {
     fireEvent.click(screen.getByRole("button", { name: "Profile: alice" }));
     const dialog = await screen.findByRole("dialog", { name: "Profile" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Sign out" }));
+    expect(await screen.findByRole("heading", { name: "Sign in to Parametron" })).toBeVisible();
+    const bob = { ...alice, id: 2, username: "bob", email: "bob@example.test" };
+    mockedAuthLogin.mockResolvedValue({
+      authenticated: true,
+      baseUrl: "http://127.0.0.1:8080",
+      user: bob,
+      tokenKind: "session",
+      expiresAt: "2099-01-01T00:00:00Z",
+    });
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "bob" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "secret" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("heading", { name: "Projects" })).toBeVisible();
     window.history.back();
     await waitFor(() => {
@@ -556,29 +655,226 @@ describe("App shell and PDM connection/auth boundary", () => {
     await screen.findByRole("heading", { name: "Alpha" });
   });
 
-  it("surfaces connection errors in settings without crashing the shell", async () => {
+  it("surfaces connection errors on the sign-in screen without crashing", async () => {
     mockedAuthStatus.mockRejectedValue({
       code: "insecure_http_rejected",
       message: "insecure http",
     });
     render(<App />);
-    expect(await screen.findByText("Sign in to view projects")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
+    expect(await screen.findByRole("heading", { name: "Sign in to Parametron" })).toBeVisible();
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("HTTPS is required");
   });
 
-  it("maps credential store failures to signed out and shows the error message", async () => {
+  it("maps credential store failures to signed-out sign-in with a clear password vault message", async () => {
     for (const code of ["credential_store_unavailable", "credential_store_operation_failed"]) {
       mockedAuthStatus.mockRejectedValueOnce({
         code,
         message: `${code} message`,
       });
       const rendered = render(<App />);
-      expect(await screen.findByText("PDM signed out")).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { name: "Sign in to Parametron" })).toBeVisible();
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("system password vault (Secret Service) is unavailable");
+      expect(alert).toHaveTextContent(`${code} message`);
       expect(screen.queryByText("PDM offline")).not.toBeInTheDocument();
-      expect(await screen.findByRole("alert")).toHaveTextContent(`${code} message`);
       rendered.unmount();
     }
+  });
+
+  it("shows server problem for unknown validation errors and recovers on the next check", async () => {
+    mockedAuthValidateSession.mockRejectedValueOnce({
+      code: "unexpected_status",
+      message: "unexpected status",
+    });
+    render(<App />);
+    expect(await screen.findByText("PDM server problem")).toBeInTheDocument();
+    mockedAuthValidateSession.mockResolvedValueOnce({
+      authenticated: true,
+      baseUrl: "http://127.0.0.1:8080",
+      user: alice,
+      tokenKind: "session",
+      expiresAt: "2099-01-01T00:00:00Z",
+    });
+    fireEvent(window, new Event("focus"));
+    expect(await screen.findByText("PDM connected")).toBeInTheDocument();
+  });
+
+  it("returns to the same page after session expiry for the same user and preserves typed text", async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open project Alpha" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open repository Part" }));
+    expect(await screen.findByRole("heading", { name: "Part" })).toBeVisible();
+    fireEvent.click(screen.getByRole("tab", { name: "Workspace" }));
+    const pathsInput = await screen.findByLabelText("Checkout paths");
+    fireEvent.change(pathsInput, { target: { value: "parts/draft.FCStd" } });
+
+    mockedAuthValidateSession.mockResolvedValueOnce({
+      authenticated: false,
+      baseUrl: "http://127.0.0.1:8080",
+      reason: "unauthorized",
+    });
+    fireEvent(window, new Event("focus"));
+    expect(await screen.findByRole("heading", { name: "Sign in to Parametron" })).toBeVisible();
+    expect(screen.getByText(/Your session expired/)).toBeInTheDocument();
+
+    mockedAuthLogin.mockResolvedValue({
+      authenticated: true,
+      baseUrl: "http://127.0.0.1:8080",
+      user: alice,
+      tokenKind: "session",
+      expiresAt: "2099-01-01T00:00:00Z",
+    });
+    mockedAuthValidateSession.mockResolvedValue({
+      authenticated: true,
+      baseUrl: "http://127.0.0.1:8080",
+      user: alice,
+      tokenKind: "session",
+      expiresAt: "2099-01-01T00:00:00Z",
+    });
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "alice" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "secret" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("heading", { name: "Part" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Sign in to Parametron" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Checkout paths")).toHaveValue("parts/draft.FCStd");
+  });
+
+  it("runs first-run setup with FreeCAD not found, skips it, and reaches projects after sign-in", async () => {
+    mockedSettingsLoad.mockResolvedValue({
+      settings: {
+        ...defaultSettings,
+        serverUrl: "https://pdm.example.test",
+        setupCompleted: false,
+      },
+      damaged: false,
+    });
+    mockedSettingsDiscoverFreecad.mockResolvedValue({});
+    mockedAuthStatus.mockResolvedValue({
+      authenticated: false,
+      baseUrl: "https://pdm.example.test",
+      reason: "logged_out",
+    });
+    mockedPickDirectory.mockResolvedValue("/tmp/studio-work");
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Welcome to Parametron Studio" })).toBeVisible();
+    expect(screen.getByLabelText("Work folder")).toHaveValue("~/Parametron");
+    expect(
+      await screen.findByText(/FreeCAD was not found on this computer/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "Browse..." })[0]);
+    await waitFor(() => {
+      expect(screen.getByLabelText("Work folder")).toHaveValue("/tmp/studio-work");
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Skip FreeCAD" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => {
+      expect(mockedSettingsSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          serverUrl: "https://pdm.example.test",
+          workspaceFolder: "/tmp/studio-work",
+          setupCompleted: true,
+          freecadPath: undefined,
+        }),
+      );
+    });
+    expect(await screen.findByRole("heading", { name: "Sign in to Parametron" })).toBeVisible();
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "alice" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "secret" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("heading", { name: "Projects" })).toBeVisible();
+  });
+
+  it("shows damaged settings warning, discovers FreeCAD, and saves the detected path", async () => {
+    mockedSettingsLoad.mockResolvedValue({
+      settings: { ...defaultSettings, setupCompleted: false },
+      damaged: true,
+      backupPath: "/home/alice/.parametron/studio/settings.json.corrupt",
+      warning: "Settings file was damaged. A copy was kept; Studio started with defaults.",
+    });
+    window.localStorage.setItem(
+      "parametron-studio:connection",
+      JSON.stringify({ baseUrl: "https://legacy.example.test" }),
+    );
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Welcome to Parametron Studio" })).toBeVisible();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Settings file was damaged");
+    expect(screen.getByLabelText("FreeCAD location")).toHaveValue("/usr/bin/freecad");
+    expect(mockedSettingsMigrateLegacy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => {
+      expect(mockedSettingsSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          freecadPath: "/usr/bin/freecad",
+          setupCompleted: true,
+        }),
+      );
+    });
+  });
+
+  it("migrates legacy localStorage settings once and clears the legacy keys", async () => {
+    window.localStorage.setItem(
+      "parametron-studio:connection",
+      JSON.stringify({ baseUrl: "https://legacy.example.test", allowInsecureHttp: false }),
+    );
+    window.localStorage.setItem(
+      "parametron-studio:workspace-root",
+      "/tmp/legacy-workspace",
+    );
+    mockedSettingsLoad.mockResolvedValue({
+      settings: { ...defaultSettings, setupCompleted: false },
+      damaged: false,
+    });
+    mockedSettingsMigrateLegacy.mockResolvedValueOnce({
+      settings: {
+        ...defaultSettings,
+        serverUrl: "https://legacy.example.test",
+        workspaceFolder: "/tmp/legacy-workspace",
+        setupCompleted: true,
+      },
+      migrated: true,
+    });
+    const first = render(<App />);
+    await waitFor(() => {
+      expect(mockedSettingsMigrateLegacy).toHaveBeenCalledWith({
+        serverUrl: "https://legacy.example.test",
+        allowInsecureHttp: false,
+        workspaceFolder: "/tmp/legacy-workspace",
+      });
+    });
+    expect(window.localStorage.getItem("parametron-studio:connection")).toBeNull();
+    expect(window.localStorage.getItem("parametron-studio:workspace-root")).toBeNull();
+    expect(await screen.findByRole("heading", { name: "Projects" })).toBeVisible();
+    first.unmount();
+
+    mockedSettingsLoad.mockResolvedValue({
+      settings: {
+        ...defaultSettings,
+        serverUrl: "https://legacy.example.test",
+        workspaceFolder: "/tmp/legacy-workspace",
+        setupCompleted: true,
+      },
+      damaged: false,
+    });
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Projects" })).toBeVisible();
+    expect(mockedSettingsMigrateLegacy).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows unwritable work folder errors during first-run setup", async () => {
+    mockedSettingsLoad.mockResolvedValue({
+      settings: { ...defaultSettings, setupCompleted: false },
+      damaged: false,
+    });
+    mockedSettingsSave.mockRejectedValueOnce({
+      code: "workspace_folder_unwritable",
+      message: "workspace folder is not writable",
+    });
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Welcome to Parametron Studio" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("workspace folder is not writable")).toBeInTheDocument();
+    expect(screen.getByLabelText("Work folder")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("heading", { name: "Welcome to Parametron Studio" })).toBeVisible();
   });
 });

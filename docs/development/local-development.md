@@ -330,13 +330,20 @@ never cross IPC (see ADR 0003/0012).
 
 ## Configuration and runtime data
 
-Studio is a desktop client, not a server. Non-secret local settings include the
-PDM base URL/connection opt-in (localStorage) and user-selected workspace/CAD
-paths; access tokens and passwords are kept only in the OS-secure credential
-store via the Rust backend, never in the web frontend or logs. Runtime data:
+Studio is a desktop client, not a server. Non-secret local settings live in
+`~/.parametron/studio/settings.json` (versioned, atomic fsync+rename):
+`serverUrl`, `allowInsecureHttp`, `workspaceFolder` (default `~/Parametron`),
+and `setupCompleted`. Legacy `localStorage` connection/workspace values are
+migrated once and removed; damaged settings files are backed up to
+`settings.json.corrupt` with defaults surfaced. Access tokens and passwords are
+kept only in the OS-secure credential store via the Rust backend, never in the
+web frontend, settings files, or logs. The desktop capability grants only
+`dialog:allow-open` for folder/executable pickers. Runtime data:
 `~/.parametron/cache/<sha256>` (content-addressed cache, pins, GC),
-`~/.parametron/studio/cad-apps.json` (CAD launch config), and
-`~/.parametron/studio/diagnostics-export.log` (redacted diagnostics export).
+`~/.parametron/studio/cad-apps.json` (CAD launch config, including FreeCAD
+executable), and `~/.parametron/studio/diagnostics-export.log` (redacted
+diagnostics export). First-run setup and sign-in screens are documented in
+[ADR 0015](../decisions/0015-first-run-setup-settings-and-sign-in.md).
 Workspace working trees/metadata live under user-selected workspace folders.
 
 For PDM server setup and API workflows, see the

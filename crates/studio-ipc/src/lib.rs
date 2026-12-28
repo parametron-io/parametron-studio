@@ -1332,6 +1332,64 @@ pub struct DiagnosticsExportResponse {
     pub bytes: usize,
 }
 
+/// Non-secret Studio settings DTO (`~/.parametron/studio/settings.json`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StudioSettingsIpc {
+    pub version: u32,
+    pub server_url: String,
+    pub allow_insecure_http: bool,
+    pub workspace_folder: String,
+    pub setup_completed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsLoadResponse {
+    pub settings: StudioSettingsIpc,
+    pub damaged: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsSaveRequest {
+    pub server_url: String,
+    pub allow_insecure_http: bool,
+    pub workspace_folder: String,
+    pub setup_completed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub freecad_path: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsMigrateLegacyRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_url: Option<String>,
+    #[serde(default)]
+    pub allow_insecure_http: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_folder: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsMigrateLegacyResponse {
+    pub settings: StudioSettingsIpc,
+    pub migrated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FreecadDiscoverResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+
 /// Typed backend event payloads delivered on [`EVENT_CHANNEL`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]

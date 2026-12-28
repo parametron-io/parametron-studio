@@ -1,128 +1,296 @@
-import type { FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
-import type { AuthConnectionRequest, AuthStatusResponse } from "../lib/ipc";
+import { cadConfigGet, type CadLaunchConfigIpc } from "../lib/cad";
+import { errorCodeOf } from "../lib/requestStatus";
+import {
+  pickDirectory,
+  pickFile,
+  settingsDiscoverFreecad,
+  type StudioSettingsIpc,
+} from "../lib/settings";
+import type { AuthStatusResponse } from "../lib/ipc";
 import { Button, ErrorMessage, Input, catalogue } from "../ui";
 
+export interface SettingsValues {
+  serverUrl: string;
+  allowInsecureHttp: boolean;
+  workspaceFolder: string;
+  freecadPath?: string;
+}
+
 export interface SettingsViewProps {
-  draftConnection: AuthConnectionRequest;
-  onDraftConnectionChange: (connection: AuthConnectionRequest) => void;
-  onApplyConnection: (event: FormEvent) => void;
+  settings: StudioSettingsIpc;
+  onSaveSettings: (values: SettingsValues) => Promise<void>;
   auth: AuthStatusResponse | null;
-  authError: string | null;
   authBusy: boolean;
-  username: string;
-  password: string;
-  onUsernameChange: (value: string) => void;
-  onPasswordChange: (value: string) => void;
-  onSignIn: (event: FormEvent) => void;
   onSignOut: () => void;
   diagnosticsBusy: boolean;
   onExportDiagnostics: () => void;
 }
 
+function configuredFreecadPath(config: CadLaunchConfigIpc): string {
+  const application =
+    config.applications.find((candidate) => candidate.id.toLowerCase() === "freecad") ??
+    config.applications.find((candidate) =>
+      candidate.extensions.some(
+        (extension) => extension.trim().replace(/^\./, "").toLowerCase() === "fcstd",
+      ),
+    );
+  if (!application) {
+    return "";
+  }
+  const platforms = application.platforms;
+  const keys =
+    typeof navigator !== "undefined" && /win/i.test(navigator.platform)
+      ? ["windows", "default"]
+      : ["linux", "macos", "default"];
+  for (const key of keys) {
+    if (platforms[key]?.command) {
+      return platforms[key].command;
+    }
+  }
+  const first = Object.values(platforms).find((command) => command.command);
+  return first?.command ?? "";
+}
+
+function errorDetail(error: unknown, fallback: string): string {
+  if (typeof error === "object" && error !== null && "message" in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === "string" && message) {
+      return message;
+    }
+  }
+  return error instanceof Error ? error.message : fallback;
+}
+
+function fieldForError(code: string): "server" | "workspace" | "freecad" | "generic" {
+  if (
+    code === "invalid_base_url" ||
+    code === "unsupported_url_scheme" ||
+    code === "url_credentials_not_allowed" ||
+    code === "url_query_or_fragment_not_allowed" ||
+    code === "insecure_http_rejected"
+  ) {
+    return "server";
+  }
+  if (code.startsWith("workspace_folder_")) {
+    return "workspace";
+  }
+  if (code.startsWith("cad_")) {
+    return "freecad";
+  }
+  return "generic";
+}
+
 export function SettingsView({
-  draftConnection,
-  onDraftConnectionChange,
-  onApplyConnection,
+  settings,
+  onSaveSettings,
   auth,
-  authError,
   authBusy,
-  username,
-  password,
-  onUsernameChange,
-  onPasswordChange,
-  onSignIn,
   onSignOut,
   diagnosticsBusy,
   onExportDiagnostics,
 }: SettingsViewProps) {
+  const [serverUrl, setServerUrl] = useState(settings.serverUrl);
+  const [allowInsecureHttp, setAllowInsecureHttp] = useState(settings.allowInsecureHttp);
+  const [workspaceFolder, setWorkspaceFolder] = useState(settings.workspaceFolder);
+  const [freecadPath, setFreecadPath] = useState("");
+  const [freecadHint, setFreecadHint] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const [freecadError, setFreecadError] = useState<string | null>(null);
+  const [genericError, setGenericError] = useState<string | null>(null);
   const authenticated = Boolean(auth?.authenticated);
-  return (
-    <div className="studio-settings-grid">
-      <section className="studio-card studio-settings-card" aria-label={catalogue.settings.connectionTitle}>
-        <h2>{catalogue.settings.connectionTitle}</h2>
-        <p>{catalogue.settings.connectionDescription}</p>
-        <form className="studio-settings-form" onSubmit={onApplyConnection}>
-          <Input
-            label={catalogue.settings.serverUrl}
-            type="url"
-            value={draftConnection.baseUrl}
-            onChange={(event) =>
-              onDraftConnectionChange({
-                ...draftConnection,
-                baseUrl: event.target.value,
-              })
-            }
-            placeholder="https://pdm.example.com"
-          />
-          <label className="studio-checkbox">
-            <input
-              type="checkbox"
-              checked={Boolean(draftConnection.allowInsecureHttp)}
-              onChange={(event) =>
-                onDraftConnectionChange({
-                  ...draftConnection,
-                  allowInsecureHttp: event.target.checked,
-                })
-              }
-            />
-            {catalogue.settings.allowInsecureHttp}
-          </label>
-          <div className="studio-settings-actions">
-            <Button type="submit">{catalogue.settings.applyConnection}</Button>
-          </div>
-        </form>
-      </section>
 
-      <section className="studio-card studio-settings-card" aria-label={catalogue.settings.accountTitle}>
-        <h2>{catalogue.settings.accountTitle}</h2>
-        {authError && <ErrorMessage message={authError} />}
-        {authenticated && auth?.user ? (
-          <div className="studio-auth-row">
-            <span>
-              {catalogue.settings.signedInAs} <strong>{auth.user.username}</strong> ({auth.user.email})
-            </span>
-            <Button variant="secondary" disabled={authBusy} onClick={onSignOut}>
-              {catalogue.settings.signOut}
-            </Button>
+  useEffect(() => {
+    let active = true;
+    cadConfigGet()
+      .then((config) => {
+        if (!active) {
+          return null;
+        }
+        const configured = configuredFreecadPath(config);
+        if (configured) {
+          setFreecadPath(configured);
+          return null;
+        }
+        return settingsDiscoverFreecad().then((response) => {
+          if (active && response?.path) {
+            setFreecadPath(response.path);
+            setFreecadHint(`${catalogue.settings.freecadFound} ${response.path}`);
+          }
+          return null;
+        });
+      })
+      .catch(() => {
+        if (active) {
+          setFreecadHint(catalogue.settings.freecadNotFound);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const chooseWorkspace = async () => {
+    try {
+      const path = await pickDirectory(catalogue.settings.workspaceBrowseTitle);
+      if (path) {
+        setWorkspaceFolder(path);
+        setWorkspaceError(null);
+      }
+    } catch (error: unknown) {
+      setGenericError(error instanceof Error ? error.message : catalogue.setup.genericError);
+    }
+  };
+
+  const chooseFreecad = async () => {
+    try {
+      const path = await pickFile(catalogue.settings.freecadBrowseTitle);
+      if (path) {
+        setFreecadPath(path);
+        setFreecadHint("");
+        setFreecadError(null);
+      }
+    } catch (error: unknown) {
+      setGenericError(error instanceof Error ? error.message : catalogue.setup.genericError);
+    }
+  };
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setServerError(null);
+    setWorkspaceError(null);
+    setFreecadError(null);
+    setGenericError(null);
+    try {
+      await onSaveSettings({
+        serverUrl: serverUrl.trim(),
+        allowInsecureHttp,
+        workspaceFolder: workspaceFolder.trim(),
+        freecadPath: freecadPath.trim() || undefined,
+      });
+    } catch (error: unknown) {
+      const code = errorCodeOf(error);
+      const message = errorDetail(error, catalogue.setup.genericError);
+      switch (fieldForError(code)) {
+        case "server":
+          setServerError(message || catalogue.setup.serverError);
+          break;
+        case "workspace":
+          setWorkspaceError(message || catalogue.setup.workspaceError);
+          break;
+        case "freecad":
+          setFreecadError(message || catalogue.setup.freecadError);
+          break;
+        default:
+          setGenericError(message || catalogue.setup.genericError);
+          break;
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="studio-settings-wrap" onSubmit={(event) => void submit(event)}>
+      <div className="studio-settings-grid">
+        <section className="studio-card studio-settings-card" aria-label={catalogue.settings.connectionTitle}>
+          <h2>{catalogue.settings.connectionTitle}</h2>
+          <p>{catalogue.settings.connectionDescription}</p>
+          <div className="studio-settings-form">
+            <Input
+              label={catalogue.settings.serverUrl}
+              type="url"
+              value={serverUrl}
+              error={serverError ?? undefined}
+              onChange={(event) => setServerUrl(event.target.value)}
+              placeholder="https://pdm.example.com"
+            />
+            <label className="studio-checkbox">
+              <input
+                type="checkbox"
+                checked={allowInsecureHttp}
+                onChange={(event) => setAllowInsecureHttp(event.target.checked)}
+              />
+              {catalogue.settings.allowInsecureHttp}
+            </label>
           </div>
-        ) : (
-          <form className="studio-settings-form" onSubmit={onSignIn}>
-            <Input
-              label={catalogue.settings.username}
-              autoComplete="username"
-              value={username}
-              onChange={(event) => onUsernameChange(event.target.value)}
-            />
-            <Input
-              label={catalogue.settings.password}
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(event) => onPasswordChange(event.target.value)}
-            />
-            <div className="studio-settings-actions">
-              <Button type="submit" disabled={authBusy || !username || !password}>
-                {catalogue.settings.signIn}
+        </section>
+
+        <section className="studio-card studio-settings-card" aria-label={catalogue.settings.workspaceTitle}>
+          <h2>{catalogue.settings.workspaceTitle}</h2>
+          <p>{catalogue.settings.workspaceHint}</p>
+          <div className="studio-settings-form">
+            <div className="studio-auth-path-field">
+              <Input
+                label={catalogue.settings.workspaceFolder}
+                value={workspaceFolder}
+                error={workspaceError ?? undefined}
+                onChange={(event) => setWorkspaceFolder(event.target.value)}
+              />
+              <Button variant="secondary" onClick={() => void chooseWorkspace()}>
+                {catalogue.settings.browse}
               </Button>
             </div>
-          </form>
-        )}
-      </section>
+          </div>
+        </section>
 
-      <section className="studio-card studio-settings-card" aria-label={catalogue.settings.diagnosticsTitle}>
-        <h2>{catalogue.settings.diagnosticsTitle}</h2>
-        <p>{catalogue.settings.diagnosticsDescription}</p>
-        <div className="studio-settings-actions">
-          <Button
-            variant="secondary"
-            disabled={diagnosticsBusy}
-            onClick={onExportDiagnostics}
-          >
-            {catalogue.settings.exportDiagnostics}
-          </Button>
-        </div>
-      </section>
-    </div>
+        <section className="studio-card studio-settings-card" aria-label={catalogue.settings.freecadTitle}>
+          <h2>{catalogue.settings.freecadTitle}</h2>
+          <p>
+            {freecadHint ||
+              (freecadPath
+                ? `${catalogue.settings.freecadFound} ${freecadPath}`
+                : catalogue.settings.freecadNotFound)}
+          </p>
+          <div className="studio-settings-form">
+            <div className="studio-auth-path-field">
+              <Input
+                label={catalogue.settings.freecadLocation}
+                value={freecadPath}
+                error={freecadError ?? undefined}
+                onChange={(event) => setFreecadPath(event.target.value)}
+              />
+              <Button variant="secondary" onClick={() => void chooseFreecad()}>
+                {catalogue.settings.browse}
+              </Button>
+            </div>
+          </div>
+        </section>
+
+        <section className="studio-card studio-settings-card" aria-label={catalogue.settings.accountTitle}>
+          <h2>{catalogue.settings.accountTitle}</h2>
+          {authenticated && auth?.user ? (
+            <div className="studio-auth-row">
+              <span>
+                {catalogue.settings.signedInAs} <strong>{auth.user.username}</strong> ({auth.user.email})
+              </span>
+              <Button variant="secondary" disabled={authBusy} onClick={onSignOut}>
+                {catalogue.settings.signOut}
+              </Button>
+            </div>
+          ) : null}
+        </section>
+
+        <section className="studio-card studio-settings-card" aria-label={catalogue.settings.diagnosticsTitle}>
+          <h2>{catalogue.settings.diagnosticsTitle}</h2>
+          <p>{catalogue.settings.diagnosticsDescription}</p>
+          <div className="studio-settings-actions">
+            <Button variant="secondary" disabled={diagnosticsBusy} onClick={onExportDiagnostics}>
+              {catalogue.settings.exportDiagnostics}
+            </Button>
+          </div>
+        </section>
+      </div>
+      {genericError && <ErrorMessage message={genericError} />}
+      <div className="studio-settings-actions">
+        <Button type="submit" disabled={busy || !serverUrl.trim() || !workspaceFolder.trim()}>
+          {busy ? catalogue.settings.savingSettings : catalogue.settings.saveSettings}
+        </Button>
+      </div>
+    </form>
   );
 }

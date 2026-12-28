@@ -84,6 +84,16 @@ The default suite is hermetic with no external services:
   in [Workspace Flows](workspace-flows.md). Frontend tests cover workspace IPC
   wrappers and WorkspacePanel checkout/append/check-in/heartbeat/transfer/
   release/cleanup/error mapping/sign-in flows.
+- First-run/settings/sign-in hermetic tests: Rust settings round-trip/version/
+  atomic write, damaged settings backup+defaults, one-time legacy migration,
+  unwritable workspace folder, server URL validation, FreeCAD discovery
+  (Linux PATH/Windows Program Files/not found), CAD config FreeCAD update
+  preserving other applications/platforms, and Tauri settings command wiring;
+  frontend tests cover first-run setup (FreeCAD not found+skip, damaged warning,
+  browse), localStorage migration once, unwritable folder/credential-store/
+  wrong-password/unreachable/certificate messages, server-problem status
+  recovery, same-page session-expiry return with preserved draft text, Projects
+  reset on server/user change, and Workspace default folder from saved settings.
 - Notification Rust fake HTTP/SSE tests cover list filter/pagination forwarding,
   bounded unread counters/cap, mark-read ids/all validation, SSE handshake,
   heartbeat, event ordering, reconnect/backoff, duplicate notification

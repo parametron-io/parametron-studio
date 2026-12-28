@@ -5,7 +5,8 @@ export type ServerStatus =
   | "connected"
   | "offline"
   | "signed_out"
-  | "session_expired";
+  | "session_expired"
+  | "server_problem";
 
 const NETWORK_ERROR_CODES = new Set([
   "request_timeout",
@@ -15,9 +16,13 @@ const NETWORK_ERROR_CODES = new Set([
   "transport_error",
   "transport_connect_failed",
   "transport_timeout",
+  "certificate_error",
+  "tls_certificate_error",
+  "invalid_certificate",
+  "certificate_verify_failed",
   "stream_closed",
   "presigned_transfer_failed",
-]);
+  ]);
 
 const SESSION_ERROR_CODES = new Set([
   "session_expired",
@@ -83,7 +88,17 @@ export function statusFromError(error: unknown): ServerStatus | null {
   if (SIGNED_OUT_ERROR_CODES.has(code)) {
     return "signed_out";
   }
-  return null;
+  return "server_problem";
+}
+
+export function isCertificateError(error: unknown): boolean {
+  const code = errorCodeOf(error);
+  return (
+    code === "certificate_error" ||
+    code === "tls_certificate_error" ||
+    code === "invalid_certificate" ||
+    code === "certificate_verify_failed"
+  );
 }
 
 /** Broadcast transport failures so App can update PDM status immediately. */

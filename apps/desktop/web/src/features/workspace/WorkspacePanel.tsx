@@ -28,20 +28,11 @@ import {
 import { catalogue } from "../../ui";
 import "./workspace.css";
 
-const WORKSPACE_ROOT_STORAGE_KEY = "parametron-studio:workspace-root";
-const DEFAULT_WORKSPACE_ROOT = "~/ParametronWorkspace";
+const DEFAULT_WORKSPACE_ROOT = "~/Parametron";
 
 interface WorkspaceErrorView {
   code: string;
   message: string;
-}
-
-function loadWorkspaceRoot(): string {
-  try {
-    return window.localStorage.getItem(WORKSPACE_ROOT_STORAGE_KEY) || DEFAULT_WORKSPACE_ROOT;
-  } catch {
-    return DEFAULT_WORKSPACE_ROOT;
-  }
 }
 
 function parsePaths(raw: string): string[] {
@@ -166,10 +157,18 @@ export interface WorkspacePanelProps {
     projectSlug: string;
     repository: BrowseRepository;
   };
+  defaultWorkspaceFolder?: string;
 }
 
-export function WorkspacePanel({ connection, authenticated, repositoryScope }: WorkspacePanelProps) {
-  const [workspaceRoot, setWorkspaceRoot] = useState<string>(() => loadWorkspaceRoot());
+export function WorkspacePanel({
+  connection,
+  authenticated,
+  repositoryScope,
+  defaultWorkspaceFolder,
+}: WorkspacePanelProps) {
+  const [workspaceRoot, setWorkspaceRoot] = useState<string>(
+    defaultWorkspaceFolder || DEFAULT_WORKSPACE_ROOT,
+  );
   const [loadedWorkspaceRoot, setLoadedWorkspaceRoot] = useState("");
   const loadRequestIdRef = useRef(0);
   const [projects, setProjects] = useState<BrowseProject[]>([]);
@@ -196,14 +195,6 @@ export function WorkspacePanel({ connection, authenticated, repositoryScope }: W
   const [cadSettingsOpen, setCadSettingsOpen] = useState(false);
   const [cadConfigText, setCadConfigText] = useState("");
   const [cadConfigBusy, setCadConfigBusy] = useState(false);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(WORKSPACE_ROOT_STORAGE_KEY, workspaceRoot);
-    } catch {
-      // Workspace folder selection is non-secret and best-effort.
-    }
-  }, [workspaceRoot]);
 
   useEffect(() => {
     if (!authenticated || !connection.baseUrl || repositoryScope) {

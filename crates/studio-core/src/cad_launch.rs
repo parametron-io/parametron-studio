@@ -298,6 +298,80 @@ impl CadLaunchConfig {
         Ok(())
     }
 
+    /// Update or add the FreeCAD application command for the given platform
+    /// while preserving all other configured applications and platforms.
+    pub fn set_freecad_executable(
+        &mut self,
+        executable: &str,
+        platform: &str,
+    ) -> Result<(), CadLaunchError> {
+        let trimmed = executable.trim();
+        if trimmed.is_empty() || trimmed != executable || trimmed.contains('\0') {
+            return Err(CadLaunchError::InvalidCommand);
+        }
+        if !matches!(platform, "linux" | "macos" | "windows" | "default") {
+            return Err(CadLaunchError::ConfigInvalid(
+                "platform must be linux, macos, windows, or default",
+            ));
+        }
+        let existing_index = self
+            .applications
+            .iter()
+            .position(|application| application.id.eq_ignore_ascii_case("freecad"))
+            .or_else(|| {
+                self.applications.iter().position(|application| {
+                    application.extensions.iter().any(|extension| {
+                        normalize_extension(extension)
+                            .map(|normalized| normalized == "fcstd")
+                            .unwrap_or(false)
+                    })
+                })
+            });
+        if let Some(index) = existing_index {
+            let application = &mut self.applications[index];
+            if !application
+                .extensions
+                .iter()
+                .any(|extension| normalize_extension(extension).as_deref() == Ok("fcstd"))
+            {
+                application.extensions.push("fcstd".to_string());
+            }
+            if application.name.trim().is_empty() {
+                application.name = "FreeCAD".to_string();
+            }
+            if application.id.trim().is_empty() {
+                application.id = "freecad".to_string();
+            }
+            let args = application
+                .platforms
+                .get(platform)
+                .map(|command| command.args.clone())
+                .filter(|args| !args.is_empty())
+                .unwrap_or_else(|| vec![FILE_PLACEHOLDER.to_string()]);
+            application.platforms.insert(
+                platform.to_string(),
+                CadCommandConfig {
+                    command: trimmed.to_string(),
+                    args,
+                },
+            );
+        } else {
+            self.applications.push(CadApplicationConfig {
+                id: "freecad".to_string(),
+                name: "FreeCAD".to_string(),
+                extensions: vec!["fcstd".to_string()],
+                platforms: BTreeMap::from([(
+                    platform.to_string(),
+                    CadCommandConfig {
+                        command: trimmed.to_string(),
+                        args: vec![FILE_PLACEHOLDER.to_string()],
+                    },
+                )]),
+            });
+        }
+        self.validate()
+    }
+
     fn resolve_application(
         &self,
         repo_path: &str,
@@ -488,6 +562,24 @@ impl CadLaunchService {
             pid: child.id(),
         })
     }
+}
+
+/// Load `cad-apps.json`, update the FreeCAD executable for the current
+/// platform, and save atomically while preserving other configured apps.
+pub fn save_freecad_executable(
+    path: impl AsRef<Path>,
+    executable: &str,
+) -> Result<CadLaunchConfig, CadLaunchError> {
+    let mut config = CadLaunchConfig::load(path.as_ref())?;
+    let platform = match std::env::consts::OS {
+        "linux" => "linux",
+        "macos" => "macos",
+        "windows" => "windows",
+        _ => "default",
+    };
+    config.set_freecad_executable(executable, platform)?;
+    config.save(path.as_ref())?;
+    Ok(config)
 }
 
 fn normalize_extension(raw: &str) -> Result<String, CadLaunchError> {
@@ -1107,6 +1199,103 @@ mod tests {
                 .expect_err("invalid config")
                 .code(),
             "cad_config_invalid"
+        );
+    }
+
+    #[test]
+    fn set_freecad_executable_preserves_other_applications() {
+        let mut config = CadLaunchConfig {
+            version: 1,
+            applications: vec![
+                CadApplicationConfig {
+                    id: "freecad".to_string(),
+                    name: "FreeCAD".to_string(),
+                    extensions: vec!["fcstd".to_string()],
+                    platforms: BTreeMap::from([
+                        (
+                            "linux".to_string(),
+                            CadCommandConfig {
+                                command: "/old/freecad".to_string(),
+                                args: vec!["--gui".to_string(), "{file}".to_string()],
+                            },
+                        ),
+                        (
+                            "windows".to_string(),
+                            CadCommandConfig {
+                                command: "C:/Old/FreeCAD.exe".to_string(),
+                                args: vec!["{file}".to_string()],
+                            },
+                        ),
+                    ]),
+                },
+                CadApplicationConfig {
+                    id: "inkscape".to_string(),
+                    name: "Inkscape".to_string(),
+                    extensions: vec!["svg".to_string()],
+                    platforms: BTreeMap::from([(
+                        "linux".to_string(),
+                        CadCommandConfig {
+                            command: "/usr/bin/inkscape".to_string(),
+                            args: vec!["{file}".to_string()],
+                        },
+                    )]),
+                },
+            ],
+        };
+        config
+            .set_freecad_executable("/opt/freecad/bin/freecad", "linux")
+            .expect("update freecad");
+        let freecad = config
+            .applications
+            .iter()
+            .find(|application| application.id == "freecad")
+            .expect("freecad app");
+        assert_eq!(
+            freecad.platforms["linux"].command,
+            "/opt/freecad/bin/freecad"
+        );
+        assert_eq!(
+            freecad.platforms["linux"].args,
+            vec!["--gui".to_string(), "{file}".to_string()]
+        );
+        assert_eq!(freecad.platforms["windows"].command, "C:/Old/FreeCAD.exe");
+        assert!(config
+            .applications
+            .iter()
+            .any(|application| application.id == "inkscape"));
+
+        let mut empty = CadLaunchConfig {
+            version: 1,
+            applications: vec![CadApplicationConfig {
+                id: "other".to_string(),
+                name: "Other".to_string(),
+                extensions: vec!["step".to_string()],
+                platforms: BTreeMap::from([(
+                    "linux".to_string(),
+                    CadCommandConfig {
+                        command: "/usr/bin/other".to_string(),
+                        args: vec!["{file}".to_string()],
+                    },
+                )]),
+            }],
+        };
+        empty
+            .set_freecad_executable("/usr/bin/freecad", "linux")
+            .expect("add freecad");
+        assert_eq!(empty.applications.len(), 2);
+        assert!(empty
+            .applications
+            .iter()
+            .any(|application| application.id == "other"));
+        assert_eq!(
+            empty
+                .applications
+                .iter()
+                .find(|application| application.id == "freecad")
+                .expect("freecad")
+                .platforms["linux"]
+                .args,
+            vec!["{file}".to_string()]
         );
     }
 

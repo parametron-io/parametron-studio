@@ -88,6 +88,11 @@ REQUIRED_MARKERS = [
         "apps/desktop/web/public/theme-init.js",
         ["parametron-studio:theme", "prefers-color-scheme: light", "dataset.theme", "colorScheme"],
     ),
+    ("apps/desktop/web/src/shell/SettingsView.tsx", ["catalogue.settings", "catalogue.settings.saveSettings", "catalogue.settings.workspaceFolder", "catalogue.settings.freecadLocation"]),
+    ("apps/desktop/web/src/shell/FirstRunScreen.tsx", ["catalogue.setup", "settingsDiscoverFreecad", "pickDirectory", "pickFile"]),
+    ("apps/desktop/web/src/shell/SignInScreen.tsx", ["catalogue.signIn", "credentialStoreUnavailable", "catalogue.signIn.change"]),
+    ("apps/desktop/web/src/lib/settings.ts", ["settings_load", "settings_save", "settings_migrate_legacy", "settings_discover_freecad"]),
+    ("apps/desktop/src-tauri/capabilities/default.json", ["dialog:allow-open"]),
     ("apps/desktop/web/index.html", ["<script src=\"/theme-init.js\"></script>", "/src/main.tsx"]),
 ]
 

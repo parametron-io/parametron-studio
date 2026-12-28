@@ -154,6 +154,10 @@
   color: var(--warn);
 }
 
+.studio-server-status-server_problem {
+  color: var(--warn);
+}
+
 .studio-unread-badge {
   position: absolute;
   top: -3px;
@@ -313,6 +317,7 @@
 
 .studio-settings-card {
   margin-bottom: 0;
+  min-width: 0;
 }
 
 .studio-settings-form {
@@ -325,6 +330,28 @@
 
 .studio-settings-form .ui-field {
   width: 100%;
+}
+
+.studio-settings-form .studio-auth-path-field {
+  width: 100%;
+  min-width: 0;
+}
+
+.studio-settings-form .studio-auth-path-field .ui-field {
+  width: auto;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.studio-settings-form .studio-auth-path-field .ui-input {
+  width: 100%;
+  min-width: 0;
+}
+
+.studio-settings-form .studio-auth-path-field .ui-button {
+  flex: 0 0 auto;
+  padding-inline: 0.65rem;
+  white-space: nowrap;
 }
 
 .studio-settings-actions {
@@ -376,4 +403,133 @@
     order: 5;
     flex-basis: 100%;
   }
+}
+
+.studio-auth-screen {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 1.5rem;
+  background: var(--void);
+  color: var(--ink);
+}
+
+.studio-auth-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 140;
+  overflow: auto;
+}
+
+.studio-auth-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  width: min(27rem, 100%);
+}
+
+.studio-auth-mark {
+  display: inline-grid;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 0.35rem;
+}
+
+.studio-auth-mark img {
+  grid-area: 1 / 1;
+  display: block;
+  width: 52px;
+  height: 52px;
+}
+
+.studio-auth-mark img.studio-brand-mark-light {
+  display: none;
+}
+
+:root[data-theme="light"] .studio-auth-mark img.studio-brand-mark-dark {
+  display: none;
+}
+
+:root[data-theme="light"] .studio-auth-mark img.studio-brand-mark-light {
+  display: block;
+}
+
+.studio-auth-card h1 {
+  margin: 0;
+  font-size: 1.35rem;
+  letter-spacing: -0.02em;
+}
+
+.studio-auth-lead {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.studio-auth-server-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.82rem;
+}
+
+.studio-auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.studio-auth-path-field {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.studio-auth-path-field .ui-field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.studio-auth-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.studio-auth-submit {
+  width: 100%;
+}
+
+.studio-auth-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--warn) 12%, var(--panel));
+  color: var(--warn);
+  font-size: 0.8rem;
+}
+
+.studio-auth-hint,
+.studio-auth-footer {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.studio-auth-detail {
+  color: inherit;
+  opacity: 0.85;
+  font-size: 0.76rem;
+}
+
+.studio-settings-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
 }

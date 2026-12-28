@@ -21,4 +21,5 @@ serde_json = { workspace = true }
 studio-core = { path = "../../../crates/studio-core" }
 studio-ipc = { path = "../../../crates/studio-ipc" }
 tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
 tokio = { workspace = true }
