@@ -10,6 +10,7 @@ import {
 import { cadConfigGet, cadConfigSave, cadOpenWorkspaceFile } from "../../lib/cad";
 import { reportFrontendError } from "../../lib/diagnostics";
 import type { AuthConnectionRequest } from "../../lib/ipc";
+import { reportNetworkError } from "../../lib/requestStatus";
 import {
   workspaceAppend,
   workspaceCheckin,
@@ -24,6 +25,7 @@ import {
   type WorkspaceLoadResponse,
   type WorkspaceMetadataIpc,
 } from "../../lib/workspace";
+import { catalogue } from "../../ui";
 import "./workspace.css";
 
 const WORKSPACE_ROOT_STORAGE_KEY = "parametron-studio:workspace-root";
@@ -51,6 +53,7 @@ function parsePaths(raw: string): string[] {
 
 function describeWorkspaceError(error: unknown, fallback: string): WorkspaceErrorView {
   reportFrontendError("workspace", error);
+  reportNetworkError(error);
   let code = "unknown";
   let message = error instanceof Error ? error.message : fallback;
   if (typeof error === "object" && error !== null) {
@@ -273,6 +276,12 @@ export function WorkspacePanel({ connection, authenticated, repositoryScope }: W
     ? (snapshot.metadata ?? null)
     : null;
   const changes: WorkspaceChangeIpc[] = snapshot?.exists ? snapshot.changes : [];
+  const repositoryMismatch = Boolean(
+    repositoryScope && metadata && metadata.repoId !== repositoryScope.repository.id,
+  );
+  const metadataOwner = metadata
+    ? `${metadata.projectSlug ?? `project #${metadata.projectId}`}/${metadata.repoSlug ?? `repo #${metadata.repoId}`}`
+    : "";
 
   const refreshWorkspace = async (root = workspaceRoot) => {
     try {
@@ -287,7 +296,7 @@ export function WorkspacePanel({ connection, authenticated, repositoryScope }: W
   };
 
   const runAction = async (action: () => Promise<void>) => {
-    if (!authenticated) {
+    if (!authenticated || repositoryMismatch) {
       return;
     }
     setBusy(true);
@@ -431,6 +440,9 @@ export function WorkspacePanel({ connection, authenticated, repositoryScope }: W
     });
 
   const openInCad = async (filePath: string) => {
+    if (repositoryMismatch) {
+      return;
+    }
     setCadBusyPath(filePath);
     setError(null);
     setStatusMessage(null);
@@ -529,100 +541,119 @@ export function WorkspacePanel({ connection, authenticated, repositoryScope }: W
           >
             Load workspace
           </button>
-          {!repositoryScope && (
+          {repositoryMismatch ? (
             <>
+              <p className="workspace-warning workspace-repository-mismatch" role="alert">
+                {catalogue.workspace.folderBelongsTo} {metadataOwner}
+              </p>
+              <p className="workspace-muted">{catalogue.workspace.mismatchedFolderHint}</p>
+              <button
+                type="button"
+                className="workspace-button"
+                disabled
+                title={`${catalogue.workspace.folderBelongsTo} ${metadataOwner}`}
+              >
+                Checkout
+              </button>
+            </>
+          ) : (
+            <>
+              {!repositoryScope && (
+                <>
+                  <label className="workspace-field">
+                    <span>Project</span>
+                    <select
+                      aria-label="Workspace project"
+                      value={projectSlug}
+                      disabled={projects.length === 0}
+                      onChange={(event) => {
+                        setProjectSlug(event.target.value);
+                        setRepoSlug("");
+                        setBranch("");
+                      }}
+                    >
+                      {projects.length === 0 ? (
+                        <option value="">No projects</option>
+                      ) : (
+                        projects.map((project) => (
+                          <option key={project.id} value={project.slug}>
+                            {project.slug}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </label>
+                  <label className="workspace-field">
+                    <span>Repository</span>
+                    <select
+                      aria-label="Workspace repository"
+                      value={repoSlug}
+                      disabled={repositories.length === 0}
+                      onChange={(event) => {
+                        setRepoSlug(event.target.value);
+                        const repo = repositories.find((item) => item.slug === event.target.value);
+                        setBranch(repo?.defaultBranch ?? "");
+                      }}
+                    >
+                      {repositories.length === 0 ? (
+                        <option value="">No repositories</option>
+                      ) : (
+                        repositories.map((repo) => (
+                          <option key={repo.id} value={repo.slug}>
+                            {repo.slug}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </label>
+                </>
+              )}
               <label className="workspace-field">
-                <span>Project</span>
-                <select
-                  aria-label="Workspace project"
-                  value={projectSlug}
-                  disabled={projects.length === 0}
-                  onChange={(event) => {
-                    setProjectSlug(event.target.value);
-                    setRepoSlug("");
-                    setBranch("");
-                  }}
-                >
-                  {projects.length === 0 ? (
-                    <option value="">No projects</option>
-                  ) : (
-                    projects.map((project) => (
-                      <option key={project.id} value={project.slug}>
-                        {project.slug}
-                      </option>
-                    ))
-                  )}
-                </select>
+                <span>Branch</span>
+                <input
+                  aria-label="Branch"
+                  value={branch}
+                  onChange={(event) => setBranch(event.target.value)}
+                />
               </label>
               <label className="workspace-field">
-                <span>Repository</span>
+                <span>Lock scope</span>
                 <select
-                  aria-label="Workspace repository"
-                  value={repoSlug}
-                  disabled={repositories.length === 0}
-                  onChange={(event) => {
-                    setRepoSlug(event.target.value);
-                    const repo = repositories.find((item) => item.slug === event.target.value);
-                    setBranch(repo?.defaultBranch ?? "");
-                  }}
+                  aria-label="Lock scope"
+                  value={scope}
+                  onChange={(event) => setScope(event.target.value)}
                 >
-                  {repositories.length === 0 ? (
-                    <option value="">No repositories</option>
-                  ) : (
-                    repositories.map((repo) => (
-                      <option key={repo.id} value={repo.slug}>
-                        {repo.slug}
-                      </option>
-                    ))
-                  )}
+                  <option value="file">file</option>
+                  <option value="dependencies">dependencies</option>
                 </select>
               </label>
+              <label className="workspace-field workspace-field-wide">
+                <span>Paths (comma or newline separated)</span>
+                <input
+                  aria-label="Checkout paths"
+                  value={pathsInput}
+                  onChange={(event) => setPathsInput(event.target.value)}
+                  placeholder="parts/a.FCStd, assemblies/top.FCStd"
+                />
+              </label>
+              <label className="workspace-checkbox">
+                <input
+                  type="checkbox"
+                  checked={partial}
+                  onChange={(event) => setPartial(event.target.checked)}
+                />
+                Partial read-only checkout (lock available paths only)
+              </label>
+              <button
+                type="button"
+                className="workspace-button"
+                disabled={busy || !selectedRepo || repositoryMismatch}
+                onClick={() => void handleCheckout()}
+              >
+                Checkout
+              </button>
             </>
           )}
-          <label className="workspace-field">
-            <span>Branch</span>
-            <input
-              aria-label="Branch"
-              value={branch}
-              onChange={(event) => setBranch(event.target.value)}
-            />
-          </label>
-          <label className="workspace-field">
-            <span>Lock scope</span>
-            <select
-              aria-label="Lock scope"
-              value={scope}
-              onChange={(event) => setScope(event.target.value)}
-            >
-              <option value="file">file</option>
-              <option value="dependencies">dependencies</option>
-            </select>
-          </label>
-          <label className="workspace-field workspace-field-wide">
-            <span>Paths (comma or newline separated)</span>
-            <input
-              aria-label="Checkout paths"
-              value={pathsInput}
-              onChange={(event) => setPathsInput(event.target.value)}
-              placeholder="parts/a.FCStd, assemblies/top.FCStd"
-            />
-          </label>
-          <label className="workspace-checkbox">
-            <input
-              type="checkbox"
-              checked={partial}
-              onChange={(event) => setPartial(event.target.checked)}
-            />
-            Partial read-only checkout (lock available paths only)
-          </label>
-          <button
-            type="button"
-            className="workspace-button"
-            disabled={busy || !selectedRepo}
-            onClick={() => void handleCheckout()}
-          >
-            Checkout
-          </button>
         </div>
       </div>
 
@@ -643,7 +674,7 @@ export function WorkspacePanel({ connection, authenticated, repositoryScope }: W
         </p>
       )}
 
-      {metadata && (
+      {metadata && !repositoryMismatch && (
         <>
           <div className="workspace-card">
             <div className="workspace-card-header">

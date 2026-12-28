@@ -16,8 +16,10 @@ export const catalogue = {
   },
   server: {
     statusLabel: "PDM server status",
+    checking: "Checking PDM connection",
     connected: "PDM connected",
     offline: "PDM offline",
+    signedOut: "PDM signed out",
     sessionExpired: "PDM session expired",
   },
   theme: {
@@ -71,6 +73,10 @@ export const catalogue = {
     workspace: "Workspace",
     workItems: "Work items & pull requests",
     branchLabel: "Default branch",
+  },
+  workspace: {
+    folderBelongsTo: "This folder belongs to",
+    mismatchedFolderHint: "Choose another workspace folder to use this repository.",
   },
   notifications: {
     title: "Notifications",

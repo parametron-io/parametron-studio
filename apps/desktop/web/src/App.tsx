@@ -3,13 +3,30 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { ToastHost } from "./components/ToastHost";
 import { NotificationInbox } from "./features/notifications/NotificationInbox";
+import {
+  describeNotificationError,
+  type NotificationErrorView,
+} from "./lib/notificationErrors";
 import { diagnosticsExport, reportFrontendError } from "./lib/diagnostics";
-import { notificationsList } from "./lib/notifications";
+import {
+  notificationsList,
+  notificationsStreamStart,
+  notificationsStreamStop,
+} from "./lib/notifications";
+import {
+  STUDIO_NETWORK_ERROR_EVENT,
+  isInvalidCredentialsError,
+  isNetworkError,
+  isSessionError,
+  statusFromError,
+  type ServerStatus,
+} from "./lib/requestStatus";
 import { showToast } from "./lib/toast";
 import {
   authLogin,
   authLogout,
   authStatus,
+  authValidateSession,
   onStudioEvent,
   type AuthConnectionRequest,
   type AuthStatusResponse,
@@ -19,7 +36,7 @@ import { ProjectPage } from "./shell/ProjectPage";
 import { ProjectsPage } from "./shell/ProjectsPage";
 import { RepositoryPage } from "./shell/RepositoryPage";
 import { SettingsView } from "./shell/SettingsView";
-import { TopBar, type ServerStatus } from "./shell/TopBar";
+import { TopBar } from "./shell/TopBar";
 import {
   routeFromHistoryState,
   type AppRoute,
@@ -39,14 +56,6 @@ const DEFAULT_CONNECTION: AuthConnectionRequest = {
   allowInsecureHttp: false,
   requestTimeoutMs: 15000,
 };
-
-const SESSION_EXPIRED_REASONS = new Set([
-  "session_expired",
-  "unauthorized",
-  "token_revoked",
-  "invalid_stored_credential",
-  "bootstrap_token_rejected",
-]);
 
 function loadConnection(): AuthConnectionRequest {
   try {
@@ -90,24 +99,14 @@ function connectionError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function deriveServerStatus(
-  online: boolean,
-  auth: AuthStatusResponse | null,
-  authError: string | null,
-): ServerStatus {
-  if (!online) {
-    return "offline";
+function statusFromAuth(status: AuthStatusResponse): ServerStatus {
+  if (status.authenticated) {
+    return "connected";
   }
-  if (auth?.reason && SESSION_EXPIRED_REASONS.has(auth.reason)) {
+  if (status.reason && status.reason !== "logged_out") {
     return "session_expired";
   }
-  if (authError) {
-    if (/session|unauthor|expired|revoked/i.test(authError)) {
-      return "session_expired";
-    }
-    return "offline";
-  }
-  return auth?.authenticated ? "connected" : "offline";
+  return "signed_out";
 }
 
 export function App() {
@@ -121,6 +120,7 @@ export function App() {
   );
   const [auth, setAuth] = useState<AuthStatusResponse | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [serverStatus, setServerStatus] = useState<ServerStatus>("checking");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
@@ -128,10 +128,19 @@ export function App() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [unreadCountCapped, setUnreadCountCapped] = useState(false);
+  const [streamError, setStreamError] = useState<NotificationErrorView | null>(null);
   const [online, setOnline] = useState(() =>
     typeof navigator === "undefined" ? true : navigator.onLine,
   );
   const mainHeadingRef = useRef<HTMLHeadingElement>(null);
+  const seenNotificationIdsRef = useRef<Set<number>>(new Set());
+  const authenticated = Boolean(auth?.authenticated);
+  const navigationContext = `${connection.baseUrl}|${
+    auth?.authenticated && auth.user
+      ? `user:${auth.user.id}:${auth.user.username}`
+      : "signed-out"
+  }`;
+  const contextRef = useRef(navigationContext);
   const routeFocusKey =
     route.name === "repository"
       ? `repository:${route.repository.id}`
@@ -140,19 +149,37 @@ export function App() {
         : route.name;
 
   useEffect(() => {
-    if (typeof window === "undefined") {
-      return;
+    contextRef.current = navigationContext;
+    if (typeof window !== "undefined") {
+      window.history.replaceState(
+        { studioRoute: { name: "projects" }, studioContextKey: navigationContext },
+        "",
+      );
     }
-    if (!window.history.state || typeof window.history.state !== "object") {
-      window.history.replaceState({ studioRoute: route }, "");
-    }
-  }, [route]);
+    setRoute({ name: "projects" });
+  }, [navigationContext]);
 
   useEffect(() => {
     if (typeof window === "undefined") {
       return;
     }
-    const onPopState = () => setRoute(routeFromHistoryState(window.history.state));
+    const onPopState = () => {
+      const state = window.history.state;
+      if (
+        state &&
+        typeof state === "object" &&
+        "studioContextKey" in state &&
+        (state as { studioContextKey?: unknown }).studioContextKey !== contextRef.current
+      ) {
+        window.history.replaceState(
+          { studioRoute: { name: "projects" }, studioContextKey: contextRef.current },
+          "",
+        );
+        setRoute({ name: "projects" });
+        return;
+      }
+      setRoute(routeFromHistoryState(state));
+    };
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.altKey && event.key === "ArrowLeft") || event.key === "BrowserBack") {
         const current = routeFromHistoryState(window.history.state);
@@ -186,40 +213,152 @@ export function App() {
   }, [routeFocusKey]);
 
   useEffect(() => {
-    const onOnline = () => setOnline(true);
-    const onOffline = () => setOnline(false);
+    const onOnline = () => {
+      setOnline(true);
+      if (authenticated && connection.baseUrl.trim()) {
+        void authValidateSession(connection)
+          .then((validated) => {
+            setAuth(validated);
+            setServerStatus(statusFromAuth(validated));
+          })
+          .catch((error: unknown) => {
+            if (isInvalidCredentialsError(error)) {
+              return;
+            }
+            const mapped = statusFromError(error);
+            if (mapped) {
+              setServerStatus(mapped);
+            }
+          });
+      }
+    };
+    const onOffline = () => {
+      setOnline(false);
+      setServerStatus("offline");
+    };
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
     return () => {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
+  }, [authenticated, connection]);
+
+  useEffect(() => {
+    const onNetworkError = () => setServerStatus("offline");
+    window.addEventListener(STUDIO_NETWORK_ERROR_EVENT, onNetworkError);
+    return () => {
+      window.removeEventListener(STUDIO_NETWORK_ERROR_EVENT, onNetworkError);
+    };
   }, []);
 
   useEffect(() => {
     let active = true;
-    if (!connection.baseUrl.trim()) {
-      setAuth(null);
-      return;
+    async function run() {
+      if (!connection.baseUrl.trim()) {
+        setAuth(null);
+        setAuthError(null);
+        setServerStatus("signed_out");
+        return;
+      }
+      setServerStatus("checking");
+      let local: AuthStatusResponse;
+      try {
+        local = await authStatus(connection);
+      } catch (error: unknown) {
+        if (!active) {
+          return;
+        }
+        setAuth(null);
+        setAuthError(connectionError(error));
+        setServerStatus(statusFromError(error) ?? "signed_out");
+        reportFrontendError("auth-status", error);
+        return;
+      }
+      if (!active) {
+        return;
+      }
+      setAuth(local);
+      setAuthError(null);
+      if (!local.authenticated) {
+        setServerStatus(statusFromAuth(local));
+        return;
+      }
+      try {
+        const validated = await authValidateSession(connection);
+        if (!active) {
+          return;
+        }
+        setAuth(validated);
+        setAuthError(null);
+        setServerStatus(statusFromAuth(validated));
+      } catch (error: unknown) {
+        if (!active) {
+          return;
+        }
+        if (isInvalidCredentialsError(error)) {
+          setServerStatus("signed_out");
+          return;
+        }
+        const mapped = statusFromError(error);
+        if (mapped) {
+          setServerStatus(mapped);
+        }
+        if (!isNetworkError(error)) {
+          reportFrontendError("auth-validate", error);
+        }
+      }
     }
-    authStatus(connection)
-      .then((status) => {
-        if (active) {
-          setAuth(status);
-          setAuthError(null);
-        }
-      })
-      .catch((error: unknown) => {
-        if (active) {
-          setAuth(null);
-          setAuthError(connectionError(error));
-          reportFrontendError("auth-status", error);
-        }
-      });
+    void run();
     return () => {
       active = false;
     };
   }, [connection]);
+
+  useEffect(() => {
+    if (!authenticated || !connection.baseUrl.trim()) {
+      return;
+    }
+    let active = true;
+    const check = async () => {
+      try {
+        const validated = await authValidateSession(connection);
+        if (!active) {
+          return;
+        }
+        setAuth(validated);
+        setAuthError(null);
+        setServerStatus(statusFromAuth(validated));
+      } catch (error: unknown) {
+        if (!active || isInvalidCredentialsError(error)) {
+          return;
+        }
+        const mapped = statusFromError(error);
+        if (mapped) {
+          setServerStatus(mapped);
+        }
+      }
+    };
+    const interval = window.setInterval(() => {
+      void check();
+    }, 60000);
+    const onFocus = () => {
+      void check();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void check();
+      }
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [authenticated, connection]);
 
   useEffect(() => {
     let active = true;
@@ -241,8 +380,14 @@ export function App() {
               reportFrontendError("auth-event", error);
             }
           });
-      } else if (event.kind === "notification-received" && !event.notification.isRead) {
-        setUnreadCount((value) => value + 1);
+      } else if (event.kind === "notification-received") {
+        const incoming = event.notification;
+        if (!seenNotificationIdsRef.current.has(incoming.id)) {
+          seenNotificationIdsRef.current.add(incoming.id);
+          if (!incoming.isRead) {
+            setUnreadCount((value) => value + 1);
+          }
+        }
       }
     }).catch(() => undefined);
     return () => {
@@ -255,8 +400,6 @@ export function App() {
     };
   }, [connection]);
 
-  const authenticated = Boolean(auth?.authenticated);
-
   useEffect(() => {
     let active = true;
     if (!authenticated || !connection.baseUrl) {
@@ -264,23 +407,58 @@ export function App() {
       setUnreadCountCapped(false);
       return;
     }
+    seenNotificationIdsRef.current = new Set();
     Promise.resolve(notificationsList({ connection, limit: 1 }))
       .then((response) => {
         if (!active || !response) {
           return;
         }
+        for (const notification of response.notifications) {
+          seenNotificationIdsRef.current.add(notification.id);
+        }
         setUnreadCount(response.unreadCount);
         setUnreadCountCapped(response.unreadCountCapped);
       })
-      .catch(() => undefined);
+      .catch((error: unknown) => {
+        if (active && isNetworkError(error)) {
+          setServerStatus("offline");
+        }
+      });
     return () => {
       active = false;
     };
   }, [authenticated, connection]);
 
+  useEffect(() => {
+    if (!authenticated || !connection.baseUrl.trim()) {
+      setStreamError(null);
+      return;
+    }
+    let active = true;
+    setStreamError(null);
+    Promise.resolve(notificationsStreamStart({ connection })).catch((error: unknown) => {
+      if (!active) {
+        return;
+      }
+      setStreamError(
+        describeNotificationError(error, "The live notification stream could not start."),
+      );
+      if (isNetworkError(error)) {
+        setServerStatus("offline");
+      }
+    });
+    return () => {
+      active = false;
+      void Promise.resolve(notificationsStreamStop()).catch(() => undefined);
+    };
+  }, [authenticated, connection]);
+
   const navigate = (next: AppRoute) => {
     if (typeof window !== "undefined") {
-      window.history.pushState({ studioRoute: next }, "");
+      window.history.pushState(
+        { studioRoute: next, studioContextKey: contextRef.current },
+        "",
+      );
     }
     setRoute(next);
   };
@@ -291,7 +469,10 @@ export function App() {
     }
     const next: AppRoute = { ...route, section };
     if (typeof window !== "undefined") {
-      window.history.replaceState({ studioRoute: next }, "");
+      window.history.replaceState(
+        { studioRoute: next, studioContextKey: contextRef.current },
+        "",
+      );
     }
     setRoute(next);
   };
@@ -303,8 +484,6 @@ export function App() {
     }
     if (route.name === "repository") {
       navigate({ name: "project", project: route.project });
-    } else if (route.name === "project") {
-      navigate({ name: "projects" });
     } else {
       navigate({ name: "projects" });
     }
@@ -320,6 +499,8 @@ export function App() {
     saveConnection(normalized);
     setConnection(normalized);
     setAuthError(null);
+    setStreamError(null);
+    setServerStatus("checking");
     showToast(catalogue.settings.connectionApplied, "success");
   };
 
@@ -331,9 +512,19 @@ export function App() {
       const status = await authLogin({ connection, username, password });
       setAuth(status);
       setPassword("");
+      setServerStatus("connected");
       showToast(catalogue.settings.signedInSuccess, "success");
     } catch (error: unknown) {
       setAuthError(connectionError(error));
+      if (isNetworkError(error)) {
+        setServerStatus("offline");
+      } else if (isSessionError(error)) {
+        setServerStatus("session_expired");
+      } else if (isInvalidCredentialsError(error)) {
+        setServerStatus((previous) =>
+          previous === "offline" || previous === "checking" ? "signed_out" : previous,
+        );
+      }
       reportFrontendError("auth-login", error);
     } finally {
       setAuthBusy(false);
@@ -348,6 +539,8 @@ export function App() {
       setAuth(status);
       setPassword("");
       setProfileOpen(false);
+      setServerStatus("signed_out");
+      setStreamError(null);
       showToast(catalogue.settings.signedOut, "info");
     } catch (error: unknown) {
       setAuthError(connectionError(error));
@@ -373,7 +566,6 @@ export function App() {
     }
   };
 
-  const serverStatus = deriveServerStatus(online, auth, authError);
   const usernameValue = auth?.user?.username ?? "";
   const heading =
     route.name === "projects"
@@ -472,6 +664,9 @@ export function App() {
             <NotificationInbox
               connection={connection}
               authenticated={authenticated}
+              unreadCount={unreadCount}
+              unreadCountCapped={unreadCountCapped}
+              streamError={streamError}
               onUnreadCountChange={(count, capped) => {
                 setUnreadCount(count);
                 setUnreadCountCapped(capped);

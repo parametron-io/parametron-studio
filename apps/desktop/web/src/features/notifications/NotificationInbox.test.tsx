@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const hooks = vi.hoisted(() => ({
@@ -17,18 +18,15 @@ vi.mock("../../lib/ipc", () => ({
 vi.mock("../../lib/notifications", () => ({
   notificationsList: vi.fn(),
   notificationsMarkRead: vi.fn(),
-  notificationsStreamStart: vi.fn(),
-  notificationsStreamStop: vi.fn(),
 }));
 
 import type { StudioEvent } from "../../lib/ipc";
 import {
   notificationsList,
   notificationsMarkRead,
-  notificationsStreamStart,
-  notificationsStreamStop,
   type NotificationIpc,
 } from "../../lib/notifications";
+import type { NotificationErrorView } from "../../lib/notificationErrors";
 import { NotificationInbox } from "./NotificationInbox";
 
 const connection = { baseUrl: "https://pdm.example.test", allowInsecureHttp: false };
@@ -55,7 +53,33 @@ function notification(
   };
 }
 
-describe("NotificationInbox live stream, filters, and read-state UX", () => {
+function InboxHarness({
+  initialUnread = 0,
+  initialCapped = false,
+  streamError = null,
+}: {
+  initialUnread?: number;
+  initialCapped?: boolean;
+  streamError?: NotificationErrorView | null;
+}) {
+  const [unreadCount, setUnreadCount] = useState(initialUnread);
+  const [unreadCountCapped, setUnreadCountCapped] = useState(initialCapped);
+  return (
+    <NotificationInbox
+      connection={connection}
+      authenticated
+      unreadCount={unreadCount}
+      unreadCountCapped={unreadCountCapped}
+      streamError={streamError}
+      onUnreadCountChange={(count, capped) => {
+        setUnreadCount(count);
+        setUnreadCountCapped(capped);
+      }}
+    />
+  );
+}
+
+describe("NotificationInbox filters, read-state and shared stream UX", () => {
   beforeEach(() => {
     hooks.handler = null;
     vi.clearAllMocks();
@@ -67,21 +91,16 @@ describe("NotificationInbox live stream, filters, and read-state UX", () => {
       unreadCount: 1,
       unreadCountCapped: false,
     });
-    vi.mocked(notificationsStreamStart).mockResolvedValue({ started: true });
-    vi.mocked(notificationsStreamStop).mockResolvedValue({ stopped: true });
     vi.mocked(notificationsMarkRead).mockResolvedValue({ updated: 1 });
   });
 
-  it("loads notifications, shows metadata/unread counter, and merges live events with deduplication", async () => {
-    const { unmount } = render(
-      <NotificationInbox connection={connection} authenticated />,
-    );
+  it("loads notifications, uses controlled unread counter, and merges live events without double counting", async () => {
+    const { unmount } = render(<InboxHarness />);
     expect(await screen.findByText("Issue #2 updated")).toBeInTheDocument();
     expect(screen.getByText("Comment on issue #1")).toBeInTheDocument();
     expect(screen.getByText("issue.opened")).toBeInTheDocument();
     expect(screen.getByText("work_item #2")).toBeInTheDocument();
     expect(screen.getByTestId("unread-count")).toHaveTextContent("1");
-    expect(notificationsStreamStart).toHaveBeenCalledWith({ connection });
 
     hooks.handler?.({ kind: "notification-stream-state", state: "connected" } as StudioEvent);
     expect(await screen.findByText("Live stream connected")).toBeInTheDocument();
@@ -94,21 +113,23 @@ describe("NotificationInbox live stream, filters, and read-state UX", () => {
       notification: notification(3, "checkin.committed", false, "New check-in"),
     } as StudioEvent);
     expect(await screen.findByText("New check-in")).toBeInTheDocument();
-    expect(screen.getByTestId("unread-count")).toHaveTextContent("2");
+    expect(screen.getByTestId("unread-count")).toHaveTextContent("1");
     hooks.handler?.({
       kind: "notification-received",
       notification: notification(3, "checkin.committed", false, "New check-in"),
     } as StudioEvent);
     expect(screen.getAllByText("New check-in")).toHaveLength(1);
-    expect(screen.getByTestId("unread-count")).toHaveTextContent("2");
+    expect(screen.getByTestId("unread-count")).toHaveTextContent("1");
 
     unmount();
-    expect(notificationsStreamStop).toHaveBeenCalled();
   });
 
-  it("marks one/all notifications read and updates unread state", async () => {
-    render(<NotificationInbox connection={connection} authenticated />);
+  it("marks one/all notifications read and updates unread state through the callback", async () => {
+    render(<InboxHarness />);
     const summary = await screen.findByText("Issue #2 updated");
+    await waitFor(() => {
+      expect(screen.getByTestId("unread-count")).toHaveTextContent("1");
+    });
     const item = summary.closest("li");
     expect(item).not.toBeNull();
     fireEvent.click(within(item as HTMLElement).getByRole("button", { name: "Mark read" }));
@@ -142,7 +163,7 @@ describe("NotificationInbox live stream, filters, and read-state UX", () => {
       unreadCount: 50,
       unreadCountCapped: false,
     });
-    render(<NotificationInbox connection={connection} authenticated />);
+    render(<InboxHarness />);
     await screen.findByText("Issue 50");
     expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Read filter"), { target: { value: "unread" } });
@@ -175,23 +196,20 @@ describe("NotificationInbox live stream, filters, and read-state UX", () => {
     expect(await screen.findByText("No matching notifications")).toBeInTheDocument();
   });
 
-  it("surfaces reconnect, unauthorized, list RBAC, and stream-start errors deterministically", async () => {
-    vi.mocked(notificationsStreamStart).mockRejectedValueOnce({
-      code: "forbidden",
-      message: "stream forbidden",
-    });
-    const { unmount } = render(
-      <NotificationInbox connection={connection} authenticated />,
+  it("surfaces shared stream errors, reconnect, unauthorized, and list RBAC deterministically", async () => {
+    const first = render(
+      <InboxHarness
+        streamError={{ code: "forbidden", message: "The live notification stream could not start." }}
+      />,
     );
-    expect(await screen.findByText(/Live stream offline/)).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("You do not have permission");
-    unmount();
+    expect(await screen.findByRole("alert")).toHaveTextContent("forbidden");
+    first.unmount();
 
     vi.mocked(notificationsList).mockRejectedValueOnce({
       code: "forbidden",
       message: "notifications:read required",
     });
-    const second = render(<NotificationInbox connection={connection} authenticated />);
+    const second = render(<InboxHarness />);
     expect(await screen.findByRole("alert")).toHaveTextContent("forbidden");
     expect(screen.getByRole("alert")).toHaveTextContent("permission to read notifications");
     second.unmount();
@@ -201,7 +219,7 @@ describe("NotificationInbox live stream, filters, and read-state UX", () => {
       unreadCount: 0,
       unreadCountCapped: false,
     });
-    render(<NotificationInbox connection={connection} authenticated />);
+    render(<InboxHarness />);
     await screen.findByText("No notifications yet");
     hooks.handler?.({
       kind: "notification-stream-state",
@@ -226,6 +244,5 @@ describe("NotificationInbox live stream, filters, and read-state UX", () => {
     render(<NotificationInbox connection={connection} authenticated={false} />);
     expect(screen.getByText("Sign in to view notifications")).toBeInTheDocument();
     expect(notificationsList).not.toHaveBeenCalled();
-    expect(notificationsStreamStart).not.toHaveBeenCalled();
   });
 });

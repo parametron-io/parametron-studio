@@ -7,6 +7,7 @@ vi.mock("./lib/ipc", () => ({
   authStatus: vi.fn(),
   authLogin: vi.fn(),
   authLogout: vi.fn(),
+  authValidateSession: vi.fn(),
 }));
 
 vi.mock("./lib/browse", () => ({
@@ -74,7 +75,7 @@ vi.mock("./lib/cad", () => ({
 import { App } from "./App";
 import { diagnosticsExport } from "./lib/diagnostics";
 import { browseProjects, browseRepositories, browseTree } from "./lib/browse";
-import { authLogin, authLogout, authStatus, onStudioEvent } from "./lib/ipc";
+import { authLogin, authLogout, authStatus, authValidateSession, onStudioEvent, type StudioEvent } from "./lib/ipc";
 import { notificationsList, notificationsStreamStart, notificationsStreamStop } from "./lib/notifications";
 import { pullRequestsList, workItemsList } from "./lib/workflow";
 import { workspaceLoad } from "./lib/workspace";
@@ -83,6 +84,7 @@ import { THEME_STORAGE_KEY } from "./theme/theme";
 const mockedAuthStatus = vi.mocked(authStatus);
 const mockedAuthLogin = vi.mocked(authLogin);
 const mockedAuthLogout = vi.mocked(authLogout);
+const mockedAuthValidateSession = vi.mocked(authValidateSession);
 const mockedOnStudioEvent = vi.mocked(onStudioEvent);
 const mockedBrowseProjects = vi.mocked(browseProjects);
 const mockedBrowseRepositories = vi.mocked(browseRepositories);
@@ -93,6 +95,30 @@ const mockedNotificationsStreamStart = vi.mocked(notificationsStreamStart);
 const mockedNotificationsStreamStop = vi.mocked(notificationsStreamStop);
 const mockedWorkItemsList = vi.mocked(workItemsList);
 const mockedPullRequestsList = vi.mocked(pullRequestsList);
+
+const eventHandlers: Array<(event: StudioEvent) => void> = [];
+
+function emitStudioEvent(event: StudioEvent) {
+  for (const handler of [...eventHandlers]) {
+    handler(event);
+  }
+}
+
+function inboxNotification(id: number, summary: string) {
+  return {
+    id,
+    projectId: 1,
+    repoId: 7,
+    recipientUserId: 1,
+    eventType: "checkin.committed",
+    actorId: 2,
+    targetType: "work_item",
+    targetId: "1",
+    summaryPayload: { summary },
+    isRead: false,
+    createdAt: "now",
+  };
+}
 
 const alice = {
   id: 1,
@@ -137,8 +163,24 @@ describe("App shell and PDM connection/auth boundary", () => {
     window.localStorage.clear();
     window.history.replaceState(null, "", "/");
     vi.clearAllMocks();
-    mockedOnStudioEvent.mockResolvedValue(() => undefined);
+    eventHandlers.length = 0;
+    mockedOnStudioEvent.mockImplementation(async (handler) => {
+      eventHandlers.push(handler);
+      return () => {
+        const index = eventHandlers.indexOf(handler);
+        if (index >= 0) {
+          eventHandlers.splice(index, 1);
+        }
+      };
+    });
     mockedAuthStatus.mockResolvedValue({
+      authenticated: true,
+      baseUrl: "http://127.0.0.1:8080",
+      user: alice,
+      tokenKind: "session",
+      expiresAt: "2099-01-01T00:00:00Z",
+    });
+    mockedAuthValidateSession.mockResolvedValue({
       authenticated: true,
       baseUrl: "http://127.0.0.1:8080",
       user: alice,
@@ -202,6 +244,10 @@ describe("App shell and PDM connection/auth boundary", () => {
       "href",
       "#studio-main",
     );
+    const settingsButton = screen.getByRole("button", { name: "Settings" });
+    const gearPath = settingsButton.querySelector("path")?.getAttribute("d") ?? "";
+    expect(gearPath).toContain("19.4 15");
+    expect(gearPath).not.toContain("M10 2.8v1.6");
   });
 
   it("navigates projects to project to repository with scoped existing features", async () => {
@@ -266,11 +312,13 @@ describe("App shell and PDM connection/auth boundary", () => {
     expect(window.localStorage.getItem("parametron-studio:connection")).toContain(
       "https://pdm.example.test",
     );
+    expect(await screen.findByRole("heading", { name: "Projects" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
 
     fireEvent.change(screen.getByLabelText("Username"), { target: { value: "alice" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "secret" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByText(/Signed in as/)).toHaveTextContent("alice");
+    expect(await screen.findByRole("heading", { name: "Projects" })).toBeVisible();
     expect(mockedAuthLogin).toHaveBeenCalledWith({
       connection: expect.objectContaining({
         baseUrl: "https://pdm.example.test",
@@ -281,6 +329,8 @@ describe("App shell and PDM connection/auth boundary", () => {
     });
     expect(window.localStorage.getItem("parametron-studio:connection")).not.toContain("secret");
 
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(await screen.findByText(/Signed in as/)).toHaveTextContent("alice");
     fireEvent.click(screen.getByRole("button", { name: "Export diagnostics" }));
     await waitFor(() => {
       expect(diagnosticsExport).toHaveBeenCalledWith({});
@@ -304,39 +354,162 @@ describe("App shell and PDM connection/auth boundary", () => {
     });
   });
 
-  it("shows notifications unread count and opens the existing inbox", async () => {
+  it("starts one notification stream at App level, shows live unread count and does not double count", async () => {
     mockedNotificationsList.mockResolvedValue({
       notifications: [],
       unreadCount: 4,
       unreadCountCapped: false,
     });
-    render(<App />);
+    const { unmount } = render(<App />);
     expect(await screen.findByTestId("notifications-unread-badge")).toHaveTextContent("4");
+    expect(mockedNotificationsStreamStart).toHaveBeenCalledTimes(1);
+
     fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
     expect(await screen.findByRole("heading", { name: "Notifications" })).toBeVisible();
     expect(await screen.findByText("No notifications yet")).toBeInTheDocument();
     expect(screen.getByTestId("unread-count")).toHaveTextContent("4");
+    expect(mockedNotificationsStreamStart).toHaveBeenCalledTimes(1);
+
+    emitStudioEvent({
+      kind: "notification-received",
+      notification: inboxNotification(11, "Live check-in"),
+    });
+    emitStudioEvent({
+      kind: "notification-received",
+      notification: inboxNotification(11, "Live check-in"),
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("notifications-unread-badge")).toHaveTextContent("5");
+    });
+    expect(screen.getAllByText("Live check-in")).toHaveLength(1);
+    expect(screen.getByTestId("unread-count")).toHaveTextContent("5");
+
+    unmount();
+    expect(mockedNotificationsStreamStop).toHaveBeenCalled();
   });
 
-  it("reports PDM offline and session-expired status from connection checks", async () => {
-    const first = render(<App />);
+  it("validates the real server connection on startup, focus, interval and network failures without clearing the session", async () => {
+    const intervalSpy = vi.spyOn(window, "setInterval");
+    render(<App />);
     expect(await screen.findByText("PDM connected")).toBeInTheDocument();
-    fireEvent(window, new Event("offline"));
-    expect(await screen.findByText("PDM offline")).toBeInTheDocument();
-    expect(await screen.findByText(/You are offline/)).toBeInTheDocument();
-    fireEvent(window, new Event("online"));
-    await waitFor(() => {
-      expect(screen.getByText("PDM connected")).toBeInTheDocument();
-    });
-    first.unmount();
+    expect(mockedAuthValidateSession).toHaveBeenCalledWith(
+      expect.objectContaining({ baseUrl: "http://127.0.0.1:8080" }),
+    );
+    expect(intervalSpy).toHaveBeenCalledWith(expect.any(Function), 60000);
 
+    mockedAuthValidateSession.mockRejectedValueOnce({
+      code: "connect_failed",
+      message: "connection refused",
+    });
+    fireEvent(window, new Event("focus"));
+    expect(await screen.findByText("PDM offline")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Profile: alice" })).toBeInTheDocument();
+
+    mockedAuthValidateSession.mockResolvedValueOnce({
+      authenticated: true,
+      baseUrl: "http://127.0.0.1:8080",
+      user: alice,
+      tokenKind: "session",
+      expiresAt: "2099-01-01T00:00:00Z",
+    });
+    fireEvent(window, new Event("focus"));
+    expect(await screen.findByText("PDM connected")).toBeInTheDocument();
+    intervalSpy.mockRestore();
+  });
+
+  it("updates status immediately when any feature request reports a network error", async () => {
+    mockedBrowseProjects.mockRejectedValueOnce({
+      code: "connect_failed",
+      message: "connection refused",
+    });
+    render(<App />);
+    expect(await screen.findByText("PDM offline")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Profile: alice" })).toBeInTheDocument();
+  });
+
+  it("maps wrong password to signed out and session expiry to session expired from error codes", async () => {
     mockedAuthStatus.mockResolvedValue({
       authenticated: false,
       baseUrl: "http://127.0.0.1:8080",
-      reason: "session_expired",
+      reason: "logged_out",
+    });
+    const first = render(<App />);
+    expect(await screen.findByText("PDM signed out")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "alice" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "wrong" } });
+    mockedAuthLogin.mockRejectedValueOnce({
+      code: "invalid_credentials",
+      message: "invalid credentials",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("invalid credentials");
+    expect(screen.getByText("PDM signed out")).toBeInTheDocument();
+    expect(screen.queryByText("PDM offline")).not.toBeInTheDocument();
+    first.unmount();
+
+    mockedAuthStatus.mockResolvedValue({
+      authenticated: true,
+      baseUrl: "http://127.0.0.1:8080",
+      user: alice,
+      tokenKind: "session",
+      expiresAt: "2099-01-01T00:00:00Z",
+    });
+    mockedAuthValidateSession.mockResolvedValueOnce({
+      authenticated: false,
+      baseUrl: "http://127.0.0.1:8080",
+      reason: "unauthorized",
     });
     render(<App />);
     expect(await screen.findByText("PDM session expired")).toBeInTheDocument();
+  });
+
+  it("returns to Projects and blocks old history when the server address or user changes", async () => {
+    const first = render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open project Alpha" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open repository Part" }));
+    expect(await screen.findByRole("heading", { name: "Part" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.change(screen.getByLabelText("PDM server URL"), {
+      target: { value: "https://other.example.test" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Apply connection" }));
+    expect(await screen.findByRole("heading", { name: "Projects" })).toBeVisible();
+    window.history.back();
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Projects" })).toBeVisible();
+    });
+    expect(screen.queryByRole("heading", { name: "Part" })).not.toBeInTheDocument();
+    first.unmount();
+
+    window.history.replaceState(null, "", "/");
+    mockedAuthStatus.mockResolvedValue({
+      authenticated: true,
+      baseUrl: "http://127.0.0.1:8080",
+      user: alice,
+      tokenKind: "session",
+      expiresAt: "2099-01-01T00:00:00Z",
+    });
+    mockedAuthValidateSession.mockResolvedValue({
+      authenticated: true,
+      baseUrl: "http://127.0.0.1:8080",
+      user: alice,
+      tokenKind: "session",
+      expiresAt: "2099-01-01T00:00:00Z",
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open project Alpha" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open repository Part" }));
+    expect(await screen.findByRole("heading", { name: "Part" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Profile: alice" }));
+    const dialog = await screen.findByRole("dialog", { name: "Profile" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Sign out" }));
+    expect(await screen.findByRole("heading", { name: "Projects" })).toBeVisible();
+    window.history.back();
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Projects" })).toBeVisible();
+    });
+    expect(screen.queryByRole("heading", { name: "Part" })).not.toBeInTheDocument();
   });
 
   it("supports back via button, keyboard and mouse back button with heading focus", async () => {

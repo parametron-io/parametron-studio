@@ -24,6 +24,7 @@ import {
   type BrowseTreeResponse,
 } from "../../lib/browse";
 import { reportFrontendError } from "../../lib/diagnostics";
+import { reportNetworkError } from "../../lib/requestStatus";
 import type { AuthConnectionRequest } from "../../lib/ipc";
 import "./browser.css";
 
@@ -91,6 +92,7 @@ function saveSelection(selection: BrowserSelection) {
 
 function describeError(error: unknown, fallback: string): BrowserErrorView {
   reportFrontendError("browse", error);
+  reportNetworkError(error);
   let rawCode = "unknown";
   let rawMessage = error instanceof Error ? error.message : fallback;
   if (typeof error === "object" && error !== null) {

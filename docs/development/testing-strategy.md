@@ -116,12 +116,21 @@ The default suite is hermetic with no external services:
   missing/relative workspace errors; IPC/frontend tests cover CAD DTOs/wrappers
   and WorkspacePanel Open in CAD/CAD settings.
 - Shell/navigation tests (`App.test.tsx`): top bar/brand/breadcrumb, PDM
-  connected/offline/session-expired status, no dead search/technical backend
-  text, Projects → project → repository navigation with scoped existing
-  Files/Workspace/Work items & pull requests features (no repeated
-  project/repository selectors), Settings connection/login/diagnostics,
-  profile theme/sign-out, notifications unread badge + inbox, back via button/
-  Alt+Left/mouse back button and heading/skip-link focus.
+  connected/offline/signed-out/session-expired status from real validation and
+  typed error codes, startup/focus/interval validation, immediate offline on
+  request network failures without clearing session, wrong-password not
+  offline, no dead search/technical backend text, Projects → project →
+  repository navigation with scoped existing Files/Workspace/Work items &
+  pull requests features (no repeated project/repository selectors), Settings
+  connection/login/diagnostics, profile theme/sign-out, notifications single
+  App-level stream + live unread count + dedup, server/user context reset with
+  blocked old history, back via button/Alt+Left/mouse back button and
+  heading/skip-link focus, gear Settings icon.
+- Workspace scope/mismatch tests (`WorkspacePanel.test.tsx`): scoped checkout
+  requests the selected repository; a folder loaded with another repoId shows
+  `This folder belongs to <project>/<repo>`, hides files/check-in/append/
+  heartbeat/release/transfer/cleanup/Open in CAD, disables checkout, and allows
+  loading another matching folder.
 - Theme/UI foundation tests: `theme.test.tsx` covers System/Dark/Light
   resolution, live system changes, localStorage persistence across remount and
   invalid stored-value fallback; `ui.test.tsx` covers Button/Input/EmptyState/

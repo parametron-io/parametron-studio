@@ -31,6 +31,29 @@ reachable in repositories.
   pull requests (`WorkItemsWorkspace`). Each feature accepts an optional
   repository scope, skips its own project/repository selectors, and operates
   against the selected repository.
+- `WorkspacePanel` rejects a loaded folder whose `metadata.repoId` differs
+  from the scoped repository: it shows `This folder belongs to
+  <project>/<repo>`, hides files and all operations (check-in, append,
+  heartbeat, release, transfer, cleanup, Open in CAD), disables checkout, and
+  keeps the folder input/Load workspace available so another folder can be
+  chosen (actions also guard against invocation).
+- Server status is the real PDM connection state (`checking`, `connected`,
+  `offline`, `signed_out`, `session_expired`). Startup validates local auth
+  with `auth_validate_session` when authenticated; window focus,
+  visibilitychange and a 60 s interval revalidate; transport failures from any
+  feature request broadcast a typed network-error event and immediately set
+  offline without clearing the local session. Status mapping uses typed error
+  codes (`invalid_credentials` and signed-out states are not offline; session
+  codes map to session expired), never error-message regexes.
+- The notification SSE stream is started/stopped once at App level while
+  authenticated; App owns the unread count (deduplicating notification ids)
+  and exposes it in the top bar on every page. `NotificationInbox` listens to
+  the same stream events and is controlled by App unread props/callback, so the
+  same notification never increments twice.
+- Server address or authenticated user changes reset navigation to Projects,
+  replacing the current history entry and tagging history entries with the
+  connection/user context so Back cannot reopen a project/repository from the
+  previous server/user.
 - Profile menu (shared `Dialog`) contains user name, theme choice, and sign
   out. Connection/login controls and diagnostics export move to Settings;
   technical credential-store prose and local backend version text are removed

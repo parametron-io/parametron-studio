@@ -1,10 +1,9 @@
 import markOnDark from "../assets/brand/parametron-mark-on-dark.svg";
 import markOnLight from "../assets/brand/parametron-mark-on-light.svg";
+import type { ServerStatus } from "../lib/requestStatus";
 import { catalogue } from "../ui";
 import type { AppRoute } from "./route";
 import { BackIcon, BellIcon, SettingsIcon, UserIcon } from "./ShellIcons";
-
-export type ServerStatus = "connected" | "offline" | "session_expired";
 
 export interface TopBarProps {
   route: AppRoute;
@@ -22,8 +21,10 @@ export interface TopBarProps {
 }
 
 const STATUS_LABELS: Record<ServerStatus, string> = {
+  checking: catalogue.server.checking,
   connected: catalogue.server.connected,
   offline: catalogue.server.offline,
+  signed_out: catalogue.server.signedOut,
   session_expired: catalogue.server.sessionExpired,
 };
 

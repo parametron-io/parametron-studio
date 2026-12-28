@@ -447,6 +447,62 @@ describe("WorkspacePanel checkout, check-in, and lock workflows", () => {
     });
   });
 
+  it("hides files and operations and disables checkout when the loaded folder belongs to another repository", async () => {
+    vi.mocked(workspaceLoad).mockResolvedValueOnce({
+      exists: true,
+      metadata: { ...metadata, repoId: 99, projectSlug: "beta", repoSlug: "other" },
+      changes: [],
+      lockState: {
+        hasLockGroup: true,
+        lockGroupId: "group-1",
+        expiresAt: "2099-01-01T00:00:00Z",
+        expired: false,
+      },
+    });
+    render(
+      <WorkspacePanel
+        connection={connection}
+        authenticated
+        repositoryScope={{ projectSlug: "alpha", repository: repositories[0] }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Load workspace" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This folder belongs to beta/other",
+    );
+    expect(screen.getByRole("button", { name: "Checkout" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Check in" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Append locks" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Heartbeat locks" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Release locks" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Transfer lock" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clean up metadata" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open in CAD" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Workspace state")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Workspace folder")).toBeInTheDocument();
+
+    vi.mocked(workspaceLoad).mockResolvedValueOnce({
+      exists: true,
+      metadata,
+      changes: [],
+      lockState: {
+        hasLockGroup: true,
+        lockGroupId: "group-1",
+        expiresAt: "2099-01-01T00:00:00Z",
+        expired: false,
+      },
+    });
+    fireEvent.change(screen.getByLabelText("Workspace folder"), {
+      target: { value: "/tmp/other-workspace" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Load workspace" }));
+    expect(await screen.findByText("Workspace state")).toBeInTheDocument();
+    expect(screen.queryByText(/This folder belongs to/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Checkout" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Check in" })).toBeInTheDocument();
+  });
+
   it("shows a sign-in prompt when unauthenticated", () => {
     render(<WorkspacePanel connection={connection} authenticated={false} />);
     expect(screen.getByText("Sign in to manage PDM workspaces")).toBeInTheDocument();
