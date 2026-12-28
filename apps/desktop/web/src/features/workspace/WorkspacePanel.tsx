@@ -159,15 +159,19 @@ function formatExpiry(value: string | undefined): string {
 export interface WorkspacePanelProps {
   connection: AuthConnectionRequest;
   authenticated: boolean;
+  repositoryScope?: {
+    projectSlug: string;
+    repository: BrowseRepository;
+  };
 }
 
-export function WorkspacePanel({ connection, authenticated }: WorkspacePanelProps) {
+export function WorkspacePanel({ connection, authenticated, repositoryScope }: WorkspacePanelProps) {
   const [workspaceRoot, setWorkspaceRoot] = useState<string>(() => loadWorkspaceRoot());
   const [projects, setProjects] = useState<BrowseProject[]>([]);
   const [repositories, setRepositories] = useState<BrowseRepository[]>([]);
-  const [projectSlug, setProjectSlug] = useState("");
-  const [repoSlug, setRepoSlug] = useState("");
-  const [branch, setBranch] = useState("");
+  const [projectSlug, setProjectSlug] = useState(repositoryScope?.projectSlug ?? "");
+  const [repoSlug, setRepoSlug] = useState(repositoryScope?.repository.slug ?? "");
+  const [branch, setBranch] = useState(repositoryScope?.repository.defaultBranch ?? "");
   const [scope, setScope] = useState("file");
   const [pathsInput, setPathsInput] = useState("");
   const [partial, setPartial] = useState(false);
@@ -197,7 +201,7 @@ export function WorkspacePanel({ connection, authenticated }: WorkspacePanelProp
   }, [workspaceRoot]);
 
   useEffect(() => {
-    if (!authenticated || !connection.baseUrl) {
+    if (!authenticated || !connection.baseUrl || repositoryScope) {
       setProjects([]);
       return;
     }
@@ -222,9 +226,13 @@ export function WorkspacePanel({ connection, authenticated }: WorkspacePanelProp
     return () => {
       active = false;
     };
-  }, [authenticated, connection]);
+  }, [authenticated, connection, repositoryScope]);
 
   useEffect(() => {
+    if (repositoryScope) {
+      setRepositories([repositoryScope.repository]);
+      return;
+    }
     if (!authenticated || !connection.baseUrl || !projectSlug) {
       setRepositories([]);
       return;
@@ -255,11 +263,11 @@ export function WorkspacePanel({ connection, authenticated }: WorkspacePanelProp
     return () => {
       active = false;
     };
-  }, [authenticated, connection, projectSlug]);
+  }, [authenticated, connection, projectSlug, repositoryScope]);
 
   const selectedRepo = useMemo(
-    () => repositories.find((repo) => repo.slug === repoSlug) ?? null,
-    [repositories, repoSlug],
+    () => repositoryScope?.repository ?? repositories.find((repo) => repo.slug === repoSlug) ?? null,
+    [repositoryScope, repositories, repoSlug],
   );
   const metadata: WorkspaceMetadataIpc | null = snapshot?.exists
     ? (snapshot.metadata ?? null)
@@ -521,52 +529,56 @@ export function WorkspacePanel({ connection, authenticated }: WorkspacePanelProp
           >
             Load workspace
           </button>
-          <label className="workspace-field">
-            <span>Project</span>
-            <select
-              aria-label="Workspace project"
-              value={projectSlug}
-              disabled={projects.length === 0}
-              onChange={(event) => {
-                setProjectSlug(event.target.value);
-                setRepoSlug("");
-                setBranch("");
-              }}
-            >
-              {projects.length === 0 ? (
-                <option value="">No projects</option>
-              ) : (
-                projects.map((project) => (
-                  <option key={project.id} value={project.slug}>
-                    {project.slug}
-                  </option>
-                ))
-              )}
-            </select>
-          </label>
-          <label className="workspace-field">
-            <span>Repository</span>
-            <select
-              aria-label="Workspace repository"
-              value={repoSlug}
-              disabled={repositories.length === 0}
-              onChange={(event) => {
-                setRepoSlug(event.target.value);
-                const repo = repositories.find((item) => item.slug === event.target.value);
-                setBranch(repo?.defaultBranch ?? "");
-              }}
-            >
-              {repositories.length === 0 ? (
-                <option value="">No repositories</option>
-              ) : (
-                repositories.map((repo) => (
-                  <option key={repo.id} value={repo.slug}>
-                    {repo.slug}
-                  </option>
-                ))
-              )}
-            </select>
-          </label>
+          {!repositoryScope && (
+            <>
+              <label className="workspace-field">
+                <span>Project</span>
+                <select
+                  aria-label="Workspace project"
+                  value={projectSlug}
+                  disabled={projects.length === 0}
+                  onChange={(event) => {
+                    setProjectSlug(event.target.value);
+                    setRepoSlug("");
+                    setBranch("");
+                  }}
+                >
+                  {projects.length === 0 ? (
+                    <option value="">No projects</option>
+                  ) : (
+                    projects.map((project) => (
+                      <option key={project.id} value={project.slug}>
+                        {project.slug}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </label>
+              <label className="workspace-field">
+                <span>Repository</span>
+                <select
+                  aria-label="Workspace repository"
+                  value={repoSlug}
+                  disabled={repositories.length === 0}
+                  onChange={(event) => {
+                    setRepoSlug(event.target.value);
+                    const repo = repositories.find((item) => item.slug === event.target.value);
+                    setBranch(repo?.defaultBranch ?? "");
+                  }}
+                >
+                  {repositories.length === 0 ? (
+                    <option value="">No repositories</option>
+                  ) : (
+                    repositories.map((repo) => (
+                      <option key={repo.id} value={repo.slug}>
+                        {repo.slug}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </label>
+            </>
+          )}
           <label className="workspace-field">
             <span>Branch</span>
             <input

@@ -1,0 +1,184 @@
+import markOnDark from "../assets/brand/parametron-mark-on-dark.svg";
+import markOnLight from "../assets/brand/parametron-mark-on-light.svg";
+import { catalogue } from "../ui";
+import type { AppRoute } from "./route";
+import { BackIcon, BellIcon, SettingsIcon, UserIcon } from "./ShellIcons";
+
+export type ServerStatus = "connected" | "offline" | "session_expired";
+
+export interface TopBarProps {
+  route: AppRoute;
+  serverStatus: ServerStatus;
+  unreadCount: number;
+  unreadCountCapped: boolean;
+  username: string;
+  authenticated: boolean;
+  onBack: () => void;
+  onProjects: () => void;
+  onProject: () => void;
+  onNotifications: () => void;
+  onSettings: () => void;
+  onProfile: () => void;
+}
+
+const STATUS_LABELS: Record<ServerStatus, string> = {
+  connected: catalogue.server.connected,
+  offline: catalogue.server.offline,
+  session_expired: catalogue.server.sessionExpired,
+};
+
+function initials(username: string): string {
+  const trimmed = username.trim();
+  if (!trimmed) {
+    return "?";
+  }
+  return trimmed.slice(0, 2).toUpperCase();
+}
+
+export function TopBar({
+  route,
+  serverStatus,
+  unreadCount,
+  unreadCountCapped,
+  username,
+  authenticated,
+  onBack,
+  onProjects,
+  onProject,
+  onNotifications,
+  onSettings,
+  onProfile,
+}: TopBarProps) {
+  const project = route.name === "project" || route.name === "repository" ? route.project : null;
+  const repository = route.name === "repository" ? route.repository : null;
+  const currentLabel =
+    route.name === "projects"
+      ? catalogue.nav.projects
+      : route.name === "notifications"
+        ? catalogue.nav.notifications
+        : route.name === "settings"
+          ? catalogue.nav.settings
+          : null;
+  const statusLabel = STATUS_LABELS[serverStatus];
+
+  return (
+    <header className="studio-topbar">
+      {route.name !== "projects" && (
+        <button
+          type="button"
+          className="studio-icon-button studio-back-button"
+          aria-label={catalogue.nav.back}
+          title={catalogue.nav.back}
+          onClick={onBack}
+        >
+          <BackIcon />
+        </button>
+      )}
+      <button
+        type="button"
+        className="studio-topbar-brand"
+        aria-label={catalogue.brand.wordmark}
+        onClick={onProjects}
+      >
+        <span className="studio-brand-mark" aria-hidden="true">
+          <img className="studio-brand-mark-dark" src={markOnDark} alt="" width="28" height="28" />
+          <img className="studio-brand-mark-light" src={markOnLight} alt="" width="28" height="28" />
+        </span>
+        <span className="studio-brand-name">{catalogue.brand.wordmark}</span>
+      </button>
+
+      <nav className="studio-breadcrumb" aria-label={catalogue.nav.breadcrumbLabel}>
+        {route.name === "projects" ? (
+          <span aria-current="page">{catalogue.nav.projects}</span>
+        ) : (
+          <button type="button" className="studio-breadcrumb-link" onClick={onProjects}>
+            {catalogue.nav.projects}
+          </button>
+        )}
+        {project &&
+          (repository ? (
+            <>
+              <span className="studio-breadcrumb-separator" aria-hidden="true">
+                /
+              </span>
+              <button type="button" className="studio-breadcrumb-link" onClick={onProject}>
+                {project.name}
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="studio-breadcrumb-separator" aria-hidden="true">
+                /
+              </span>
+              <span aria-current="page">{project.name}</span>
+            </>
+          ))}
+        {repository && (
+          <>
+            <span className="studio-breadcrumb-separator" aria-hidden="true">
+              /
+            </span>
+            <span aria-current="page">{repository.name}</span>
+          </>
+        )}
+        {currentLabel && route.name !== "projects" && (
+          <>
+            <span className="studio-breadcrumb-separator" aria-hidden="true">
+              /
+            </span>
+            <span aria-current="page">{currentLabel}</span>
+          </>
+        )}
+      </nav>
+
+      <div className="studio-topbar-search-slot" aria-hidden="true" />
+
+      <div className="studio-topbar-actions">
+        <div
+          className={`studio-server-status studio-server-status-${serverStatus}`}
+          role="status"
+          aria-label={`${catalogue.server.statusLabel}: ${statusLabel}`}
+        >
+          <span className="studio-server-dot" aria-hidden="true" />
+          <span>{statusLabel}</span>
+        </div>
+        <button
+          type="button"
+          className="studio-icon-button"
+          aria-label={catalogue.notifications.openLabel}
+          title={catalogue.notifications.openLabel}
+          aria-pressed={route.name === "notifications"}
+          onClick={onNotifications}
+        >
+          <BellIcon />
+          {unreadCount > 0 && (
+            <span className="studio-unread-badge" data-testid="notifications-unread-badge">
+              {unreadCount}
+              {unreadCountCapped ? "+" : ""}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          className="studio-icon-button"
+          aria-label={catalogue.nav.settings}
+          title={catalogue.nav.settings}
+          aria-pressed={route.name === "settings"}
+          onClick={onSettings}
+        >
+          <SettingsIcon />
+        </button>
+        <button
+          type="button"
+          className="studio-profile-button"
+          aria-label={authenticated && username ? `${catalogue.nav.profile}: ${username}` : catalogue.nav.profile}
+          title={authenticated && username ? username : catalogue.nav.profile}
+          aria-pressed={false}
+          onClick={onProfile}
+        >
+          {authenticated && username ? initials(username) : <UserIcon />}
+        </button>
+      </div>
+    </header>
+  );
+}

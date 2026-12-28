@@ -1,31 +1,37 @@
-/* eslint-disable react-hooks/set-state-in-effect -- auth status effects synchronize async IPC results and connection state. */
+/* eslint-disable react-hooks/set-state-in-effect -- auth/notification/history effects synchronize async IPC and browser state. */
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { ToastHost } from "./components/ToastHost";
-import { BrowserWorkspace } from "./features/browser/BrowserWorkspace";
 import { NotificationInbox } from "./features/notifications/NotificationInbox";
-import { WorkItemsWorkspace } from "./features/workflow/WorkItemsWorkspace";
-import { WorkspacePanel } from "./features/workspace/WorkspacePanel";
 import { diagnosticsExport, reportFrontendError } from "./lib/diagnostics";
+import { notificationsList } from "./lib/notifications";
 import { showToast } from "./lib/toast";
-import { catalogue, ThemeSwitcher } from "./ui";
-import { useTheme } from "./theme/useTheme";
-import markOnDark from "./assets/brand/parametron-mark-on-dark.svg";
-import markOnLight from "./assets/brand/parametron-mark-on-light.svg";
 import {
   authLogin,
   authLogout,
   authStatus,
   onStudioEvent,
-  ping,
   type AuthConnectionRequest,
   type AuthStatusResponse,
-  type PingResponse,
 } from "./lib/ipc";
+import { ProfileDialog } from "./shell/ProfileDialog";
+import { ProjectPage } from "./shell/ProjectPage";
+import { ProjectsPage } from "./shell/ProjectsPage";
+import { RepositoryPage } from "./shell/RepositoryPage";
+import { SettingsView } from "./shell/SettingsView";
+import { TopBar, type ServerStatus } from "./shell/TopBar";
+import {
+  routeFromHistoryState,
+  type AppRoute,
+  type RepositorySection,
+} from "./shell/route";
+import { useTheme } from "./theme/useTheme";
+import { catalogue } from "./ui";
 import "./styles/fonts.css";
 import "./styles/tokens.css";
 import "./ui/ui.css";
 import "./App.css";
+import "./shell/shell.css";
 
 const CONNECTION_STORAGE_KEY = "parametron-studio:connection";
 const DEFAULT_CONNECTION: AuthConnectionRequest = {
@@ -34,10 +40,13 @@ const DEFAULT_CONNECTION: AuthConnectionRequest = {
   requestTimeoutMs: 15000,
 };
 
-type BackendState =
-  | { phase: "checking" }
-  | { phase: "ready"; response: PingResponse }
-  | { phase: "error"; message: string };
+const SESSION_EXPIRED_REASONS = new Set([
+  "session_expired",
+  "unauthorized",
+  "token_revoked",
+  "invalid_stored_credential",
+  "bootstrap_token_rejected",
+]);
 
 function loadConnection(): AuthConnectionRequest {
   try {
@@ -81,12 +90,31 @@ function connectionError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function deriveServerStatus(
+  online: boolean,
+  auth: AuthStatusResponse | null,
+  authError: string | null,
+): ServerStatus {
+  if (!online) {
+    return "offline";
+  }
+  if (auth?.reason && SESSION_EXPIRED_REASONS.has(auth.reason)) {
+    return "session_expired";
+  }
+  if (authError) {
+    if (/session|unauthor|expired|revoked/i.test(authError)) {
+      return "session_expired";
+    }
+    return "offline";
+  }
+  return auth?.authenticated ? "connected" : "offline";
+}
+
 export function App() {
   const { preference: themePreference, setPreference: setThemePreference } = useTheme();
-  const [view, setView] = useState<
-    "browser" | "workspace" | "notifications" | "work_items"
-  >("browser");
-  const [backend, setBackend] = useState<BackendState>({ phase: "checking" });
+  const [route, setRoute] = useState<AppRoute>(() =>
+    routeFromHistoryState(typeof window === "undefined" ? null : window.history.state),
+  );
   const [connection, setConnection] = useState<AuthConnectionRequest>(() => loadConnection());
   const [draftConnection, setDraftConnection] = useState<AuthConnectionRequest>(() =>
     loadConnection(),
@@ -97,40 +125,65 @@ export function App() {
   const [password, setPassword] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
   const [diagnosticsBusy, setDiagnosticsBusy] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [unreadCountCapped, setUnreadCountCapped] = useState(false);
   const [online, setOnline] = useState(() =>
     typeof navigator === "undefined" ? true : navigator.onLine,
   );
   const mainHeadingRef = useRef<HTMLHeadingElement>(null);
+  const routeFocusKey =
+    route.name === "repository"
+      ? `repository:${route.repository.id}`
+      : route.name === "project"
+        ? `project:${route.project.id}`
+        : route.name;
 
   useEffect(() => {
-    let active = true;
-    ping("web")
-      .then((response) => {
-        if (active) {
-          setBackend({ phase: "ready", response });
-        }
-      })
-      .catch((error: unknown) => {
-        if (active) {
-          setBackend({
-            phase: "error",
-            message: error instanceof Error ? error.message : String(error),
-          });
-          reportFrontendError("backend-ping", error);
-        }
-      });
+    if (typeof window === "undefined") {
+      return;
+    }
+    if (!window.history.state || typeof window.history.state !== "object") {
+      window.history.replaceState({ studioRoute: route }, "");
+    }
+  }, [route]);
 
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+    const onPopState = () => setRoute(routeFromHistoryState(window.history.state));
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.altKey && event.key === "ArrowLeft") || event.key === "BrowserBack") {
+        const current = routeFromHistoryState(window.history.state);
+        if (current.name !== "projects" && window.history.length > 1) {
+          event.preventDefault();
+          window.history.back();
+        }
+      }
+    };
+    const onMouseUp = (event: MouseEvent) => {
+      if (event.button === 3) {
+        const current = routeFromHistoryState(window.history.state);
+        if (current.name !== "projects" && window.history.length > 1) {
+          event.preventDefault();
+          window.history.back();
+        }
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("mouseup", onMouseUp);
     return () => {
-      active = false;
+      window.removeEventListener("popstate", onPopState);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("mouseup", onMouseUp);
     };
   }, []);
 
   useEffect(() => {
-    const focusHeading = () => {
-      mainHeadingRef.current?.focus({ preventScroll: true });
-    };
-    focusHeading();
-  }, [view]);
+    mainHeadingRef.current?.focus({ preventScroll: true });
+  }, [routeFocusKey]);
 
   useEffect(() => {
     const onOnline = () => setOnline(true);
@@ -141,37 +194,6 @@ export function App() {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
-  }, []);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
-        return;
-      }
-      const target = event.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT" ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      const shortcuts: Record<string, "browser" | "workspace" | "notifications" | "work_items"> = {
-        "1": "browser",
-        "2": "workspace",
-        "3": "notifications",
-        "4": "work_items",
-      };
-      const nextView = shortcuts[event.key];
-      if (nextView) {
-        event.preventDefault();
-        setView(nextView);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
   useEffect(() => {
@@ -219,6 +241,8 @@ export function App() {
               reportFrontendError("auth-event", error);
             }
           });
+      } else if (event.kind === "notification-received" && !event.notification.isRead) {
+        setUnreadCount((value) => value + 1);
       }
     }).catch(() => undefined);
     return () => {
@@ -231,6 +255,61 @@ export function App() {
     };
   }, [connection]);
 
+  const authenticated = Boolean(auth?.authenticated);
+
+  useEffect(() => {
+    let active = true;
+    if (!authenticated || !connection.baseUrl) {
+      setUnreadCount(0);
+      setUnreadCountCapped(false);
+      return;
+    }
+    Promise.resolve(notificationsList({ connection, limit: 1 }))
+      .then((response) => {
+        if (!active || !response) {
+          return;
+        }
+        setUnreadCount(response.unreadCount);
+        setUnreadCountCapped(response.unreadCountCapped);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [authenticated, connection]);
+
+  const navigate = (next: AppRoute) => {
+    if (typeof window !== "undefined") {
+      window.history.pushState({ studioRoute: next }, "");
+    }
+    setRoute(next);
+  };
+
+  const replaceRepositorySection = (section: RepositorySection) => {
+    if (route.name !== "repository") {
+      return;
+    }
+    const next: AppRoute = { ...route, section };
+    if (typeof window !== "undefined") {
+      window.history.replaceState({ studioRoute: next }, "");
+    }
+    setRoute(next);
+  };
+
+  const goBack = () => {
+    if (typeof window !== "undefined" && window.history.length > 1) {
+      window.history.back();
+      return;
+    }
+    if (route.name === "repository") {
+      navigate({ name: "project", project: route.project });
+    } else if (route.name === "project") {
+      navigate({ name: "projects" });
+    } else {
+      navigate({ name: "projects" });
+    }
+  };
+
   const applyConnection = (event: FormEvent) => {
     event.preventDefault();
     const normalized: AuthConnectionRequest = {
@@ -241,7 +320,7 @@ export function App() {
     saveConnection(normalized);
     setConnection(normalized);
     setAuthError(null);
-    showToast("PDM connection settings applied.", "success");
+    showToast(catalogue.settings.connectionApplied, "success");
   };
 
   const submitLogin = async (event: FormEvent) => {
@@ -252,7 +331,7 @@ export function App() {
       const status = await authLogin({ connection, username, password });
       setAuth(status);
       setPassword("");
-      showToast("Signed in successfully.", "success");
+      showToast(catalogue.settings.signedInSuccess, "success");
     } catch (error: unknown) {
       setAuthError(connectionError(error));
       reportFrontendError("auth-login", error);
@@ -268,7 +347,8 @@ export function App() {
       const status = await authLogout(connection);
       setAuth(status);
       setPassword("");
-      showToast("Signed out.", "info");
+      setProfileOpen(false);
+      showToast(catalogue.settings.signedOut, "info");
     } catch (error: unknown) {
       setAuthError(connectionError(error));
       reportFrontendError("auth-logout", error);
@@ -281,7 +361,10 @@ export function App() {
     setDiagnosticsBusy(true);
     try {
       const result = await diagnosticsExport({});
-      showToast(`Diagnostics exported (${result.entries} entries): ${result.path}`, "success");
+      showToast(
+        `${catalogue.settings.diagnosticsExported} (${result.entries} entries): ${result.path}`,
+        "success",
+      );
     } catch (error: unknown) {
       reportFrontendError("diagnostics-export", error);
       showToast(connectionError(error), "error");
@@ -290,81 +373,54 @@ export function App() {
     }
   };
 
-  const authenticated = Boolean(auth?.authenticated);
+  const serverStatus = deriveServerStatus(online, auth, authError);
+  const usernameValue = auth?.user?.username ?? "";
+  const heading =
+    route.name === "projects"
+      ? catalogue.projects.title
+      : route.name === "project"
+        ? route.project.name
+        : route.name === "repository"
+          ? route.repository.name
+          : route.name === "notifications"
+            ? catalogue.notifications.title
+            : catalogue.settings.title;
+  const lead =
+    route.name === "projects"
+      ? catalogue.projects.lead
+      : route.name === "notifications"
+        ? catalogue.notifications.lead
+        : route.name === "settings"
+          ? catalogue.settings.lead
+          : route.name === "project"
+            ? route.project.slug
+            : route.name === "repository"
+              ? `${route.project.name} / ${route.repository.slug}`
+              : undefined;
 
   return (
     <div className="studio-shell">
       <a className="studio-skip-link" href="#studio-main">
-        Skip to main content
+        {catalogue.nav.skipToMain}
       </a>
-      <aside className="studio-sidebar" aria-label="Workspace navigation">
-        <div className="studio-brand">
-          <span className="studio-brand-mark" aria-hidden="true">
-            <img className="studio-brand-mark-dark" src={markOnDark} alt="" width="32" height="32" />
-            <img className="studio-brand-mark-light" src={markOnLight} alt="" width="32" height="32" />
-          </span>
-          <span className="studio-brand-name">{catalogue.brand.wordmark}</span>
-        </div>
-        <div className="studio-theme-slot">
-          <ThemeSwitcher preference={themePreference} onChange={setThemePreference} />
-        </div>
-        <nav className="studio-nav" aria-label="Primary">
-          <button
-            type="button"
-            className={`studio-nav-item${view === "browser" ? " studio-nav-item-active" : ""}`}
-            aria-current={view === "browser" ? "page" : undefined}
-            aria-keyshortcuts="Alt+1"
-            title="Alt+1"
-            onClick={() => setView("browser")}
-          >
-            Repository browser
-          </button>
-          <button
-            type="button"
-            className={`studio-nav-item${view === "workspace" ? " studio-nav-item-active" : ""}`}
-            aria-current={view === "workspace" ? "page" : undefined}
-            aria-keyshortcuts="Alt+2"
-            title="Alt+2"
-            onClick={() => setView("workspace")}
-          >
-            Workspace flows
-          </button>
-          <button
-            type="button"
-            className={`studio-nav-item${view === "notifications" ? " studio-nav-item-active" : ""}`}
-            aria-current={view === "notifications" ? "page" : undefined}
-            aria-keyshortcuts="Alt+3"
-            title="Alt+3"
-            onClick={() => setView("notifications")}
-          >
-            Notifications
-          </button>
-          <button
-            type="button"
-            className={`studio-nav-item${view === "work_items" ? " studio-nav-item-active" : ""}`}
-            aria-current={view === "work_items" ? "page" : undefined}
-            aria-keyshortcuts="Alt+4"
-            title="Alt+4"
-            onClick={() => setView("work_items")}
-          >
-            Work Items
-          </button>
-        </nav>
-        <div className="studio-sidebar-footer">
-          <div className="studio-sidebar-status">
-            <span className="studio-status-dot" aria-hidden="true" />
-            <span>
-              {backend.phase === "ready"
-                ? `Backend v${backend.response.version}`
-                : backend.phase === "error"
-                  ? "Backend unavailable"
-                  : "Checking backend"}
-            </span>
-          </div>
-          <span className="studio-shortcut-hint">Alt+1–4 switch views</span>
-        </div>
-      </aside>
-
+      <TopBar
+        route={route}
+        serverStatus={serverStatus}
+        unreadCount={unreadCount}
+        unreadCountCapped={unreadCountCapped}
+        username={usernameValue}
+        authenticated={authenticated}
+        onBack={goBack}
+        onProjects={() => navigate({ name: "projects" })}
+        onProject={() => {
+          if (route.name === "repository") {
+            navigate({ name: "project", project: route.project });
+          }
+        }}
+        onNotifications={() => navigate({ name: "notifications" })}
+        onSettings={() => navigate({ name: "settings" })}
+        onProfile={() => setProfileOpen(true)}
+      />
       <main className="studio-main" id="studio-main">
         {!online && (
           <div className="studio-offline-banner" role="status">
@@ -372,142 +428,85 @@ export function App() {
           </div>
         )}
         <header className="studio-header">
-          <p className="studio-eyebrow">PARAMETRON STUDIO</p>
           <h1 ref={mainHeadingRef} tabIndex={-1}>
-            {view === "browser"
-              ? "Repository browser"
-              : view === "workspace"
-                ? "Workspace checkout and locks"
-                : view === "notifications"
-                  ? "Notification inbox"
-                  : "Work Items and pull requests"}
+            {heading}
           </h1>
-          <p className="studio-lead">
-            {view === "browser"
-              ? "Read-only project, repository, file, history, and diff browsing against PDM."
-              : view === "workspace"
-                ? "Safe local workspace checkout, lock lifecycle, local change detection, and check-in against PDM."
-                : view === "notifications"
-                  ? "Live PDM Server-Sent Events notification stream, in-app inbox, filters, pagination, and read-state actions."
-                  : "WorkItem list/detail/filter views, typed field diagnostics, comments, relations, linked paths, cached attachments, and pull request review/release flows."}
-          </p>
+          {lead && <p className="studio-lead">{lead}</p>}
         </header>
 
-        <section className="studio-card studio-connection" aria-label="PDM connection and account">
-          <div className="studio-card-header">
-            <div>
-              <h2>PDM connection</h2>
-              <p>Authentication tokens stay in the Rust backend OS-secure store.</p>
-            </div>
-            <span className="studio-badge studio-badge-ready">
-              {authenticated ? "Signed in" : "Signed out"}
-            </span>
-          </div>
-
-          <form className="studio-connection-form" onSubmit={applyConnection}>
-            <label className="studio-field">
-              <span>PDM server URL</span>
-              <input
-                aria-label="PDM server URL"
-                type="url"
-                value={draftConnection.baseUrl}
-                onChange={(event) =>
-                  setDraftConnection((previous) => ({
-                    ...previous,
-                    baseUrl: event.target.value,
-                  }))
-                }
-                placeholder="https://pdm.example.com"
-              />
-            </label>
-            <label className="studio-checkbox">
-              <input
-                type="checkbox"
-                checked={Boolean(draftConnection.allowInsecureHttp)}
-                onChange={(event) =>
-                  setDraftConnection((previous) => ({
-                    ...previous,
-                    allowInsecureHttp: event.target.checked,
-                  }))
-                }
-              />
-              Allow insecure HTTP (local development only)
-            </label>
-            <button type="submit" className="studio-button">
-              Apply connection
-            </button>
-            <button
-              type="button"
-              className="studio-button studio-button-secondary"
-              disabled={diagnosticsBusy}
-              onClick={() => void exportDiagnostics()}
-            >
-              Export diagnostics
-            </button>
-          </form>
-
-          {authError && (
-            <p className="studio-error" role="alert">
-              {authError}
-            </p>
-          )}
-
-          {authenticated && auth?.user ? (
-            <div className="studio-auth-row">
-              <span>
-                Signed in as <strong>{auth.user.username}</strong> ({auth.user.email})
-              </span>
-              <button
-                type="button"
-                className="studio-button studio-button-secondary"
-                disabled={authBusy}
-                onClick={() => void submitLogout()}
-              >
-                Sign out
-              </button>
-            </div>
-          ) : (
-            <form className="studio-login-form" onSubmit={(event) => void submitLogin(event)}>
-              <label className="studio-field">
-                <span>Username</span>
-                <input
-                  aria-label="Username"
-                  autoComplete="username"
-                  value={username}
-                  onChange={(event) => setUsername(event.target.value)}
-                />
-              </label>
-              <label className="studio-field">
-                <span>Password</span>
-                <input
-                  aria-label="Password"
-                  type="password"
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                />
-              </label>
-              <button
-                type="submit"
-                className="studio-button"
-                disabled={authBusy || !username || !password}
-              >
-                Sign in
-              </button>
-            </form>
-          )}
-        </section>
-
-        {view === "browser" ? (
-          <BrowserWorkspace connection={connection} authenticated={authenticated} />
-        ) : view === "workspace" ? (
-          <WorkspacePanel connection={connection} authenticated={authenticated} />
-        ) : view === "notifications" ? (
-          <NotificationInbox connection={connection} authenticated={authenticated} />
-        ) : (
-          <WorkItemsWorkspace connection={connection} authenticated={authenticated} />
+        {route.name === "projects" && (
+          <ProjectsPage
+            connection={connection}
+            authenticated={authenticated}
+            onOpenProject={(project) => navigate({ name: "project", project })}
+            onOpenSettings={() => navigate({ name: "settings" })}
+          />
+        )}
+        {route.name === "project" && (
+          <ProjectPage
+            connection={connection}
+            authenticated={authenticated}
+            project={route.project}
+            onOpenRepository={(repository) =>
+              navigate({
+                name: "repository",
+                project: route.project,
+                repository,
+                section: "files",
+              })
+            }
+          />
+        )}
+        {route.name === "repository" && (
+          <RepositoryPage
+            connection={connection}
+            authenticated={authenticated}
+            project={route.project}
+            repository={route.repository}
+            section={route.section}
+            onSectionChange={replaceRepositorySection}
+          />
+        )}
+        {route.name === "notifications" && (
+          <section className="studio-page" aria-label={catalogue.notifications.title}>
+            <NotificationInbox
+              connection={connection}
+              authenticated={authenticated}
+              onUnreadCountChange={(count, capped) => {
+                setUnreadCount(count);
+                setUnreadCountCapped(capped);
+              }}
+            />
+          </section>
+        )}
+        {route.name === "settings" && (
+          <SettingsView
+            draftConnection={draftConnection}
+            onDraftConnectionChange={setDraftConnection}
+            onApplyConnection={applyConnection}
+            auth={auth}
+            authError={authError}
+            authBusy={authBusy}
+            username={username}
+            password={password}
+            onUsernameChange={setUsername}
+            onPasswordChange={setPassword}
+            onSignIn={(event) => void submitLogin(event)}
+            onSignOut={() => void submitLogout()}
+            diagnosticsBusy={diagnosticsBusy}
+            onExportDiagnostics={() => void exportDiagnostics()}
+          />
         )}
       </main>
+      <ProfileDialog
+        open={profileOpen}
+        onClose={() => setProfileOpen(false)}
+        auth={auth}
+        authBusy={authBusy}
+        onSignOut={() => void submitLogout()}
+        themePreference={themePreference}
+        onThemeChange={setThemePreference}
+      />
       <ToastHost />
     </div>
   );

@@ -264,14 +264,18 @@ function ErrorPanel({ error }: { error: WorkflowErrorView }) {
 export interface WorkItemsWorkspaceProps {
   connection: AuthConnectionRequest;
   authenticated: boolean;
+  scope?: {
+    projectSlug: string;
+    repository: BrowseRepository;
+  };
 }
 
-export function WorkItemsWorkspace({ connection, authenticated }: WorkItemsWorkspaceProps) {
+export function WorkItemsWorkspace({ connection, authenticated, scope }: WorkItemsWorkspaceProps) {
   const [tab, setTab] = useState<"items" | "prs">("items");
   const [projects, setProjects] = useState<BrowseProject[]>([]);
   const [repositories, setRepositories] = useState<BrowseRepository[]>([]);
-  const [projectSlug, setProjectSlug] = useState("");
-  const [repoSlug, setRepoSlug] = useState("");
+  const [projectSlug, setProjectSlug] = useState(scope?.projectSlug ?? "");
+  const [repoSlug, setRepoSlug] = useState(scope?.repository.slug ?? "");
 
   const [kindFilter, setKindFilter] = useState("all");
   const [stateFilter, setStateFilter] = useState("all");
@@ -327,7 +331,7 @@ export function WorkItemsWorkspace({ connection, authenticated }: WorkItemsWorks
   const [resolution, setResolution] = useState<"source" | "target">("source");
 
   useEffect(() => {
-    if (!authenticated || !connection.baseUrl) {
+    if (!authenticated || !connection.baseUrl || scope) {
       setProjects([]);
       return;
     }
@@ -352,9 +356,13 @@ export function WorkItemsWorkspace({ connection, authenticated }: WorkItemsWorks
     return () => {
       active = false;
     };
-  }, [authenticated, connection]);
+  }, [authenticated, connection, scope]);
 
   useEffect(() => {
+    if (scope) {
+      setRepositories([scope.repository]);
+      return;
+    }
     if (!authenticated || !connection.baseUrl || !projectSlug) {
       setRepositories([]);
       return;
@@ -380,11 +388,11 @@ export function WorkItemsWorkspace({ connection, authenticated }: WorkItemsWorks
     return () => {
       active = false;
     };
-  }, [authenticated, connection, projectSlug]);
+  }, [authenticated, connection, projectSlug, scope]);
 
   const selectedRepository = useMemo(
-    () => repositories.find((repo) => repo.slug === repoSlug) ?? null,
-    [repositories, repoSlug],
+    () => scope?.repository ?? repositories.find((repo) => repo.slug === repoSlug) ?? null,
+    [scope, repositories, repoSlug],
   );
 
   useEffect(() => {
@@ -836,51 +844,55 @@ export function WorkItemsWorkspace({ connection, authenticated }: WorkItemsWorks
   return (
     <section className="workflow-panel" aria-label="Work items and pull requests">
       <div className="workflow-toolbar">
-        <label className="workflow-field">
-          <span>Project</span>
-          <select
-            aria-label="Workflow project"
-            value={projectSlug}
-            disabled={projects.length === 0}
-            onChange={(event) => {
-              setProjectSlug(event.target.value);
-              setRepoSlug("");
-            }}
-          >
-            {projects.length === 0 ? (
-              <option value="">No projects</option>
-            ) : (
-              projects.map((project) => (
-                <option key={project.id} value={project.slug}>
-                  {project.slug}
-                </option>
-              ))
-            )}
-          </select>
-        </label>
-        <label className="workflow-field">
-          <span>Repository</span>
-          <select
-            aria-label="Workflow repository"
-            value={repoSlug}
-            disabled={repositories.length === 0}
-            onChange={(event) => {
-              setRepoSlug(event.target.value);
-              setSelectedNumber(null);
-              setSelectedPrNumber(null);
-            }}
-          >
-            {repositories.length === 0 ? (
-              <option value="">No repositories</option>
-            ) : (
-              repositories.map((repo) => (
-                <option key={repo.id} value={repo.slug}>
-                  {repo.slug}
-                </option>
-              ))
-            )}
-          </select>
-        </label>
+        {!scope && (
+          <>
+            <label className="workflow-field">
+              <span>Project</span>
+              <select
+                aria-label="Workflow project"
+                value={projectSlug}
+                disabled={projects.length === 0}
+                onChange={(event) => {
+                  setProjectSlug(event.target.value);
+                  setRepoSlug("");
+                }}
+              >
+                {projects.length === 0 ? (
+                  <option value="">No projects</option>
+                ) : (
+                  projects.map((project) => (
+                    <option key={project.id} value={project.slug}>
+                      {project.slug}
+                    </option>
+                  ))
+                )}
+              </select>
+            </label>
+            <label className="workflow-field">
+              <span>Repository</span>
+              <select
+                aria-label="Workflow repository"
+                value={repoSlug}
+                disabled={repositories.length === 0}
+                onChange={(event) => {
+                  setRepoSlug(event.target.value);
+                  setSelectedNumber(null);
+                  setSelectedPrNumber(null);
+                }}
+              >
+                {repositories.length === 0 ? (
+                  <option value="">No repositories</option>
+                ) : (
+                  repositories.map((repo) => (
+                    <option key={repo.id} value={repo.slug}>
+                      {repo.slug}
+                    </option>
+                  ))
+                )}
+              </select>
+            </label>
+          </>
+        )}
         <div className="workflow-tabs" role="tablist" aria-label="Workflow view">
           <button
             type="button"

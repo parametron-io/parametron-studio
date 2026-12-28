@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./lib/ipc", () => ({
@@ -65,81 +65,191 @@ vi.mock("./lib/workflow", () => ({
   workItemsList: vi.fn(),
 }));
 
+vi.mock("./lib/cad", () => ({
+  cadConfigGet: vi.fn(),
+  cadConfigSave: vi.fn(),
+  cadOpenWorkspaceFile: vi.fn(),
+}));
+
 import { App } from "./App";
 import { diagnosticsExport } from "./lib/diagnostics";
-import { browseProjects } from "./lib/browse";
-import { authLogin, authStatus, onStudioEvent, ping } from "./lib/ipc";
+import { browseProjects, browseRepositories, browseTree } from "./lib/browse";
+import { authLogin, authLogout, authStatus, onStudioEvent } from "./lib/ipc";
+import { notificationsList, notificationsStreamStart, notificationsStreamStop } from "./lib/notifications";
+import { pullRequestsList, workItemsList } from "./lib/workflow";
+import { workspaceLoad } from "./lib/workspace";
+import { THEME_STORAGE_KEY } from "./theme/theme";
 
-const mockedPing = vi.mocked(ping);
-const mockedOnStudioEvent = vi.mocked(onStudioEvent);
 const mockedAuthStatus = vi.mocked(authStatus);
 const mockedAuthLogin = vi.mocked(authLogin);
+const mockedAuthLogout = vi.mocked(authLogout);
+const mockedOnStudioEvent = vi.mocked(onStudioEvent);
 const mockedBrowseProjects = vi.mocked(browseProjects);
+const mockedBrowseRepositories = vi.mocked(browseRepositories);
+const mockedBrowseTree = vi.mocked(browseTree);
+const mockedWorkspaceLoad = vi.mocked(workspaceLoad);
+const mockedNotificationsList = vi.mocked(notificationsList);
+const mockedNotificationsStreamStart = vi.mocked(notificationsStreamStart);
+const mockedNotificationsStreamStop = vi.mocked(notificationsStreamStop);
+const mockedWorkItemsList = vi.mocked(workItemsList);
+const mockedPullRequestsList = vi.mocked(pullRequestsList);
+
+const alice = {
+  id: 1,
+  username: "alice",
+  email: "alice@example.test",
+  isInstanceAdmin: false,
+  disabled: false,
+  createdAt: "now",
+};
+
+const projects = [
+  {
+    id: 1,
+    slug: "alpha",
+    name: "Alpha",
+    description: "Alpha project",
+    ownerId: 1,
+    visibility: "private",
+    degradedPolicy: false,
+    createdAt: "now",
+  },
+];
+
+const repositories = [
+  {
+    id: 7,
+    projectId: 1,
+    slug: "part",
+    name: "Part",
+    description: "Part repository",
+    defaultBranch: "main",
+    visibility: "private",
+    isConfigRepo: false,
+    forkedFromLabel: "",
+    forkedFromSha: "",
+    createdAt: "now",
+  },
+];
 
 describe("App shell and PDM connection/auth boundary", () => {
   beforeEach(() => {
     window.localStorage.clear();
+    window.history.replaceState(null, "", "/");
     vi.clearAllMocks();
-    mockedPing.mockResolvedValue({
-      pong: true,
-      service: "parametron-studio",
-      version: "0.1.0",
-      echo: "web",
-    });
     mockedOnStudioEvent.mockResolvedValue(() => undefined);
+    mockedAuthStatus.mockResolvedValue({
+      authenticated: true,
+      baseUrl: "http://127.0.0.1:8080",
+      user: alice,
+      tokenKind: "session",
+      expiresAt: "2099-01-01T00:00:00Z",
+    });
+    mockedAuthLogin.mockResolvedValue({
+      authenticated: true,
+      baseUrl: "https://pdm.example.test",
+      user: alice,
+      tokenKind: "session",
+      expiresAt: "2099-01-01T00:00:00Z",
+    });
+    mockedAuthLogout.mockResolvedValue({
+      authenticated: false,
+      baseUrl: "http://127.0.0.1:8080",
+      reason: "logged_out",
+    });
     vi.mocked(diagnosticsExport).mockResolvedValue({
       path: "/tmp/studio-diagnostics.log",
       entries: 2,
       bytes: 120,
     });
-    mockedBrowseProjects.mockResolvedValue({ projects: [] });
-    mockedAuthStatus.mockResolvedValue({
-      authenticated: true,
-      baseUrl: "http://127.0.0.1:8080",
-      user: {
-        id: 1,
-        username: "alice",
-        email: "alice@example.test",
-        isInstanceAdmin: false,
-        disabled: false,
-        createdAt: "now",
-      },
-      tokenKind: "session",
-      expiresAt: "2099-01-01T00:00:00Z",
+    mockedBrowseProjects.mockResolvedValue({ projects });
+    mockedBrowseRepositories.mockResolvedValue({ repositories });
+    mockedBrowseTree.mockImplementation(async (request) => ({
+      repoId: request.repoId,
+      branch: request.branch,
+      commitSha: "abc",
+      path: request.path ?? "",
+      recursive: false,
+      entries: [],
+      total: 0,
+      limit: 100,
+      offset: request.offset ?? 0,
+    }));
+    mockedWorkspaceLoad.mockResolvedValue({ exists: false, changes: [] });
+    mockedNotificationsList.mockResolvedValue({
+      notifications: [],
+      unreadCount: 0,
+      unreadCountCapped: false,
     });
+    mockedNotificationsStreamStart.mockResolvedValue({ started: true });
+    mockedNotificationsStreamStop.mockResolvedValue({ stopped: true });
+    mockedWorkItemsList.mockResolvedValue({ workItems: [], total: 0, limit: 50, offset: 0 });
+    mockedPullRequestsList.mockResolvedValue({ pullRequests: [], total: 0, limit: 50, offset: 0 });
   });
 
-  it("renders the repository browser shell with authenticated connection details", async () => {
+  it("renders the top bar, projects page, PDM status, and no dead search/technical text", async () => {
     render(<App />);
 
-    expect(screen.getByRole("heading", { name: "Repository browser" })).toBeVisible();
-    expect(screen.getByLabelText("PDM server URL")).toHaveValue("http://127.0.0.1:8080");
-    expect(await screen.findByText(/Signed in as/)).toHaveTextContent("alice");
-    expect(await screen.findByText("No projects available")).toBeInTheDocument();
-    expect(screen.getByText("Backend v0.1.0")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Projects" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "parametron" })).toBeVisible();
+    expect(screen.getByText("PDM connected")).toBeInTheDocument();
+    expect(await screen.findByText("Alpha")).toBeInTheDocument();
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Authentication tokens stay/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Backend v/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Skip to main content" })).toHaveAttribute(
+      "href",
+      "#studio-main",
+    );
   });
 
-  it("applies connection settings and logs in through typed auth IPC", async () => {
+  it("navigates projects to project to repository with scoped existing features", async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open project Alpha" }));
+
+    expect(await screen.findByRole("heading", { name: "Alpha" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Open repository Part" })).toBeInTheDocument();
+    expect(mockedBrowseRepositories).toHaveBeenCalledWith(
+      expect.objectContaining({ project: "alpha", includeArchived: false }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Open repository Part" }));
+    expect(await screen.findByRole("heading", { name: "Part" })).toBeVisible();
+    const repositoryTabs = screen.getByRole("tablist", { name: "Repository sections" });
+    expect(within(repositoryTabs).getByRole("tab", { name: "Files" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(await screen.findByRole("tab", { name: "History" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Project")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Repository")).not.toBeInTheDocument();
+    expect(mockedBrowseTree).toHaveBeenCalledWith(expect.objectContaining({ repoId: 7 }));
+
+    fireEvent.click(screen.getByRole("tab", { name: "Workspace" }));
+    expect(await screen.findByLabelText("Workspace folder")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Workspace project")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Workspace repository")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Work items & pull requests" }));
+    expect(await screen.findByRole("tab", { name: "Work items" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Workflow project")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Workflow repository")).not.toBeInTheDocument();
+    expect(mockedWorkItemsList).toHaveBeenCalledWith(expect.objectContaining({ repoId: 7 }));
+  });
+
+  it("keeps connection/login and diagnostics in Settings and profile theme/sign-out in profile menu", async () => {
     mockedAuthStatus.mockResolvedValue({
       authenticated: false,
       baseUrl: "http://127.0.0.1:8080",
       reason: "logged_out",
     });
-    mockedAuthLogin.mockResolvedValue({
-      authenticated: true,
-      baseUrl: "https://pdm.example.test",
-      user: {
-        id: 1,
-        username: "alice",
-        email: "alice@example.test",
-        isInstanceAdmin: false,
-        disabled: false,
-        createdAt: "now",
-      },
-      tokenKind: "session",
-      expiresAt: "2099-01-01T00:00:00Z",
-    });
     render(<App />);
+
+    expect(await screen.findByText("Sign in to view projects")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
+    expect(await screen.findByRole("heading", { name: "Settings" })).toBeVisible();
+    expect(screen.queryByText(/Authentication tokens stay/i)).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("PDM server URL"), {
       target: { value: "https://pdm.example.test" },
@@ -170,92 +280,6 @@ describe("App shell and PDM connection/auth boundary", () => {
       password: "secret",
     });
     expect(window.localStorage.getItem("parametron-studio:connection")).not.toContain("secret");
-  });
-
-  it("switches to the workspace checkout and lock view", async () => {
-    render(<App />);
-    await screen.findByText(/Signed in as/);
-    fireEvent.click(screen.getByRole("button", { name: "Workspace flows" }));
-    expect(
-      screen.getByRole("heading", { name: "Workspace checkout and locks" }),
-    ).toBeVisible();
-    expect(screen.getByLabelText("Workspace folder")).toBeInTheDocument();
-    await screen.findByText("No projects"); // workspace project selector has no visible projects
-  });
-
-  it("switches to the notification inbox view", async () => {
-    const { notificationsList, notificationsStreamStart, notificationsStreamStop } = await import(
-      "./lib/notifications"
-    );
-    vi.mocked(notificationsList).mockResolvedValue({
-      notifications: [],
-      unreadCount: 0,
-      unreadCountCapped: false,
-    });
-    vi.mocked(notificationsStreamStart).mockResolvedValue({ started: true });
-    vi.mocked(notificationsStreamStop).mockResolvedValue({ stopped: true });
-    render(<App />);
-    await screen.findByText(/Signed in as/);
-    fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
-    expect(await screen.findByRole("heading", { name: "Notification inbox" })).toBeVisible();
-    expect(await screen.findByText("No notifications yet")).toBeInTheDocument();
-  });
-
-  it("switches to the Work Items and pull requests view", async () => {
-    const { pullRequestsList, workItemsList } = await import("./lib/workflow");
-    vi.mocked(workItemsList).mockResolvedValue({
-      workItems: [],
-      total: 0,
-      limit: 50,
-      offset: 0,
-    });
-    vi.mocked(pullRequestsList).mockResolvedValue({
-      pullRequests: [],
-      total: 0,
-      limit: 50,
-      offset: 0,
-    });
-    render(<App />);
-    await screen.findByText(/Signed in as/);
-    fireEvent.click(screen.getByRole("button", { name: "Work Items" }));
-    expect(
-      await screen.findByRole("heading", { name: "Work Items and pull requests" }),
-    ).toBeVisible();
-    expect(await screen.findByRole("tab", { name: "Work items" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-  });
-
-  it("supports keyboard shortcuts, focus management, offline banner, and diagnostics export", async () => {
-    render(<App />);
-    await screen.findByText(/Signed in as/);
-    const heading = screen.getByRole("heading", { name: "Repository browser" });
-    expect(heading).toHaveAttribute("tabindex", "-1");
-    expect(screen.getByRole("link", { name: "Skip to main content" })).toHaveAttribute(
-      "href",
-      "#studio-main",
-    );
-
-    fireEvent.keyDown(window, { key: "3", altKey: true });
-    expect(
-      await screen.findByRole("heading", { name: "Notification inbox" }),
-    ).toBeVisible();
-    await waitFor(() => {
-      expect(document.activeElement).toBe(
-        screen.getByRole("heading", { name: "Notification inbox" }),
-      );
-    });
-    expect(
-      screen.getByRole("button", { name: "Notifications" }),
-    ).toHaveAttribute("aria-keyshortcuts", "Alt+3");
-
-    fireEvent(window, new Event("offline"));
-    expect(await screen.findByText(/You are offline/)).toBeInTheDocument();
-    fireEvent(window, new Event("online"));
-    await waitFor(() => {
-      expect(screen.queryByText(/You are offline/)).not.toBeInTheDocument();
-    });
 
     fireEvent.click(screen.getByRole("button", { name: "Export diagnostics" }));
     await waitFor(() => {
@@ -264,16 +288,90 @@ describe("App shell and PDM connection/auth boundary", () => {
     expect(
       await screen.findByText(/Diagnostics exported \(2 entries\): \/tmp\/studio-diagnostics\.log/),
     ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Profile: alice" }));
+    const dialog = await screen.findByRole("dialog", { name: "Profile" });
+    expect(within(dialog).getByText("alice")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Light" }));
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe("light");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Sign out" }));
+    await waitFor(() => {
+      expect(mockedAuthLogout).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
   });
 
-  it("surfaces connection errors without crashing the shell", async () => {
+  it("shows notifications unread count and opens the existing inbox", async () => {
+    mockedNotificationsList.mockResolvedValue({
+      notifications: [],
+      unreadCount: 4,
+      unreadCountCapped: false,
+    });
+    render(<App />);
+    expect(await screen.findByTestId("notifications-unread-badge")).toHaveTextContent("4");
+    fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
+    expect(await screen.findByRole("heading", { name: "Notifications" })).toBeVisible();
+    expect(await screen.findByText("No notifications yet")).toBeInTheDocument();
+    expect(screen.getByTestId("unread-count")).toHaveTextContent("4");
+  });
+
+  it("reports PDM offline and session-expired status from connection checks", async () => {
+    const first = render(<App />);
+    expect(await screen.findByText("PDM connected")).toBeInTheDocument();
+    fireEvent(window, new Event("offline"));
+    expect(await screen.findByText("PDM offline")).toBeInTheDocument();
+    expect(await screen.findByText(/You are offline/)).toBeInTheDocument();
+    fireEvent(window, new Event("online"));
+    await waitFor(() => {
+      expect(screen.getByText("PDM connected")).toBeInTheDocument();
+    });
+    first.unmount();
+
+    mockedAuthStatus.mockResolvedValue({
+      authenticated: false,
+      baseUrl: "http://127.0.0.1:8080",
+      reason: "session_expired",
+    });
+    render(<App />);
+    expect(await screen.findByText("PDM session expired")).toBeInTheDocument();
+  });
+
+  it("supports back via button, keyboard and mouse back button with heading focus", async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open project Alpha" }));
+    const projectHeading = await screen.findByRole("heading", { name: "Alpha" });
+    await waitFor(() => {
+      expect(projectHeading).toHaveFocus();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Open repository Part" }));
+    await screen.findByRole("heading", { name: "Part" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await screen.findByRole("heading", { name: "Alpha" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Open repository Part" }));
+    await screen.findByRole("heading", { name: "Part" });
+    fireEvent.keyDown(window, { key: "ArrowLeft", altKey: true });
+    await screen.findByRole("heading", { name: "Alpha" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Open repository Part" }));
+    await screen.findByRole("heading", { name: "Part" });
+    fireEvent.mouseUp(window, { button: 3 });
+    await screen.findByRole("heading", { name: "Alpha" });
+  });
+
+  it("surfaces connection errors in settings without crashing the shell", async () => {
     mockedAuthStatus.mockRejectedValue({
       code: "insecure_http_rejected",
       message: "insecure http",
     });
     render(<App />);
+    expect(await screen.findByText("Sign in to view projects")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("HTTPS is required");
-    expect(screen.getByText("Sign in to browse PDM repositories")).toBeInTheDocument();
   });
 });

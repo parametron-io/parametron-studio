@@ -115,6 +115,13 @@ The default suite is hermetic with no external services:
   resolution errors. Desktop test covers CAD config get/save validation and
   missing/relative workspace errors; IPC/frontend tests cover CAD DTOs/wrappers
   and WorkspacePanel Open in CAD/CAD settings.
+- Shell/navigation tests (`App.test.tsx`): top bar/brand/breadcrumb, PDM
+  connected/offline/session-expired status, no dead search/technical backend
+  text, Projects → project → repository navigation with scoped existing
+  Files/Workspace/Work items & pull requests features (no repeated
+  project/repository selectors), Settings connection/login/diagnostics,
+  profile theme/sign-out, notifications unread badge + inbox, back via button/
+  Alt+Left/mouse back button and heading/skip-link focus.
 - Theme/UI foundation tests: `theme.test.tsx` covers System/Dark/Light
   resolution, live system changes, localStorage persistence across remount and
   invalid stored-value fallback; `ui.test.tsx` covers Button/Input/EmptyState/

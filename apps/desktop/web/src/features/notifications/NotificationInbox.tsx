@@ -117,12 +117,26 @@ function streamLabel(
 export interface NotificationInboxProps {
   connection: AuthConnectionRequest;
   authenticated: boolean;
+  onUnreadCountChange?: (count: number, capped: boolean) => void;
 }
 
-export function NotificationInbox({ connection, authenticated }: NotificationInboxProps) {
+export function NotificationInbox({
+  connection,
+  authenticated,
+  onUnreadCountChange,
+}: NotificationInboxProps) {
   const [notifications, setNotifications] = useState<NotificationIpc[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [unreadCountCapped, setUnreadCountCapped] = useState(false);
+  const onUnreadCountChangeRef = useRef(onUnreadCountChange);
+
+  useEffect(() => {
+    onUnreadCountChangeRef.current = onUnreadCountChange;
+  }, [onUnreadCountChange]);
+
+  useEffect(() => {
+    onUnreadCountChangeRef.current?.(unreadCount, unreadCountCapped);
+  }, [unreadCount, unreadCountCapped]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<NotificationErrorView | null>(null);
   const [readFilter, setReadFilter] = useState<ReadFilter>("all");

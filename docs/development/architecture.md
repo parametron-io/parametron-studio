@@ -49,11 +49,17 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   [Workspace Flows](workspace-flows.md).
 - **Desktop UX, performance budgets, and diagnostics:** Brand/shell foundation
   uses tokenized dark/light themes from `styles/tokens.css` (System default,
-  Dark, Light; persisted preference), bundled Space Grotesk/Space Mono fonts
+  Dark, Light; persisted preference pre-applied by `public/theme-init.js` in `index.html` head before CSS/module scripts), bundled Space Grotesk/Space Mono fonts
   with OFL licences and the copied brand mark, a single typed English catalogue
   (`ui/catalogue.ts`), and shared accessible `Button`/`Input`/`Dialog`/
-  `EmptyState`/`ErrorMessage` primitives. The shell provides
-  semantic navigation with `aria-current`/`aria-keyshortcuts` (Alt+1–4), skip
+  `EmptyState`/`ErrorMessage` primitives. The top-bar shell provides a
+  Projects / project / repository breadcrumb, back button + keyboard/mouse/
+  `popstate` history navigation, reserved search slot, PDM connection status
+  (connected/offline/session expired), notifications unread badge, Settings
+  (connection/login/diagnostics), and profile Dialog (user, theme, sign out).
+  Existing browser, workspace, and work-item/PR features live as scoped tabs in
+  `RepositoryPage` without repeating project/repository selectors. The shell provides
+  semantic navigation with `aria-current`, back keyboard/mouse history, skip
   link, view-change focus management, online/offline status banner, bounded
   `aria-live` toast region, `:focus-visible` outlines, reduced-motion handling,
   and WCAG AA contrast checked for both themes from the real tokens. Large lists use memoized `VirtualList`;

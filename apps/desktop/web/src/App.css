@@ -33,9 +33,10 @@ textarea::placeholder {
 }
 
 .studio-shell {
-  display: grid;
-  grid-template-columns: 248px minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   min-height: 100vh;
+  background: var(--void);
 }
 
 .studio-sidebar {
@@ -145,12 +146,13 @@ textarea::placeholder {
 }
 
 .studio-main {
-  width: min(100%, 1040px);
-  padding: 3rem 3rem 2.5rem;
+  width: min(100%, 1180px);
+  margin: 0 auto;
+  padding: 1.25rem 1.5rem 2rem;
 }
 
 .studio-header {
-  margin-bottom: 2rem;
+  margin-bottom: 1.1rem;
 }
 
 .studio-eyebrow {
@@ -162,19 +164,19 @@ textarea::placeholder {
 }
 
 .studio-header h1 {
-  max-width: 760px;
+  max-width: 820px;
   margin: 0;
-  font-size: clamp(2rem, 4vw, 3.25rem);
-  line-height: 1.04;
-  letter-spacing: -0.04em;
+  font-size: clamp(1.55rem, 2.6vw, 2.2rem);
+  line-height: 1.1;
+  letter-spacing: -0.03em;
 }
 
 .studio-lead {
-  max-width: 680px;
-  margin: 1rem 0 0;
+  max-width: 760px;
+  margin: 0.45rem 0 0;
   color: var(--muted);
-  font-size: 1rem;
-  line-height: 1.65;
+  font-size: 0.86rem;
+  line-height: 1.5;
 }
 
 .studio-card {
@@ -279,22 +281,8 @@ textarea::placeholder {
 }
 
 @media (max-width: 780px) {
-  .studio-shell {
-    grid-template-columns: 1fr;
-  }
-
-  .studio-sidebar {
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-  }
-
-  .studio-nav {
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
-
   .studio-main {
-    padding: 2rem 1.25rem;
+    padding: 1rem 0.9rem 1.5rem;
   }
 }
 

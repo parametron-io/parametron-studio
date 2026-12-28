@@ -420,6 +420,33 @@ describe("WorkspacePanel checkout, check-in, and lock workflows", () => {
     expect(await screen.findByText("CAD launch configuration saved.")).toBeInTheDocument();
   });
 
+  it("uses the repository scope for checkout without asking for project or repository", async () => {
+    render(
+      <WorkspacePanel
+        connection={connection}
+        authenticated
+        repositoryScope={{ projectSlug: "alpha", repository: repositories[0] }}
+      />,
+    );
+    expect(screen.queryByLabelText("Workspace project")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Workspace repository")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Checkout paths"), {
+      target: { value: "parts/a.FCStd" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Checkout" }));
+    await waitFor(() => {
+      expect(workspaceCheckout).toHaveBeenCalledWith(
+        expect.objectContaining({
+          repoId: 7,
+          projectSlug: "alpha",
+          repoSlug: "part",
+          branch: "main",
+          paths: ["parts/a.FCStd"],
+        }),
+      );
+    });
+  });
+
   it("shows a sign-in prompt when unauthenticated", () => {
     render(<WorkspacePanel connection={connection} authenticated={false} />);
     expect(screen.getByText("Sign in to manage PDM workspaces")).toBeInTheDocument();

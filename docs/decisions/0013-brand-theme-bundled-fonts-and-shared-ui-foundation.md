@@ -21,7 +21,10 @@ tokens.
 - Theme preference is `system` (default), `dark`, or `light`, persisted in
   `localStorage` under `parametron-studio:theme`; `system` resolves via
   `prefers-color-scheme` and follows live changes. `data-theme` and
-  `color-scheme` are set on the root element.
+  `color-scheme` are set on the root element before first paint by the normal
+  non-module `public/theme-init.js` loaded from `index.html` `<head>` before CSS
+  and module scripts (avoiding a dark first-frame flash), with React
+  `useTheme` keeping it updated.
 - Space Grotesk (variable 300–700 latin/latin-ext) and Space Mono (latin and
   latin-ext, covering Turkish ğ/ş/İ/Ğ/Ş) woff2 files are bundled with their OFL licence texts under
   `src/assets/fonts/`; no remote font URL is used. Only the two used brand mark
