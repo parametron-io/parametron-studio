@@ -65,8 +65,11 @@ Theme/foundation assets live in `apps/desktop/web/src/styles/tokens.css`
 (colour tokens), `styles/fonts.css` plus `assets/fonts/` (bundled woff2 + OFL
 licences), `assets/brand/` (used mark SVGs), `ui/catalogue.ts` (English text),
 and `ui/` shared components. Theme preference is stored in localStorage under
-`parametron-studio:theme`; `scripts/check_accessibility.py` reads the real
-tokens and validates both themes against WCAG AA.
+`parametron-studio:theme` and pre-applied before first paint by
+`public/theme-init.js` loaded in `index.html` head before CSS/module scripts;
+`scripts/check_accessibility.py` reads the real tokens and validates both
+themes against WCAG AA. Shell navigation lives under `src/shell/` (top bar,
+Projects/project/repository pages, Settings, profile dialog, route history).
 
 ## Authentication and OS-secure credential storage
 

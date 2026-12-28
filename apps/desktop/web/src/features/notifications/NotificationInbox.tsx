@@ -1,15 +1,13 @@
 /* eslint-disable react-hooks/set-state-in-effect -- notification list/stream effects synchronize IPC and SSE events into view state. */
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { reportFrontendError } from "../../lib/diagnostics";
+import { describeNotificationError, type NotificationErrorView } from "../../lib/notificationErrors";
 import { showToast } from "../../lib/toast";
 import type { AuthConnectionRequest, NotificationStreamStateKind } from "../../lib/ipc";
 import { onStudioEvent } from "../../lib/ipc";
 import {
   notificationsList,
   notificationsMarkRead,
-  notificationsStreamStart,
-  notificationsStreamStop,
   type NotificationIpc,
 } from "../../lib/notifications";
 import "./notifications.css";
@@ -17,60 +15,6 @@ import "./notifications.css";
 const PAGE_SIZE = 50;
 
 type ReadFilter = "all" | "unread" | "read";
-
-interface NotificationErrorView {
-  code: string;
-  message: string;
-}
-
-function describeNotificationError(error: unknown, fallback: string): NotificationErrorView {
-  reportFrontendError("notifications", error);
-  let code = "unknown";
-  let message = error instanceof Error ? error.message : fallback;
-  if (typeof error === "object" && error !== null) {
-    const candidate = error as { code?: unknown; message?: unknown };
-    if (typeof candidate.code === "string") {
-      code = candidate.code;
-    }
-    if (typeof candidate.message === "string") {
-      message = candidate.message;
-    }
-  } else if (typeof error === "string") {
-    try {
-      const parsed = JSON.parse(error) as { code?: unknown; message?: unknown };
-      if (typeof parsed.code === "string") {
-        code = parsed.code;
-      }
-      if (typeof parsed.message === "string") {
-        message = parsed.message;
-      }
-    } catch {
-      message = error;
-    }
-  }
-  switch (code) {
-    case "unauthorized":
-    case "authentication_required":
-    case "session_expired":
-      message = "Your PDM session is not valid. Sign in again to resume notifications.";
-      break;
-    case "forbidden":
-      message = "You do not have permission to read notifications for this account.";
-      break;
-    case "invalid_request":
-      message = "The notification filter or read request is not valid.";
-      break;
-    case "stream_closed":
-    case "transport_connect_failed":
-    case "transport_timeout":
-    case "transport_error":
-      message = "The live notification stream is offline; Studio is reconnecting.";
-      break;
-    default:
-      break;
-  }
-  return { code, message };
-}
 
 function formatSummary(notification: NotificationIpc): string {
   const payload = notification.summaryPayload;
@@ -117,12 +61,28 @@ function streamLabel(
 export interface NotificationInboxProps {
   connection: AuthConnectionRequest;
   authenticated: boolean;
+  unreadCount?: number;
+  unreadCountCapped?: boolean;
+  streamState?: NotificationStreamStateKind;
+  streamRetryInMs?: number;
+  streamHeartbeatCount?: number;
+  streamError?: NotificationErrorView | null;
+  onUnreadCountChange?: (count: number, capped: boolean) => void;
 }
 
-export function NotificationInbox({ connection, authenticated }: NotificationInboxProps) {
+export function NotificationInbox({
+  connection,
+  authenticated,
+  unreadCount = 0,
+  unreadCountCapped = false,
+  streamState = "stopped",
+  streamRetryInMs = undefined,
+  streamHeartbeatCount = 0,
+  streamError = null,
+  onUnreadCountChange,
+}: NotificationInboxProps) {
   const [notifications, setNotifications] = useState<NotificationIpc[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [unreadCountCapped, setUnreadCountCapped] = useState(false);
+  const onUnreadCountChangeRef = useRef(onUnreadCountChange);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<NotificationErrorView | null>(null);
   const [readFilter, setReadFilter] = useState<ReadFilter>("all");
@@ -132,9 +92,6 @@ export function NotificationInbox({ connection, authenticated }: NotificationInb
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
-  const [streamState, setStreamState] = useState<NotificationStreamStateKind>("stopped");
-  const [retryInMs, setRetryInMs] = useState<number | undefined>(undefined);
-  const [heartbeatCount, setHeartbeatCount] = useState(0);
   const seenIdsRef = useRef<Set<number>>(new Set());
   const filterRef = useRef({ readFilter, eventTypeFilter });
 
@@ -143,10 +100,12 @@ export function NotificationInbox({ connection, authenticated }: NotificationInb
   }, [readFilter, eventTypeFilter]);
 
   useEffect(() => {
+    onUnreadCountChangeRef.current = onUnreadCountChange;
+  }, [onUnreadCountChange]);
+
+  useEffect(() => {
     if (!authenticated || !connection.baseUrl) {
       setNotifications([]);
-      setUnreadCount(0);
-      setUnreadCountCapped(false);
       setLoading(false);
       setError(null);
       return;
@@ -169,8 +128,7 @@ export function NotificationInbox({ connection, authenticated }: NotificationInb
           seenIdsRef.current.add(notification.id);
         }
         setNotifications(response.notifications);
-        setUnreadCount(response.unreadCount);
-        setUnreadCountCapped(response.unreadCountCapped);
+        onUnreadCountChangeRef.current?.(response.unreadCount, response.unreadCountCapped);
         setLoading(false);
       })
       .catch((listError: unknown) => {
@@ -188,69 +146,40 @@ export function NotificationInbox({ connection, authenticated }: NotificationInb
 
   useEffect(() => {
     if (!authenticated || !connection.baseUrl) {
-      setStreamState("stopped");
       return;
     }
     let active = true;
     let unlisten: (() => void) | undefined;
-    void notificationsStreamStart({ connection }).catch((startError: unknown) => {
-      if (!active) {
-        return;
-      }
-      setStreamState("offline");
-      setError(
-        describeNotificationError(startError, "The live notification stream could not start."),
-      );
-    });
     void onStudioEvent((event) => {
-      if (!active) {
+      if (!active || event.kind !== "notification-received") {
         return;
       }
-      if (event.kind === "notification-stream-state") {
-        setStreamState(event.state);
-        setRetryInMs(event.retryInMs);
-        if (event.state === "connected") {
-          setRefreshNonce((value) => value + 1);
-        }
-        if (event.state === "unauthorized") {
-          setError(
-            describeNotificationError(
-              { code: event.code ?? "unauthorized", message: "stream unauthorized" },
-              "The live notification stream was unauthorized.",
-            ),
-          );
-        }
-      } else if (event.kind === "notification-heartbeat") {
-        setHeartbeatCount((value) => value + 1);
-      } else if (event.kind === "notification-received") {
-        const incoming = event.notification;
-        const isNew = !seenIdsRef.current.has(incoming.id);
-        seenIdsRef.current.add(incoming.id);
-        if (isNew && !incoming.isRead) {
-          setUnreadCount((value) => value + 1);
-          showToast(`New notification: ${formatSummary(incoming)}`, "info");
-        }
-        setNotifications((previous) => {
-          const exists = previous.some((item) => item.id === incoming.id);
-          const currentFilters = filterRef.current;
-          const matchesReadFilter =
-            currentFilters.readFilter === "all" ||
-            (currentFilters.readFilter === "unread" && !incoming.isRead) ||
-            (currentFilters.readFilter === "read" && incoming.isRead);
-          const matchesEventType =
-            !currentFilters.eventTypeFilter ||
-            incoming.eventType === currentFilters.eventTypeFilter;
-          if (!matchesReadFilter || !matchesEventType) {
-            return previous;
-          }
-          if (exists) {
-            return previous
-              .map((item) => (item.id === incoming.id ? incoming : item))
-              .sort((left, right) => right.id - left.id);
-          }
-          return [incoming, ...previous].sort((left, right) => right.id - left.id);
-        });
+      const incoming = event.notification;
+      const isNew = !seenIdsRef.current.has(incoming.id);
+      seenIdsRef.current.add(incoming.id);
+      if (isNew && !incoming.isRead) {
+        showToast(`New notification: ${formatSummary(incoming)}`, "info");
       }
+      setNotifications((previous) => {
+        const exists = previous.some((item) => item.id === incoming.id);
+        const currentFilters = filterRef.current;
+        const matchesReadFilter =
+          currentFilters.readFilter === "all" ||
+          (currentFilters.readFilter === "unread" && !incoming.isRead) ||
+          (currentFilters.readFilter === "read" && incoming.isRead);
+        const matchesEventType =
+          !currentFilters.eventTypeFilter ||
+          incoming.eventType === currentFilters.eventTypeFilter;
+        if (!matchesReadFilter || !matchesEventType) {
+          return previous;
+        }
+        if (exists) {
+          return previous
+            .map((item) => (item.id === incoming.id ? incoming : item))
+            .sort((left, right) => right.id - left.id);
+        }
+        return [incoming, ...previous].sort((left, right) => right.id - left.id);
+      });
     })
       .then((stopListening) => {
         if (active) {
@@ -265,9 +194,18 @@ export function NotificationInbox({ connection, authenticated }: NotificationInb
       if (unlisten) {
         unlisten();
       }
-      void notificationsStreamStop().catch(() => undefined);
     };
   }, [authenticated, connection]);
+
+  const previousStreamStateRef = useRef(streamState);
+
+  useEffect(() => {
+    const previous = previousStreamStateRef.current;
+    previousStreamStateRef.current = streamState;
+    if (streamState === "connected" && previous !== "connected") {
+      setRefreshNonce((value) => value + 1);
+    }
+  }, [streamState]);
 
   const applyFilters = () => {
     setOffset(0);
@@ -285,7 +223,7 @@ export function NotificationInbox({ connection, authenticated }: NotificationInb
           item.id === notificationId ? { ...item, isRead: true } : item,
         ),
       );
-      setUnreadCount((value) => Math.max(0, value - 1));
+      onUnreadCountChange?.(Math.max(0, unreadCount - 1), unreadCountCapped);
     } catch (markError: unknown) {
       setError(describeNotificationError(markError, "Notification could not be marked read."));
     } finally {
@@ -301,7 +239,7 @@ export function NotificationInbox({ connection, authenticated }: NotificationInb
       setNotifications((previous) =>
         previous.map((item) => ({ ...item, isRead: true })),
       );
-      setUnreadCount(0);
+      onUnreadCountChange?.(0, false);
     } catch (markError: unknown) {
       setError(describeNotificationError(markError, "Notifications could not be marked read."));
     } finally {
@@ -322,6 +260,7 @@ export function NotificationInbox({ connection, authenticated }: NotificationInb
   );
   const hasNextPage = notifications.length >= PAGE_SIZE;
   const hasActiveFilters = readFilter !== "all" || Boolean(eventTypeFilter);
+  const visibleError = error ?? streamError;
 
   if (!authenticated) {
     return (
@@ -390,13 +329,13 @@ export function NotificationInbox({ connection, authenticated }: NotificationInb
         role="status"
         aria-label="Notification stream status"
       >
-        {streamLabel(streamState, retryInMs, heartbeatCount)}
+        {streamLabel(streamState, streamRetryInMs, streamHeartbeatCount)}
       </div>
 
-      {error && (
+      {visibleError && (
         <div className="notifications-error" role="alert">
-          <strong>{error.code}</strong>
-          <span>{error.message}</span>
+          <strong>{visibleError.code}</strong>
+          <span>{visibleError.message}</span>
         </div>
       )}
 

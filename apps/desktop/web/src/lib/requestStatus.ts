@@ -1,0 +1,97 @@
+export const STUDIO_NETWORK_ERROR_EVENT = "parametron-studio:network-error";
+
+export type ServerStatus =
+  | "checking"
+  | "connected"
+  | "offline"
+  | "signed_out"
+  | "session_expired";
+
+const NETWORK_ERROR_CODES = new Set([
+  "request_timeout",
+  "connect_failed",
+  "redirect_rejected",
+  "transport_protocol_error",
+  "transport_error",
+  "transport_connect_failed",
+  "transport_timeout",
+  "stream_closed",
+  "presigned_transfer_failed",
+]);
+
+const SESSION_ERROR_CODES = new Set([
+  "session_expired",
+  "unauthorized",
+  "token_revoked",
+  "invalid_stored_credential",
+  "bootstrap_token_rejected",
+  "bootstrap_token_not_accepted",
+]);
+
+const SIGNED_OUT_ERROR_CODES = new Set([
+  "not_authenticated",
+  "logged_out",
+  "credential_store_unavailable",
+  "credential_store_operation_failed",
+]);
+
+export function errorCodeOf(error: unknown): string {
+  if (typeof error === "object" && error !== null && "code" in error) {
+    const code = (error as { code?: unknown }).code;
+    return typeof code === "string" ? code : "";
+  }
+  if (typeof error === "string") {
+    try {
+      const parsed = JSON.parse(error) as { code?: unknown } | null;
+      if (parsed && typeof parsed.code === "string") {
+        return parsed.code;
+      }
+    } catch {
+      return "";
+    }
+  }
+  return "";
+}
+
+export function isNetworkError(error: unknown): boolean {
+  return NETWORK_ERROR_CODES.has(errorCodeOf(error));
+}
+
+export function isSessionError(error: unknown): boolean {
+  return SESSION_ERROR_CODES.has(errorCodeOf(error));
+}
+
+export function isSignedOutError(error: unknown): boolean {
+  return SIGNED_OUT_ERROR_CODES.has(errorCodeOf(error));
+}
+
+export function isInvalidCredentialsError(error: unknown): boolean {
+  return errorCodeOf(error) === "invalid_credentials";
+}
+
+export function statusFromError(error: unknown): ServerStatus | null {
+  const code = errorCodeOf(error);
+  if (code === "invalid_credentials") {
+    return null;
+  }
+  if (NETWORK_ERROR_CODES.has(code) || code === "insecure_http_rejected") {
+    return "offline";
+  }
+  if (SESSION_ERROR_CODES.has(code)) {
+    return "session_expired";
+  }
+  if (SIGNED_OUT_ERROR_CODES.has(code)) {
+    return "signed_out";
+  }
+  return null;
+}
+
+/** Broadcast transport failures so App can update PDM status immediately. */
+export function reportNetworkError(error: unknown): void {
+  if (typeof window === "undefined" || !isNetworkError(error)) {
+    return;
+  }
+  window.dispatchEvent(
+    new CustomEvent(STUDIO_NETWORK_ERROR_EVENT, { detail: { code: errorCodeOf(error) } }),
+  );
+}

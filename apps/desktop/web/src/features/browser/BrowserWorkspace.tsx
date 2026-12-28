@@ -24,6 +24,7 @@ import {
   type BrowseTreeResponse,
 } from "../../lib/browse";
 import { reportFrontendError } from "../../lib/diagnostics";
+import { reportNetworkError } from "../../lib/requestStatus";
 import type { AuthConnectionRequest } from "../../lib/ipc";
 import "./browser.css";
 
@@ -91,6 +92,7 @@ function saveSelection(selection: BrowserSelection) {
 
 function describeError(error: unknown, fallback: string): BrowserErrorView {
   reportFrontendError("browse", error);
+  reportNetworkError(error);
   let rawCode = "unknown";
   let rawMessage = error instanceof Error ? error.message : fallback;
   if (typeof error === "object" && error !== null) {
@@ -176,10 +178,28 @@ function ErrorAlert({ error }: { error: BrowserErrorView }) {
 export interface BrowserWorkspaceProps {
   connection: AuthConnectionRequest;
   authenticated: boolean;
+  scope?: {
+    project: BrowseProject;
+    repository: BrowseRepository;
+  };
 }
 
-export function BrowserWorkspace({ connection, authenticated }: BrowserWorkspaceProps) {
-  const [selection, setSelection] = useState<BrowserSelection>(() => loadSelection());
+export function BrowserWorkspace({ connection, authenticated, scope }: BrowserWorkspaceProps) {
+  const [selection, setSelection] = useState<BrowserSelection>(() => {
+    const loaded = loadSelection();
+    if (!scope) {
+      return loaded;
+    }
+    return {
+      ...loaded,
+      projectSlug: scope.project.slug,
+      repoSlug: scope.repository.slug,
+      branch:
+        loaded.projectSlug === scope.project.slug && loaded.repoSlug === scope.repository.slug
+          ? loaded.branch
+          : scope.repository.defaultBranch,
+    };
+  });
   const [includeArchived, setIncludeArchived] = useState(false);
 
   const [projects, setProjects] = useState<BrowseProject[]>([]);
@@ -217,18 +237,30 @@ export function BrowserWorkspace({ connection, authenticated }: BrowserWorkspace
   }, [selection]);
 
   const selectedProject = useMemo(
-    () => projects.find((project) => project.slug === selection.projectSlug) ?? null,
-    [projects, selection.projectSlug],
+    () =>
+      scope?.project ??
+      projects.find((project) => project.slug === selection.projectSlug) ??
+      null,
+    [scope, projects, selection.projectSlug],
   );
   const selectedRepository = useMemo(
-    () => repositories.find((repo) => repo.slug === selection.repoSlug) ?? null,
-    [repositories, selection.repoSlug],
+    () =>
+      scope?.repository ??
+      repositories.find((repo) => repo.slug === selection.repoSlug) ??
+      null,
+    [scope, repositories, selection.repoSlug],
   );
   const effectiveBranch = selection.branch || selectedRepository?.defaultBranch || undefined;
 
   useEffect(() => {
     if (!authenticated || !connection.baseUrl) {
       setProjects([]);
+      setProjectsError(null);
+      setProjectsLoading(false);
+      return;
+    }
+    if (scope) {
+      setProjects([scope.project]);
       setProjectsError(null);
       setProjectsLoading(false);
       return;
@@ -274,11 +306,17 @@ export function BrowserWorkspace({ connection, authenticated }: BrowserWorkspace
     return () => {
       active = false;
     };
-  }, [authenticated, connection, includeArchived]);
+  }, [authenticated, connection, includeArchived, scope]);
 
   useEffect(() => {
     if (!authenticated || !selection.projectSlug) {
       setRepositories([]);
+      setRepositoriesError(null);
+      setRepositoriesLoading(false);
+      return;
+    }
+    if (scope) {
+      setRepositories([scope.repository]);
       setRepositoriesError(null);
       setRepositoriesLoading(false);
       return;
@@ -340,7 +378,7 @@ export function BrowserWorkspace({ connection, authenticated }: BrowserWorkspace
     return () => {
       active = false;
     };
-  }, [authenticated, connection, selection.projectSlug, includeArchived]);
+  }, [authenticated, connection, selection.projectSlug, includeArchived, scope]);
 
   useEffect(() => {
     if (!authenticated || !selectedRepository || selection.mode !== "files") {
@@ -609,53 +647,57 @@ export function BrowserWorkspace({ connection, authenticated }: BrowserWorkspace
   return (
     <section className="browser-workspace" aria-label="Repository browser">
       <div className="browser-toolbar">
-        <label className="browser-field">
-          <span>Project</span>
-          <select
-            aria-label="Project"
-            value={selection.projectSlug ?? ""}
-            disabled={projectsLoading || projects.length === 0}
-            onChange={(event) => selectProject(event.target.value)}
-          >
-            {projects.length === 0 ? (
-              <option value="">No projects</option>
-            ) : (
-              projects.map((project) => (
-                <option key={project.id} value={project.slug}>
-                  {project.slug} · {project.name}
-                </option>
-              ))
-            )}
-          </select>
-        </label>
-        <label className="browser-field">
-          <span>Repository</span>
-          <select
-            aria-label="Repository"
-            value={selection.repoSlug ?? ""}
-            disabled={repositoriesLoading || repositories.length === 0}
-            onChange={(event) => selectRepository(event.target.value)}
-          >
-            {repositories.length === 0 ? (
-              <option value="">No repositories</option>
-            ) : (
-              repositories.map((repo) => (
-                <option key={repo.id} value={repo.slug}>
-                  {repo.slug}
-                  {repo.archivedAt ? " (archived)" : ""}
-                </option>
-              ))
-            )}
-          </select>
-        </label>
-        <label className="browser-checkbox">
-          <input
-            type="checkbox"
-            checked={includeArchived}
-            onChange={(event) => setIncludeArchived(event.target.checked)}
-          />
-          Include archived
-        </label>
+        {!scope && (
+          <>
+            <label className="browser-field">
+              <span>Project</span>
+              <select
+                aria-label="Project"
+                value={selection.projectSlug ?? ""}
+                disabled={projectsLoading || projects.length === 0}
+                onChange={(event) => selectProject(event.target.value)}
+              >
+                {projects.length === 0 ? (
+                  <option value="">No projects</option>
+                ) : (
+                  projects.map((project) => (
+                    <option key={project.id} value={project.slug}>
+                      {project.slug} · {project.name}
+                    </option>
+                  ))
+                )}
+              </select>
+            </label>
+            <label className="browser-field">
+              <span>Repository</span>
+              <select
+                aria-label="Repository"
+                value={selection.repoSlug ?? ""}
+                disabled={repositoriesLoading || repositories.length === 0}
+                onChange={(event) => selectRepository(event.target.value)}
+              >
+                {repositories.length === 0 ? (
+                  <option value="">No repositories</option>
+                ) : (
+                  repositories.map((repo) => (
+                    <option key={repo.id} value={repo.slug}>
+                      {repo.slug}
+                      {repo.archivedAt ? " (archived)" : ""}
+                    </option>
+                  ))
+                )}
+              </select>
+            </label>
+            <label className="browser-checkbox">
+              <input
+                type="checkbox"
+                checked={includeArchived}
+                onChange={(event) => setIncludeArchived(event.target.checked)}
+              />
+              Include archived
+            </label>
+          </>
+        )}
         <div className="browser-tabs" role="tablist" aria-label="Repository view">
           <button
             type="button"

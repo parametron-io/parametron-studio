@@ -33,12 +33,12 @@ REQUIRED_MARKERS = [
     (
         "apps/desktop/web/src/App.tsx",
         [
-            "Skip to main content",
-            "aria-keyshortcuts",
+            "catalogue.nav.skipToMain",
             "tabIndex={-1}",
             "studio-offline-banner",
             "ToastHost",
-            "ThemeSwitcher",
+            "TopBar",
+            "RepositoryPage",
             "catalogue",
             "styles/fonts.css",
             "styles/tokens.css",
@@ -60,7 +60,35 @@ REQUIRED_MARKERS = [
     ),
     ("apps/desktop/web/src/ui/catalogue.ts", ["export const catalogue", "as const"]),
     ("apps/desktop/web/src/styles/fonts.css", ["Space Grotesk", "Space Mono", "woff2"]),
-    ("apps/desktop/web/src/main.tsx", ["applyResolvedTheme", "loadThemePreference", "systemPrefersLight", "createRoot"]),
+    (
+        "apps/desktop/web/src/App.css",
+        [
+            ".studio-skip-link",
+            ":focus-visible",
+            "prefers-reduced-motion",
+            "var(--void)",
+            "var(--ink)",
+            "var(--font-sans)",
+            ".studio-button-secondary:hover:not(:disabled)",
+        ],
+    ),
+    (
+        "apps/desktop/web/src/features/workspace/workspace.css",
+        [".workspace-button-secondary:hover:not(:disabled)", "background: var(--surface)"],
+    ),
+    (
+        "apps/desktop/web/src/features/notifications/notifications.css",
+        [".notifications-button-secondary:hover:not(:disabled)", "background: var(--surface)"],
+    ),
+    (
+        "apps/desktop/web/src/features/workflow/work-items.css",
+        [".workflow-button-secondary:hover:not(:disabled)", "background: var(--surface)"],
+    ),
+    (
+        "apps/desktop/web/public/theme-init.js",
+        ["parametron-studio:theme", "prefers-color-scheme: light", "dataset.theme", "colorScheme"],
+    ),
+    ("apps/desktop/web/index.html", ["<script src=\"/theme-init.js\"></script>", "/src/main.tsx"]),
 ]
 
 REQUIRED_FILES = (
@@ -174,10 +202,25 @@ def main() -> int:
     main_tsx = ROOT / "apps/desktop/web/src/main.tsx"
     if main_tsx.is_file():
         content = main_tsx.read_text(encoding="utf-8")
-        apply_index = content.find("applyResolvedTheme(")
-        root_index = content.find("createRoot(")
-        if apply_index < 0 or root_index < 0 or apply_index > root_index:
-            errors.append("main.tsx must apply the resolved theme before createRoot renders React")
+        if "createRoot(" not in content:
+            errors.append("main.tsx must render React via createRoot")
+
+    index_html = ROOT / "apps/desktop/web/index.html"
+    if index_html.is_file():
+        content = index_html.read_text(encoding="utf-8")
+        theme_script_index = content.find('src="/theme-init.js"')
+        module_script_index = content.find('type="module"')
+        head_close_index = content.find("</head>")
+        if theme_script_index < 0:
+            errors.append("index.html must load /theme-init.js in <head> before CSS/module scripts")
+        elif module_script_index < 0 or theme_script_index > module_script_index:
+            errors.append("index.html theme-init.js must load before module scripts")
+        elif head_close_index < 0 or theme_script_index > head_close_index:
+            errors.append("index.html theme-init.js must live in <head> before CSS")
+        if "<script type=\"module\" src=\"/theme-init.js\"" in content:
+            errors.append("theme-init.js must be a normal non-module script")
+    else:
+        errors.append("missing apps/desktop/web/index.html")
 
     # tokens.css and fonts.css are the only allowed manual font-family owners;
     # all other frontend files must consume the tokenized font variables.

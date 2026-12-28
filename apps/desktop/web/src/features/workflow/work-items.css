@@ -80,6 +80,10 @@
   font-weight: 500;
 }
 
+.workflow-button-secondary:hover:not(:disabled) {
+  background: var(--surface);
+}
+
 .workflow-tabs button[aria-selected="true"] {
   border-color: var(--mine);
   background: var(--surface);

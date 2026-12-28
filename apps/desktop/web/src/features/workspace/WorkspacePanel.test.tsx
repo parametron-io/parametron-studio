@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../lib/browse", () => ({
@@ -418,6 +418,247 @@ describe("WorkspacePanel checkout, check-in, and lock workflows", () => {
       expect(cadConfigSave).toHaveBeenCalledWith({ config });
     });
     expect(await screen.findByText("CAD launch configuration saved.")).toBeInTheDocument();
+  });
+
+  it("uses the repository scope for checkout without asking for project or repository", async () => {
+    render(
+      <WorkspacePanel
+        connection={connection}
+        authenticated
+        repositoryScope={{ projectSlug: "alpha", repository: repositories[0] }}
+      />,
+    );
+    expect(screen.queryByLabelText("Workspace project")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Workspace repository")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Checkout paths"), {
+      target: { value: "parts/a.FCStd" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Checkout" }));
+    await waitFor(() => {
+      expect(workspaceCheckout).toHaveBeenCalledWith(
+        expect.objectContaining({
+          repoId: 7,
+          projectSlug: "alpha",
+          repoSlug: "part",
+          branch: "main",
+          paths: ["parts/a.FCStd"],
+        }),
+      );
+    });
+  });
+
+  it("hides files and operations and disables checkout when the loaded folder belongs to another repository", async () => {
+    vi.mocked(workspaceLoad).mockResolvedValueOnce({
+      exists: true,
+      metadata: { ...metadata, repoId: 99, projectSlug: "beta", repoSlug: "other" },
+      changes: [],
+      lockState: {
+        hasLockGroup: true,
+        lockGroupId: "group-1",
+        expiresAt: "2099-01-01T00:00:00Z",
+        expired: false,
+      },
+    });
+    render(
+      <WorkspacePanel
+        connection={connection}
+        authenticated
+        repositoryScope={{ projectSlug: "alpha", repository: repositories[0] }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Load workspace" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This folder belongs to beta/other",
+    );
+    expect(screen.getByRole("button", { name: "Checkout" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Check in" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Append locks" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Heartbeat locks" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Release locks" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Transfer lock" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clean up metadata" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open in CAD" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Workspace state")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Workspace folder")).toBeInTheDocument();
+
+    vi.mocked(workspaceLoad).mockResolvedValueOnce({
+      exists: true,
+      metadata,
+      changes: [],
+      lockState: {
+        hasLockGroup: true,
+        lockGroupId: "group-1",
+        expiresAt: "2099-01-01T00:00:00Z",
+        expired: false,
+      },
+    });
+    fireEvent.change(screen.getByLabelText("Workspace folder"), {
+      target: { value: "/tmp/other-workspace" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Load workspace" }));
+    expect(await screen.findByText("Workspace state")).toBeInTheDocument();
+    expect(screen.queryByText(/This folder belongs to/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Checkout" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Check in" })).toBeInTheDocument();
+  });
+
+  it("clears the loaded snapshot when the workspace folder field changes", async () => {
+    vi.mocked(workspaceLoad).mockResolvedValueOnce({
+      exists: true,
+      metadata,
+      changes: [],
+      lockState: {
+        hasLockGroup: true,
+        lockGroupId: "group-1",
+        expiresAt: "2099-01-01T00:00:00Z",
+        expired: false,
+      },
+    });
+    render(
+      <WorkspacePanel
+        connection={connection}
+        authenticated
+        repositoryScope={{ projectSlug: "alpha", repository: repositories[0] }}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Workspace folder"), {
+      target: { value: "/tmp/workspace-a" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Load workspace" }));
+    expect(await screen.findByText("Workspace state")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Check in" })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Workspace folder"), {
+      target: { value: "/tmp/workspace-b" },
+    });
+    expect(screen.queryByText("Workspace state")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Check in" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open in CAD" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Workspace folder")).toHaveValue("/tmp/workspace-b");
+  });
+
+  it("ignores a late load response from an older workspace folder", async () => {
+    let resolveLoad: (value: Awaited<ReturnType<typeof workspaceLoad>>) => void = () => undefined;
+    const pending = new Promise<Awaited<ReturnType<typeof workspaceLoad>>>((resolve) => {
+      resolveLoad = resolve;
+    });
+    vi.mocked(workspaceLoad).mockReturnValueOnce(pending);
+    render(
+      <WorkspacePanel
+        connection={connection}
+        authenticated
+        repositoryScope={{ projectSlug: "alpha", repository: repositories[0] }}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Workspace folder"), {
+      target: { value: "/tmp/workspace-a" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Load workspace" }));
+    fireEvent.change(screen.getByLabelText("Workspace folder"), {
+      target: { value: "/tmp/workspace-b" },
+    });
+    await act(async () => {
+      resolveLoad({
+        exists: true,
+        metadata,
+        changes: [],
+        lockState: {
+          hasLockGroup: true,
+          lockGroupId: "group-1",
+          expiresAt: "2099-01-01T00:00:00Z",
+          expired: false,
+        },
+      });
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("Workspace state")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Check in" })).not.toBeInTheDocument();
+  });
+
+  it("uses the loaded workspace folder path for all workspace operations", async () => {
+    vi.mocked(workspaceLoad).mockResolvedValue({
+      exists: true,
+      metadata,
+      changes: [],
+      lockState: {
+        hasLockGroup: true,
+        lockGroupId: "group-1",
+        expiresAt: "2099-01-01T00:00:00Z",
+        expired: false,
+      },
+    });
+    render(
+      <WorkspacePanel
+        connection={connection}
+        authenticated
+        repositoryScope={{ projectSlug: "alpha", repository: repositories[0] }}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Workspace folder"), {
+      target: { value: "/tmp/loaded-a" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Load workspace" }));
+    await screen.findByText("Workspace state");
+
+    fireEvent.change(screen.getByLabelText("Append paths"), {
+      target: { value: "parts/new.FCStd" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Append locks" }));
+    await waitFor(() => {
+      expect(workspaceAppend).toHaveBeenCalledWith(
+        expect.objectContaining({ workspaceRoot: "/tmp/loaded-a" }),
+      );
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Check in" }));
+    await waitFor(() => {
+      expect(workspaceCheckin).toHaveBeenCalledWith(
+        expect.objectContaining({ workspaceRoot: "/tmp/loaded-a" }),
+      );
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Heartbeat locks" }));
+    await waitFor(() => {
+      expect(workspaceHeartbeat).toHaveBeenCalledWith({
+        connection,
+        workspaceRoot: "/tmp/loaded-a",
+      });
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Release locks" }));
+    await waitFor(() => {
+      expect(workspaceReleaseLocks).toHaveBeenCalledWith({
+        connection,
+        workspaceRoot: "/tmp/loaded-a",
+      });
+    });
+
+    fireEvent.change(screen.getByLabelText("Transfer lock id"), { target: { value: "1" } });
+    fireEvent.change(screen.getByLabelText("Transfer target username"), {
+      target: { value: "bob" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Transfer lock" }));
+    await waitFor(() => {
+      expect(workspaceTransferLock).toHaveBeenCalledWith(
+        expect.objectContaining({ workspaceRoot: "/tmp/loaded-a" }),
+      );
+    });
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Open in CAD" })[0]);
+    await waitFor(() => {
+      expect(cadOpenWorkspaceFile).toHaveBeenCalledWith({
+        workspaceRoot: "/tmp/loaded-a",
+        path: "parts/a.FCStd",
+      });
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Clean up metadata" }));
+    await waitFor(() => {
+      expect(workspaceCleanupMetadata).toHaveBeenCalledWith({
+        workspaceRoot: "/tmp/loaded-a",
+      });
+    });
   });
 
   it("shows a sign-in prompt when unauthenticated", () => {

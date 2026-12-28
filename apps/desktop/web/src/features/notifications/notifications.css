@@ -80,6 +80,10 @@
   font-weight: 500;
 }
 
+.notifications-button-secondary:hover:not(:disabled) {
+  background: var(--surface);
+}
+
 .notifications-button:disabled {
   opacity: 0.5;
   cursor: default;

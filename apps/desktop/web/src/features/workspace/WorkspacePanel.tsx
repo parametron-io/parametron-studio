@@ -1,5 +1,5 @@
 /* eslint-disable react-hooks/set-state-in-effect -- workspace fetch/load effects synchronize remote/local state into view state. */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   browseProjects,
@@ -10,6 +10,7 @@ import {
 import { cadConfigGet, cadConfigSave, cadOpenWorkspaceFile } from "../../lib/cad";
 import { reportFrontendError } from "../../lib/diagnostics";
 import type { AuthConnectionRequest } from "../../lib/ipc";
+import { reportNetworkError } from "../../lib/requestStatus";
 import {
   workspaceAppend,
   workspaceCheckin,
@@ -24,6 +25,7 @@ import {
   type WorkspaceLoadResponse,
   type WorkspaceMetadataIpc,
 } from "../../lib/workspace";
+import { catalogue } from "../../ui";
 import "./workspace.css";
 
 const WORKSPACE_ROOT_STORAGE_KEY = "parametron-studio:workspace-root";
@@ -51,6 +53,7 @@ function parsePaths(raw: string): string[] {
 
 function describeWorkspaceError(error: unknown, fallback: string): WorkspaceErrorView {
   reportFrontendError("workspace", error);
+  reportNetworkError(error);
   let code = "unknown";
   let message = error instanceof Error ? error.message : fallback;
   if (typeof error === "object" && error !== null) {
@@ -159,15 +162,21 @@ function formatExpiry(value: string | undefined): string {
 export interface WorkspacePanelProps {
   connection: AuthConnectionRequest;
   authenticated: boolean;
+  repositoryScope?: {
+    projectSlug: string;
+    repository: BrowseRepository;
+  };
 }
 
-export function WorkspacePanel({ connection, authenticated }: WorkspacePanelProps) {
+export function WorkspacePanel({ connection, authenticated, repositoryScope }: WorkspacePanelProps) {
   const [workspaceRoot, setWorkspaceRoot] = useState<string>(() => loadWorkspaceRoot());
+  const [loadedWorkspaceRoot, setLoadedWorkspaceRoot] = useState("");
+  const loadRequestIdRef = useRef(0);
   const [projects, setProjects] = useState<BrowseProject[]>([]);
   const [repositories, setRepositories] = useState<BrowseRepository[]>([]);
-  const [projectSlug, setProjectSlug] = useState("");
-  const [repoSlug, setRepoSlug] = useState("");
-  const [branch, setBranch] = useState("");
+  const [projectSlug, setProjectSlug] = useState(repositoryScope?.projectSlug ?? "");
+  const [repoSlug, setRepoSlug] = useState(repositoryScope?.repository.slug ?? "");
+  const [branch, setBranch] = useState(repositoryScope?.repository.defaultBranch ?? "");
   const [scope, setScope] = useState("file");
   const [pathsInput, setPathsInput] = useState("");
   const [partial, setPartial] = useState(false);
@@ -197,7 +206,7 @@ export function WorkspacePanel({ connection, authenticated }: WorkspacePanelProp
   }, [workspaceRoot]);
 
   useEffect(() => {
-    if (!authenticated || !connection.baseUrl) {
+    if (!authenticated || !connection.baseUrl || repositoryScope) {
       setProjects([]);
       return;
     }
@@ -222,9 +231,13 @@ export function WorkspacePanel({ connection, authenticated }: WorkspacePanelProp
     return () => {
       active = false;
     };
-  }, [authenticated, connection]);
+  }, [authenticated, connection, repositoryScope]);
 
   useEffect(() => {
+    if (repositoryScope) {
+      setRepositories([repositoryScope.repository]);
+      return;
+    }
     if (!authenticated || !connection.baseUrl || !projectSlug) {
       setRepositories([]);
       return;
@@ -255,31 +268,55 @@ export function WorkspacePanel({ connection, authenticated }: WorkspacePanelProp
     return () => {
       active = false;
     };
-  }, [authenticated, connection, projectSlug]);
+  }, [authenticated, connection, projectSlug, repositoryScope]);
 
   const selectedRepo = useMemo(
-    () => repositories.find((repo) => repo.slug === repoSlug) ?? null,
-    [repositories, repoSlug],
+    () => repositoryScope?.repository ?? repositories.find((repo) => repo.slug === repoSlug) ?? null,
+    [repositoryScope, repositories, repoSlug],
   );
   const metadata: WorkspaceMetadataIpc | null = snapshot?.exists
     ? (snapshot.metadata ?? null)
     : null;
   const changes: WorkspaceChangeIpc[] = snapshot?.exists ? snapshot.changes : [];
+  const repositoryMismatch = Boolean(
+    repositoryScope && metadata && metadata.repoId !== repositoryScope.repository.id,
+  );
+  const metadataOwner = metadata
+    ? `${metadata.projectSlug ?? `project #${metadata.projectId}`}/${metadata.repoSlug ?? `repo #${metadata.repoId}`}`
+    : "";
+
+  const handleWorkspaceRootChange = (value: string) => {
+    loadRequestIdRef.current += 1;
+    setWorkspaceRoot(value);
+    setSnapshot(null);
+    setLoadedWorkspaceRoot("");
+    setLocalConflicts([]);
+    setStatusMessage(null);
+    setError(null);
+  };
 
   const refreshWorkspace = async (root = workspaceRoot) => {
+    const requestId = ++loadRequestIdRef.current;
     try {
       const loaded = await workspaceLoad({ workspaceRoot: root });
+      if (requestId !== loadRequestIdRef.current) {
+        return;
+      }
       setSnapshot(loaded);
+      setLoadedWorkspaceRoot(root);
       if (!loaded.exists) {
         setStatusMessage("No workspace metadata found in this folder.");
       }
     } catch (loadError: unknown) {
+      if (requestId !== loadRequestIdRef.current) {
+        return;
+      }
       setError(describeWorkspaceError(loadError, "Workspace metadata could not be loaded."));
     }
   };
 
   const runAction = async (action: () => Promise<void>) => {
-    if (!authenticated) {
+    if (!authenticated || repositoryMismatch) {
       return;
     }
     setBusy(true);
@@ -300,10 +337,11 @@ export function WorkspacePanel({ connection, authenticated }: WorkspacePanelProp
         setError({ code: "invalid_request", message: "Select a repository before checkout." });
         return;
       }
+      const checkoutRoot = workspaceRoot;
       const paths = parsePaths(pathsInput);
       const response: WorkspaceCheckoutResponse = await workspaceCheckout({
         connection,
-        workspaceRoot,
+        workspaceRoot: checkoutRoot,
         repoId: selectedRepo.id,
         projectSlug,
         repoSlug: selectedRepo.slug,
@@ -318,10 +356,11 @@ export function WorkspacePanel({ connection, authenticated }: WorkspacePanelProp
         metadata: response.metadata,
         changes: [],
       });
+      setLoadedWorkspaceRoot(checkoutRoot);
       setStatusMessage(
         `Checked out ${response.files.length} file(s) into the workspace.`,
       );
-      await refreshWorkspace();
+      await refreshWorkspace(checkoutRoot);
     });
 
   const handleAppend = () =>
@@ -329,7 +368,7 @@ export function WorkspacePanel({ connection, authenticated }: WorkspacePanelProp
       const paths = parsePaths(appendPaths);
       const response = await workspaceAppend({
         connection,
-        workspaceRoot,
+        workspaceRoot: loadedWorkspaceRoot,
         paths: paths.length > 0 ? paths : undefined,
         partial: appendPartial,
       });
@@ -340,14 +379,14 @@ export function WorkspacePanel({ connection, authenticated }: WorkspacePanelProp
         changes: [],
       });
       setStatusMessage("Appended lock group paths and materialized new files.");
-      await refreshWorkspace();
+      await refreshWorkspace(loadedWorkspaceRoot);
     });
 
   const handleCheckin = () =>
     runAction(async () => {
       const response = await workspaceCheckin({
         connection,
-        workspaceRoot,
+        workspaceRoot: loadedWorkspaceRoot,
         idempotencyKey: idempotencyKey.trim() || undefined,
       });
       setSnapshot({
@@ -359,12 +398,12 @@ export function WorkspacePanel({ connection, authenticated }: WorkspacePanelProp
         `Checked in commit ${response.result.commitSha} (${response.uploadedObjects} uploaded, ${response.skippedPresentObjects} already present).`,
       );
       setIdempotencyKey("");
-      await refreshWorkspace();
+      await refreshWorkspace(loadedWorkspaceRoot);
     });
 
   const handleHeartbeat = () =>
     runAction(async () => {
-      const response = await workspaceHeartbeat({ connection, workspaceRoot });
+      const response = await workspaceHeartbeat({ connection, workspaceRoot: loadedWorkspaceRoot });
       setSnapshot((previous) => ({
         exists: true,
         metadata: response.metadata,
@@ -383,7 +422,7 @@ export function WorkspacePanel({ connection, authenticated }: WorkspacePanelProp
 
   const handleRelease = () =>
     runAction(async () => {
-      const response = await workspaceReleaseLocks({ connection, workspaceRoot });
+      const response = await workspaceReleaseLocks({ connection, workspaceRoot: loadedWorkspaceRoot });
       setSnapshot({
         exists: true,
         metadata: response.metadata,
@@ -392,7 +431,7 @@ export function WorkspacePanel({ connection, authenticated }: WorkspacePanelProp
       setStatusMessage(
         `Released ${response.result.releasedPaths.length} lock(s).`,
       );
-      await refreshWorkspace();
+      await refreshWorkspace(loadedWorkspaceRoot);
     });
 
   const handleTransfer = () =>
@@ -407,7 +446,7 @@ export function WorkspacePanel({ connection, authenticated }: WorkspacePanelProp
       }
       const response = await workspaceTransferLock({
         connection,
-        workspaceRoot,
+        workspaceRoot: loadedWorkspaceRoot,
         lockId,
         username: transferUsername.trim(),
       });
@@ -423,11 +462,14 @@ export function WorkspacePanel({ connection, authenticated }: WorkspacePanelProp
     });
 
   const openInCad = async (filePath: string) => {
+    if (repositoryMismatch) {
+      return;
+    }
     setCadBusyPath(filePath);
     setError(null);
     setStatusMessage(null);
     try {
-      const response = await cadOpenWorkspaceFile({ workspaceRoot, path: filePath });
+      const response = await cadOpenWorkspaceFile({ workspaceRoot: loadedWorkspaceRoot, path: filePath });
       setStatusMessage(
         `Opened ${response.filePath} in ${response.applicationName} (pid ${response.pid}).`,
       );
@@ -479,9 +521,10 @@ export function WorkspacePanel({ connection, authenticated }: WorkspacePanelProp
 
   const handleCleanup = () =>
     runAction(async () => {
-      const response = await workspaceCleanupMetadata({ workspaceRoot });
+      const response = await workspaceCleanupMetadata({ workspaceRoot: loadedWorkspaceRoot });
       if (response.removed) {
         setSnapshot({ exists: false, changes: [] });
+        setLoadedWorkspaceRoot("");
         setLocalConflicts([]);
         setStatusMessage("Workspace metadata removed; working files were preserved.");
       } else {
@@ -510,107 +553,130 @@ export function WorkspacePanel({ connection, authenticated }: WorkspacePanelProp
             <input
               aria-label="Workspace folder"
               value={workspaceRoot}
-              onChange={(event) => setWorkspaceRoot(event.target.value)}
+              onChange={(event) => handleWorkspaceRootChange(event.target.value)}
             />
           </label>
           <button
             type="button"
             className="workspace-button workspace-button-secondary"
             disabled={busy}
-            onClick={() => void refreshWorkspace()}
+            onClick={() => void refreshWorkspace(workspaceRoot)}
           >
             Load workspace
           </button>
-          <label className="workspace-field">
-            <span>Project</span>
-            <select
-              aria-label="Workspace project"
-              value={projectSlug}
-              disabled={projects.length === 0}
-              onChange={(event) => {
-                setProjectSlug(event.target.value);
-                setRepoSlug("");
-                setBranch("");
-              }}
-            >
-              {projects.length === 0 ? (
-                <option value="">No projects</option>
-              ) : (
-                projects.map((project) => (
-                  <option key={project.id} value={project.slug}>
-                    {project.slug}
-                  </option>
-                ))
+          {repositoryMismatch ? (
+            <>
+              <p className="workspace-warning workspace-repository-mismatch" role="alert">
+                {catalogue.workspace.folderBelongsTo} {metadataOwner}
+              </p>
+              <p className="workspace-muted">{catalogue.workspace.mismatchedFolderHint}</p>
+              <button
+                type="button"
+                className="workspace-button"
+                disabled
+                title={`${catalogue.workspace.folderBelongsTo} ${metadataOwner}`}
+              >
+                Checkout
+              </button>
+            </>
+          ) : (
+            <>
+              {!repositoryScope && (
+                <>
+                  <label className="workspace-field">
+                    <span>Project</span>
+                    <select
+                      aria-label="Workspace project"
+                      value={projectSlug}
+                      disabled={projects.length === 0}
+                      onChange={(event) => {
+                        setProjectSlug(event.target.value);
+                        setRepoSlug("");
+                        setBranch("");
+                      }}
+                    >
+                      {projects.length === 0 ? (
+                        <option value="">No projects</option>
+                      ) : (
+                        projects.map((project) => (
+                          <option key={project.id} value={project.slug}>
+                            {project.slug}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </label>
+                  <label className="workspace-field">
+                    <span>Repository</span>
+                    <select
+                      aria-label="Workspace repository"
+                      value={repoSlug}
+                      disabled={repositories.length === 0}
+                      onChange={(event) => {
+                        setRepoSlug(event.target.value);
+                        const repo = repositories.find((item) => item.slug === event.target.value);
+                        setBranch(repo?.defaultBranch ?? "");
+                      }}
+                    >
+                      {repositories.length === 0 ? (
+                        <option value="">No repositories</option>
+                      ) : (
+                        repositories.map((repo) => (
+                          <option key={repo.id} value={repo.slug}>
+                            {repo.slug}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </label>
+                </>
               )}
-            </select>
-          </label>
-          <label className="workspace-field">
-            <span>Repository</span>
-            <select
-              aria-label="Workspace repository"
-              value={repoSlug}
-              disabled={repositories.length === 0}
-              onChange={(event) => {
-                setRepoSlug(event.target.value);
-                const repo = repositories.find((item) => item.slug === event.target.value);
-                setBranch(repo?.defaultBranch ?? "");
-              }}
-            >
-              {repositories.length === 0 ? (
-                <option value="">No repositories</option>
-              ) : (
-                repositories.map((repo) => (
-                  <option key={repo.id} value={repo.slug}>
-                    {repo.slug}
-                  </option>
-                ))
-              )}
-            </select>
-          </label>
-          <label className="workspace-field">
-            <span>Branch</span>
-            <input
-              aria-label="Branch"
-              value={branch}
-              onChange={(event) => setBranch(event.target.value)}
-            />
-          </label>
-          <label className="workspace-field">
-            <span>Lock scope</span>
-            <select
-              aria-label="Lock scope"
-              value={scope}
-              onChange={(event) => setScope(event.target.value)}
-            >
-              <option value="file">file</option>
-              <option value="dependencies">dependencies</option>
-            </select>
-          </label>
-          <label className="workspace-field workspace-field-wide">
-            <span>Paths (comma or newline separated)</span>
-            <input
-              aria-label="Checkout paths"
-              value={pathsInput}
-              onChange={(event) => setPathsInput(event.target.value)}
-              placeholder="parts/a.FCStd, assemblies/top.FCStd"
-            />
-          </label>
-          <label className="workspace-checkbox">
-            <input
-              type="checkbox"
-              checked={partial}
-              onChange={(event) => setPartial(event.target.checked)}
-            />
-            Partial read-only checkout (lock available paths only)
-          </label>
-          <button
-            type="button"
-            className="workspace-button"
-            disabled={busy || !selectedRepo}
-            onClick={() => void handleCheckout()}
-          >
-            Checkout
-          </button>
+              <label className="workspace-field">
+                <span>Branch</span>
+                <input
+                  aria-label="Branch"
+                  value={branch}
+                  onChange={(event) => setBranch(event.target.value)}
+                />
+              </label>
+              <label className="workspace-field">
+                <span>Lock scope</span>
+                <select
+                  aria-label="Lock scope"
+                  value={scope}
+                  onChange={(event) => setScope(event.target.value)}
+                >
+                  <option value="file">file</option>
+                  <option value="dependencies">dependencies</option>
+                </select>
+              </label>
+              <label className="workspace-field workspace-field-wide">
+                <span>Paths (comma or newline separated)</span>
+                <input
+                  aria-label="Checkout paths"
+                  value={pathsInput}
+                  onChange={(event) => setPathsInput(event.target.value)}
+                  placeholder="parts/a.FCStd, assemblies/top.FCStd"
+                />
+              </label>
+              <label className="workspace-checkbox">
+                <input
+                  type="checkbox"
+                  checked={partial}
+                  onChange={(event) => setPartial(event.target.checked)}
+                />
+                Partial read-only checkout (lock available paths only)
+              </label>
+              <button
+                type="button"
+                className="workspace-button"
+                disabled={busy || !selectedRepo || repositoryMismatch}
+                onClick={() => void handleCheckout()}
+              >
+                Checkout
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -631,7 +697,7 @@ export function WorkspacePanel({ connection, authenticated }: WorkspacePanelProp
         </p>
       )}
 
-      {metadata && (
+      {metadata && !repositoryMismatch && (
         <>
           <div className="workspace-card">
             <div className="workspace-card-header">
@@ -787,7 +853,7 @@ export function WorkspacePanel({ connection, authenticated }: WorkspacePanelProp
                   type="button"
                   className="workspace-button workspace-button-secondary"
                   disabled={busy}
-                  onClick={() => void refreshWorkspace()}
+                  onClick={() => void refreshWorkspace(loadedWorkspaceRoot)}
                 >
                   Refresh changes
                 </button>
