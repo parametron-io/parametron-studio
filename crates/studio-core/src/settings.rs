@@ -284,7 +284,8 @@ impl StudioSettings {
         })
     }
 
-    fn normalized(&self, home: &Path) -> Result<Self, SettingsError> {
+    /// Validate settings without writing anything and return normalized values.
+    pub fn validate(&self, home: &Path) -> Result<Self, SettingsError> {
         if self.version != SETTINGS_VERSION {
             return Err(SettingsError::Invalid("unsupported settings version"));
         }
@@ -308,7 +309,7 @@ impl StudioSettings {
 
     /// Validate and save atomically with fsync+rename, creating parent dirs.
     pub fn save(&self, path: &Path, home: &Path) -> Result<Self, SettingsError> {
-        let normalized = self.normalized(home)?;
+        let normalized = self.validate(home)?;
         let parent = path
             .parent()
             .ok_or(SettingsError::Invalid("settings path has no parent"))?;

@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 
 import markOnDark from "../assets/brand/parametron-mark-on-dark.svg";
 import markOnLight from "../assets/brand/parametron-mark-on-light.svg";
+import { errorMessageOf } from "../lib/errors";
 import { errorCodeOf } from "../lib/requestStatus";
 import {
   pickDirectory,
@@ -26,16 +27,6 @@ export interface FirstRunScreenProps {
 
 type FreecadStatus = "searching" | "found" | "not_found";
 
-function errorDetail(error: unknown, fallback: string): string {
-  if (typeof error === "object" && error !== null && "message" in error) {
-    const message = (error as { message?: unknown }).message;
-    if (typeof message === "string" && message) {
-      return message;
-    }
-  }
-  return error instanceof Error ? error.message : fallback;
-}
-
 function fieldForError(code: string): "server" | "workspace" | "freecad" | "generic" {
   if (
     code === "invalid_base_url" ||
@@ -49,7 +40,7 @@ function fieldForError(code: string): "server" | "workspace" | "freecad" | "gene
   if (code.startsWith("workspace_folder_")) {
     return "workspace";
   }
-  if (code.startsWith("cad_")) {
+  if (code === "freecad_not_found" || code.startsWith("cad_")) {
     return "freecad";
   }
   return "generic";
@@ -103,7 +94,7 @@ export function FirstRunScreen({
         setWorkspaceError(null);
       }
     } catch (error: unknown) {
-      setGenericError(error instanceof Error ? error.message : catalogue.setup.genericError);
+      setGenericError(errorMessageOf(error, catalogue.setup.genericError));
     }
   };
 
@@ -116,7 +107,7 @@ export function FirstRunScreen({
         setFreecadError(null);
       }
     } catch (error: unknown) {
-      setGenericError(error instanceof Error ? error.message : catalogue.setup.genericError);
+      setGenericError(errorMessageOf(error, catalogue.setup.genericError));
     }
   };
 
@@ -136,7 +127,7 @@ export function FirstRunScreen({
       });
     } catch (error: unknown) {
       const code = errorCodeOf(error);
-      const message = errorDetail(error, catalogue.setup.genericError);
+      const message = errorMessageOf(error, catalogue.setup.genericError);
       switch (fieldForError(code)) {
         case "server":
           setServerError(message || catalogue.setup.serverError);

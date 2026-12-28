@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 
 import { cadConfigGet, type CadLaunchConfigIpc } from "../lib/cad";
+import { errorMessageOf } from "../lib/errors";
 import { errorCodeOf } from "../lib/requestStatus";
 import {
   pickDirectory,
@@ -53,16 +54,6 @@ function configuredFreecadPath(config: CadLaunchConfigIpc): string {
   return first?.command ?? "";
 }
 
-function errorDetail(error: unknown, fallback: string): string {
-  if (typeof error === "object" && error !== null && "message" in error) {
-    const message = (error as { message?: unknown }).message;
-    if (typeof message === "string" && message) {
-      return message;
-    }
-  }
-  return error instanceof Error ? error.message : fallback;
-}
-
 function fieldForError(code: string): "server" | "workspace" | "freecad" | "generic" {
   if (
     code === "invalid_base_url" ||
@@ -76,7 +67,7 @@ function fieldForError(code: string): "server" | "workspace" | "freecad" | "gene
   if (code.startsWith("workspace_folder_")) {
     return "workspace";
   }
-  if (code.startsWith("cad_")) {
+  if (code === "freecad_not_found" || code.startsWith("cad_")) {
     return "freecad";
   }
   return "generic";
@@ -141,7 +132,7 @@ export function SettingsView({
         setWorkspaceError(null);
       }
     } catch (error: unknown) {
-      setGenericError(error instanceof Error ? error.message : catalogue.setup.genericError);
+      setGenericError(errorMessageOf(error, catalogue.setup.genericError));
     }
   };
 
@@ -154,7 +145,7 @@ export function SettingsView({
         setFreecadError(null);
       }
     } catch (error: unknown) {
-      setGenericError(error instanceof Error ? error.message : catalogue.setup.genericError);
+      setGenericError(errorMessageOf(error, catalogue.setup.genericError));
     }
   };
 
@@ -170,11 +161,11 @@ export function SettingsView({
         serverUrl: serverUrl.trim(),
         allowInsecureHttp,
         workspaceFolder: workspaceFolder.trim(),
-        freecadPath: freecadPath.trim() || undefined,
+        freecadPath: freecadPath.trim(),
       });
     } catch (error: unknown) {
       const code = errorCodeOf(error);
-      const message = errorDetail(error, catalogue.setup.genericError);
+      const message = errorMessageOf(error, catalogue.setup.genericError);
       switch (fieldForError(code)) {
         case "server":
           setServerError(message || catalogue.setup.serverError);

@@ -1,4 +1,5 @@
 export const STUDIO_NETWORK_ERROR_EVENT = "parametron-studio:network-error";
+export const STUDIO_SESSION_ERROR_EVENT = "parametron-studio:session-error";
 
 export type ServerStatus =
   | "checking"
@@ -98,6 +99,16 @@ export function isCertificateError(error: unknown): boolean {
     code === "tls_certificate_error" ||
     code === "invalid_certificate" ||
     code === "certificate_verify_failed"
+  );
+}
+
+/** Broadcast session-invalid responses so App can immediately validate auth. */
+export function reportSessionError(error: unknown): void {
+  if (typeof window === "undefined" || !isSessionError(error)) {
+    return;
+  }
+  window.dispatchEvent(
+    new CustomEvent(STUDIO_SESSION_ERROR_EVENT, { detail: { code: errorCodeOf(error) } }),
   );
 }
 

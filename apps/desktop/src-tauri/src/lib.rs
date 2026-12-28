@@ -8,15 +8,15 @@ use studio_core::pdm::model::{
     WorkItemQuery, WorkItemRelation, WorkItemReview,
 };
 use studio_core::{
-    default_diagnostics_export_path, discover_freecad_executable, home_directory,
-    save_freecad_executable, settings_path_in_home, AuthError, AuthManager, AuthStatus,
-    AuthStatusReason, AuthTokenKind, BrowseError, BrowseService, CacheConfig, CadApplicationConfig,
-    CadCommandConfig, CadLaunchConfig, CadLaunchError, CadLaunchService, ContentCache,
-    CredentialStore, DiagnosticEntry, DiagnosticsLog, LegacySettings, MaterializeStatus,
-    NotificationError, NotificationService, NotificationStreamEvent, NotificationStreamOptions,
-    OsKeychainCredentialStore, PdmClientConfig, SettingsError, SettingsLoad, StudioSettings,
-    WorkflowError, WorkflowService, Workspace, WorkspaceCheckinOptions, WorkspaceError,
-    WorkspaceLabels, WorkspaceMetadata, WorkspaceService,
+    current_cad_platform, default_diagnostics_export_path, discover_freecad_executable,
+    home_directory, settings_path_in_home, validate_freecad_executable_input, AuthError,
+    AuthManager, AuthStatus, AuthStatusReason, AuthTokenKind, BrowseError, BrowseService,
+    CacheConfig, CadApplicationConfig, CadCommandConfig, CadLaunchConfig, CadLaunchError,
+    CadLaunchService, ContentCache, CredentialStore, DiagnosticEntry, DiagnosticsLog,
+    LegacySettings, MaterializeStatus, NotificationError, NotificationService,
+    NotificationStreamEvent, NotificationStreamOptions, OsKeychainCredentialStore, PdmClientConfig,
+    SettingsError, SettingsLoad, StudioSettings, WorkflowError, WorkflowService, Workspace,
+    WorkspaceCheckinOptions, WorkspaceError, WorkspaceLabels, WorkspaceMetadata, WorkspaceService,
 };
 use studio_ipc::{
     AttachmentDeleteRequest, AttachmentDownloadRequest, AttachmentDownloadResponse,
@@ -2243,15 +2243,32 @@ fn settings_save_impl(
         workspace_folder: request.workspace_folder,
         setup_completed: request.setup_completed,
     };
+    // Prepare and validate the CAD update in memory before writing settings
+    // so an invalid FreeCAD path never leaves a partially saved configuration.
+    let cad_update = match request.freecad_path.as_deref() {
+        Some(raw) => {
+            let trimmed = raw.trim();
+            let cad_path = cad_state.path()?;
+            let mut config = CadLaunchConfig::load(cad_path).map_err(map_cad_error)?;
+            let platform = current_cad_platform();
+            if trimmed.is_empty() {
+                config
+                    .remove_freecad_executable(platform)
+                    .map_err(map_cad_error)?;
+            } else {
+                validate_freecad_executable_input(trimmed).map_err(map_cad_error)?;
+                config
+                    .set_freecad_executable(trimmed, platform)
+                    .map_err(map_cad_error)?;
+            }
+            Some((cad_path.to_path_buf(), config))
+        }
+        None => None,
+    };
+    settings.validate(home).map_err(map_settings_error)?;
     let saved = settings.save(path, home).map_err(map_settings_error)?;
-    if let Some(freecad_path) = request
-        .freecad_path
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        let cad_path = cad_state.path()?;
-        save_freecad_executable(cad_path, freecad_path).map_err(map_cad_error)?;
+    if let Some((cad_path, config)) = cad_update {
+        config.save(&cad_path).map_err(map_cad_error)?;
     }
     Ok(map_settings_ipc(&saved))
 }
@@ -3279,13 +3296,22 @@ mod tests {
                     id: "freecad".to_string(),
                     name: "FreeCAD".to_string(),
                     extensions: vec!["fcstd".to_string()],
-                    platforms: std::collections::BTreeMap::from([(
-                        "linux".to_string(),
-                        CadCommandConfigIpc {
-                            command: "/usr/bin/freecad".to_string(),
-                            args: vec!["{file}".to_string()],
-                        },
-                    )]),
+                    platforms: std::collections::BTreeMap::from([
+                        (
+                            "linux".to_string(),
+                            CadCommandConfigIpc {
+                                command: "/usr/bin/freecad".to_string(),
+                                args: vec!["{file}".to_string()],
+                            },
+                        ),
+                        (
+                            "windows".to_string(),
+                            CadCommandConfigIpc {
+                                command: "C:/Old/FreeCAD.exe".to_string(),
+                                args: vec!["{file}".to_string()],
+                            },
+                        ),
+                    ]),
                 },
                 CadApplicationConfigIpc {
                     id: "inkscape".to_string(),
@@ -3308,6 +3334,9 @@ mod tests {
             },
         )
         .expect("seed cad apps");
+        let freecad_stub = root.join("freecad");
+        std::fs::write(&freecad_stub, b"stub").expect("freecad stub");
+        let freecad_stub_path = freecad_stub.to_string_lossy().to_string();
         let saved = settings_save_impl(
             &settings_state,
             &cad_state,
@@ -3316,7 +3345,7 @@ mod tests {
                 allow_insecure_http: false,
                 workspace_folder: "~/Parametron".to_string(),
                 setup_completed: true,
-                freecad_path: Some("/opt/freecad/bin/freecad".to_string()),
+                freecad_path: Some(freecad_stub_path.clone()),
             },
         )
         .expect("save settings");
@@ -3328,9 +3357,10 @@ mod tests {
             .find(|application| application.id == "freecad")
             .expect("freecad");
         assert_eq!(
-            freecad.platforms[std::env::consts::OS].command,
-            "/opt/freecad/bin/freecad"
+            freecad.platforms["linux"].command,
+            freecad_stub_path.as_str()
         );
+        assert_eq!(freecad.platforms["windows"].command, "C:/Old/FreeCAD.exe");
         assert!(cad
             .applications
             .iter()
@@ -3339,7 +3369,59 @@ mod tests {
         assert!(raw.contains("\"version\": 1"));
         assert!(!raw.contains("password"));
         assert!(!raw.contains("token"));
-        assert!(!raw.contains("/opt/freecad"));
+        assert!(!raw.contains("freecad_stub"));
+
+        // An invalid absolute FreeCAD path must not partially update settings.
+        let missing_freecad = root.join("missing-freecad");
+        let error = settings_save_impl(
+            &settings_state,
+            &cad_state,
+            SettingsSaveRequest {
+                server_url: "https://other.example.test".to_string(),
+                allow_insecure_http: false,
+                workspace_folder: "~/Parametron".to_string(),
+                setup_completed: true,
+                freecad_path: Some(missing_freecad.to_string_lossy().to_string()),
+            },
+        )
+        .expect_err("missing freecad");
+        assert_eq!(error.code, "freecad_not_found");
+        assert_eq!(
+            settings_load_impl(&settings_state)
+                .expect("reload")
+                .settings
+                .server_url,
+            "https://pdm.example.test"
+        );
+
+        // Clearing the FreeCAD field removes only this platform's command.
+        settings_save_impl(
+            &settings_state,
+            &cad_state,
+            SettingsSaveRequest {
+                server_url: "https://pdm.example.test".to_string(),
+                allow_insecure_http: false,
+                workspace_folder: "~/Parametron".to_string(),
+                setup_completed: true,
+                freecad_path: Some(String::new()),
+            },
+        )
+        .expect("clear freecad");
+        let cleared = cad_config_get_impl(&cad_state).expect("cleared cad config");
+        let cleared_freecad = cleared
+            .applications
+            .iter()
+            .find(|application| application.id == "freecad")
+            .expect("freecad remains for windows");
+        assert!(!cleared_freecad.platforms.contains_key("linux"));
+        assert_eq!(
+            cleared_freecad.platforms["windows"].command,
+            "C:/Old/FreeCAD.exe"
+        );
+        assert!(cleared
+            .applications
+            .iter()
+            .any(|application| application.id == "inkscape"));
 
         std::fs::write(&settings_path, b"{damaged").expect("corrupt");
         let damaged = settings_load_impl(&settings_state).expect("damaged load");

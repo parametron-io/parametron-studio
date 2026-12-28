@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./invoke";
 
 export const LEGACY_CONNECTION_STORAGE_KEY = "parametron-studio:connection";
 export const LEGACY_WORKSPACE_ROOT_STORAGE_KEY = "parametron-studio:workspace-root";

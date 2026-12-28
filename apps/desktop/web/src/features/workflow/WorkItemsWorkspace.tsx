@@ -9,7 +9,7 @@ import {
   type BrowseRepository,
 } from "../../lib/browse";
 import { reportFrontendError } from "../../lib/diagnostics";
-import { reportNetworkError } from "../../lib/requestStatus";
+import { reportNetworkError, reportSessionError } from "../../lib/requestStatus";
 import type { AuthConnectionRequest } from "../../lib/ipc";
 import {
   attachmentDelete,
@@ -81,6 +81,7 @@ function parsePaths(raw: string): string[] {
 function describeWorkflowError(error: unknown, fallback: string): WorkflowErrorView {
   reportFrontendError("workflow", error);
   reportNetworkError(error);
+  reportSessionError(error);
   let code = "unknown";
   let message = error instanceof Error ? error.message : fallback;
   let details: unknown;

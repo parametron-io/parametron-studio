@@ -74,6 +74,8 @@ REQUIRED_FILES = (
     "apps/desktop/web/src/ui/EmptyState.tsx",
     "apps/desktop/web/src/ui/ErrorMessage.tsx",
     "apps/desktop/web/src/theme/theme.ts",
+    "apps/desktop/web/src/lib/errors.ts",
+    "apps/desktop/web/src/lib/invoke.ts",
     "apps/desktop/web/src/lib/settings.ts",
     "apps/desktop/web/src/lib/requestStatus.ts",
     "apps/desktop/web/src/lib/notificationErrors.ts",

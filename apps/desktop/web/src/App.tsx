@@ -1,5 +1,5 @@
 /* eslint-disable react-hooks/set-state-in-effect -- auth/settings/notification/history effects synchronize async IPC and browser state. */
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import { ToastHost } from "./components/ToastHost";
 import { NotificationInbox } from "./features/notifications/NotificationInbox";
@@ -15,6 +15,7 @@ import {
 } from "./lib/notifications";
 import {
   STUDIO_NETWORK_ERROR_EVENT,
+  STUDIO_SESSION_ERROR_EVENT,
   errorCodeOf,
   isCertificateError,
   isInvalidCredentialsError,
@@ -70,13 +71,18 @@ function connectionError(error: unknown): string {
     const candidate = error as { code?: unknown; message?: unknown };
     const code = typeof candidate.code === "string" ? candidate.code : "";
     const message =
-      typeof candidate.message === "string" ? candidate.message : "PDM connection failed.";
+      typeof candidate.message === "string" && candidate.message
+        ? candidate.message
+        : "PDM connection failed.";
     if (code === "insecure_http_rejected") {
       return "HTTPS is required unless insecure HTTP is explicitly enabled for this connection.";
     }
     return message;
   }
-  return error instanceof Error ? error.message : String(error);
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return error == null ? "PDM connection failed." : String(error);
 }
 
 function statusFromAuth(status: AuthStatusResponse): ServerStatus {
@@ -144,7 +150,7 @@ export function App() {
   const [streamRetryInMs, setStreamRetryInMs] = useState<number | undefined>(undefined);
   const [streamHeartbeatCount, setStreamHeartbeatCount] = useState(0);
   const [sessionExpiredNotice, setSessionExpiredNotice] = useState(false);
-  const [shellMounted, setShellMounted] = useState(false);
+  const [suspendedShellKey, setSuspendedShellKey] = useState<string | null>(null);
   const [activeIdentity, setActiveIdentity] = useState("signed-out");
   const [online, setOnline] = useState(() =>
     typeof navigator === "undefined" ? true : navigator.onLine,
@@ -162,8 +168,24 @@ export function App() {
   );
   const settingsReady = Boolean(settings?.setupCompleted);
   const authenticated = Boolean(auth?.authenticated);
+  const currentUserIdentity =
+    auth?.authenticated && auth.user
+      ? `user:${auth.user.id}:${auth.user.username}`
+      : null;
+  const authenticatedShellKey = currentUserIdentity
+    ? `${connection.baseUrl}|${currentUserIdentity}`
+    : null;
+  const shellKey = authenticated && authenticatedShellKey
+    ? authenticatedShellKey
+    : suspendedShellKey && suspendedShellKey.startsWith(`${connection.baseUrl}|`)
+      ? suspendedShellKey
+      : null;
   const navigationContext = `${connection.baseUrl}|${activeIdentity}`;
   const contextRef = useRef(navigationContext);
+  const connectionRef = useRef(connection);
+  const shellKeyRef = useRef<string | null>(shellKey);
+  const sessionValidationRef = useRef<{ key: string; promise: Promise<void> } | null>(null);
+  const mountedRef = useRef(true);
   const routeFocusKey =
     route.name === "repository"
       ? `repository:${route.repository.id}`
@@ -229,17 +251,32 @@ export function App() {
   }, [settingsReloadNonce]);
 
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    connectionRef.current = connection;
+  }, [connection]);
+
+  useEffect(() => {
+    shellKeyRef.current = shellKey;
+  }, [shellKey]);
+
+  useEffect(() => {
+    if (authenticated && authenticatedShellKey && suspendedShellKey) {
+      setSuspendedShellKey(null);
+    }
+  }, [authenticated, authenticatedShellKey, suspendedShellKey]);
+
+  useEffect(() => {
     if (auth?.authenticated && auth.user) {
       const next = `user:${auth.user.id}:${auth.user.username}`;
       setActiveIdentity((previous) => (previous === next ? previous : next));
     }
   }, [auth]);
-
-  useEffect(() => {
-    if (authenticated) {
-      setShellMounted(true);
-    }
-  }, [authenticated]);
 
   useEffect(() => {
     if (!authenticated) {
@@ -263,7 +300,8 @@ export function App() {
       (previousBase !== nextBase ||
         (previousIdentity.startsWith("user:") &&
           nextIdentity.startsWith("user:") &&
-          previousIdentity !== nextIdentity));
+          previousIdentity !== nextIdentity) ||
+        (previousIdentity.startsWith("user:") && nextIdentity === "signed-out"));
     if (typeof window !== "undefined") {
       if (shouldResetToProjects) {
         window.history.replaceState(
@@ -336,27 +374,97 @@ export function App() {
     mainHeadingRef.current?.focus({ preventScroll: true });
   }, [routeFocusKey, settingsReady]);
 
+  const suspendShellForSessionExpiry = useCallback((baseUrl: string, preserveKey: string | null) => {
+    setAuth({ authenticated: false, baseUrl, reason: "unauthorized" });
+    setAuthChecked(true);
+    setAuthError(null);
+    setAuthErrorCode("");
+    setServerStatus("session_expired");
+    setSessionExpiredNotice(true);
+    if (preserveKey && preserveKey.startsWith(`${baseUrl}|`)) {
+      setSuspendedShellKey(preserveKey);
+      shellKeyRef.current = preserveKey;
+    }
+  }, []);
+
+  const validateSessionNow = useCallback(async (): Promise<void> => {
+    if (!settingsReady) {
+      return;
+    }
+    const capturedConnection = connectionRef.current;
+    if (!capturedConnection.baseUrl.trim()) {
+      return;
+    }
+    const validationKey = `${capturedConnection.baseUrl}|${capturedConnection.allowInsecureHttp}`;
+    if (sessionValidationRef.current && sessionValidationRef.current.key === validationKey) {
+      return sessionValidationRef.current.promise;
+    }
+    const preserveKey = shellKeyRef.current;
+    const record = { key: validationKey, promise: Promise.resolve() };
+    const task = (async () => {
+      try {
+        const validated = await authValidateSession(capturedConnection);
+        if (
+          !mountedRef.current ||
+          connectionRef.current.baseUrl !== capturedConnection.baseUrl ||
+          connectionRef.current.allowInsecureHttp !== capturedConnection.allowInsecureHttp
+        ) {
+          return;
+        }
+        setAuth(validated);
+        setAuthError(null);
+        setAuthErrorCode("");
+        setServerStatus(statusFromAuth(validated));
+        if (validated.authenticated) {
+          setSessionExpiredNotice(false);
+        } else if (validated.reason && validated.reason !== "logged_out") {
+          setSessionExpiredNotice(true);
+          if (preserveKey && preserveKey.startsWith(`${capturedConnection.baseUrl}|`)) {
+            setSuspendedShellKey(preserveKey);
+          }
+        }
+      } catch (error: unknown) {
+        if (
+          !mountedRef.current ||
+          connectionRef.current.baseUrl !== capturedConnection.baseUrl ||
+          connectionRef.current.allowInsecureHttp !== capturedConnection.allowInsecureHttp
+        ) {
+          return;
+        }
+        if (isSessionError(error)) {
+          suspendShellForSessionExpiry(capturedConnection.baseUrl, preserveKey);
+          return;
+        }
+        if (isInvalidCredentialsError(error)) {
+          setServerStatus("signed_out");
+          return;
+        }
+        const mapped = statusFromError(error);
+        if (mapped) {
+          setServerStatus(mapped);
+        }
+        if (isCertificateError(error)) {
+          setAuthErrorCode(errorCodeOf(error));
+        }
+        if (!isNetworkError(error)) {
+          reportFrontendError("auth-validate", error);
+        }
+      }
+    })().finally(() => {
+      if (sessionValidationRef.current === record) {
+        sessionValidationRef.current = null;
+      }
+    });
+    record.promise = task;
+    sessionValidationRef.current = record;
+    return task;
+  }, [settingsReady, suspendShellForSessionExpiry]);
+
   useEffect(() => {
     const onOnline = () => {
       setOnline(true);
       if (settingsReady && authenticated && connection.baseUrl.trim()) {
-        void authValidateSession(connection)
-          .then((validated) => {
-            setAuth(validated);
-            setServerStatus(statusFromAuth(validated));
-            if (!validated.authenticated && validated.reason && validated.reason !== "logged_out") {
-              setSessionExpiredNotice(true);
-            }
-          })
-          .catch((error: unknown) => {
-            if (isInvalidCredentialsError(error)) {
-              return;
-            }
-            const mapped = statusFromError(error);
-            if (mapped) {
-              setServerStatus(mapped);
-            }
-          });
+        void validateSessionNow();
       }
     };
     const onOffline = () => {
@@ -371,7 +479,20 @@ export function App() {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
-  }, [authenticated, connection, settingsReady]);
+  }, [authenticated, connection.baseUrl, settingsReady, validateSessionNow]);
+
+  useEffect(() => {
+    if (!settingsReady) {
+      return;
+    }
+    const onSessionError = () => {
+      void validateSessionNow();
+    };
+    window.addEventListener(STUDIO_SESSION_ERROR_EVENT, onSessionError);
+    return () => {
+      window.removeEventListener(STUDIO_SESSION_ERROR_EVENT, onSessionError);
+    };
+  }, [settingsReady, validateSessionNow]);
 
   useEffect(() => {
     const onNetworkError = () => {
@@ -426,91 +547,37 @@ export function App() {
         }
         return;
       }
-      try {
-        const validated = await authValidateSession(connection);
-        if (!active) {
-          return;
-        }
-        setAuth(validated);
-        setAuthError(null);
-        setAuthErrorCode("");
-        setServerStatus(statusFromAuth(validated));
-        if (!validated.authenticated && validated.reason && validated.reason !== "logged_out") {
-          setSessionExpiredNotice(true);
-        }
-      } catch (error: unknown) {
-        if (!active) {
-          return;
-        }
-        if (isInvalidCredentialsError(error)) {
-          setServerStatus("signed_out");
-          return;
-        }
-        const mapped = statusFromError(error);
-        if (mapped) {
-          setServerStatus(mapped);
-        }
-        if (isCertificateError(error)) {
-          setAuthErrorCode(errorCodeOf(error));
-        }
-        if (!isNetworkError(error)) {
-          reportFrontendError("auth-validate", error);
-        }
-      }
+      await validateSessionNow();
     }
     void run();
     return () => {
       active = false;
     };
-  }, [connection, settingsReady]);
+  }, [connection, settingsReady, validateSessionNow]);
 
   useEffect(() => {
     if (!settingsReady || !authenticated || !connection.baseUrl.trim()) {
       return;
     }
-    let active = true;
-    const check = async () => {
-      try {
-        const validated = await authValidateSession(connection);
-        if (!active) {
-          return;
-        }
-        setAuth(validated);
-        setAuthError(null);
-        setServerStatus(statusFromAuth(validated));
-        if (!validated.authenticated && validated.reason && validated.reason !== "logged_out") {
-          setSessionExpiredNotice(true);
-        }
-      } catch (error: unknown) {
-        if (!active || isInvalidCredentialsError(error)) {
-          return;
-        }
-        const mapped = statusFromError(error);
-        if (mapped) {
-          setServerStatus(mapped);
-        }
-      }
-    };
     const interval = window.setInterval(() => {
-      void check();
+      void validateSessionNow();
     }, 60000);
     const onFocus = () => {
-      void check();
+      void validateSessionNow();
     };
     const onVisibility = () => {
       if (document.visibilityState === "visible") {
-        void check();
+        void validateSessionNow();
       }
     };
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      active = false;
       window.clearInterval(interval);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [authenticated, connection, settingsReady]);
+  }, [authenticated, connection.baseUrl, settingsReady, validateSessionNow]);
 
   useEffect(() => {
     if (!settingsReady) {
@@ -530,7 +597,12 @@ export function App() {
           setUnreadCountCapped(response.unreadCountCapped);
         })
         .catch((error: unknown) => {
-          if (active && isNetworkError(error)) {
+          if (!active) {
+            return;
+          }
+          if (isSessionError(error)) {
+            void validateSessionNow();
+          } else if (isNetworkError(error)) {
             setServerStatus("offline");
           }
         });
@@ -548,6 +620,9 @@ export function App() {
               if (!status.authenticated && status.reason && status.reason !== "logged_out") {
                 setSessionExpiredNotice(true);
                 setServerStatus("session_expired");
+                if (shellKeyRef.current) {
+                  setSuspendedShellKey(shellKeyRef.current);
+                }
               }
             }
           })
@@ -573,6 +648,7 @@ export function App() {
               "The live notification stream was unauthorized.",
             ),
           );
+          void validateSessionNow();
         }
       } else if (event.kind === "notification-heartbeat") {
         setStreamHeartbeatCount((value) => value + 1);
@@ -594,7 +670,7 @@ export function App() {
         }
       });
     };
-  }, [connection, settingsReady]);
+  }, [connection, settingsReady, validateSessionNow]);
 
   useEffect(() => {
     let active = true;
@@ -616,14 +692,19 @@ export function App() {
         setUnreadCountCapped(response.unreadCountCapped);
       })
       .catch((error: unknown) => {
-        if (active && isNetworkError(error)) {
+        if (!active) {
+          return;
+        }
+        if (isSessionError(error)) {
+          void validateSessionNow();
+        } else if (isNetworkError(error)) {
           setServerStatus("offline");
         }
       });
     return () => {
       active = false;
     };
-  }, [authenticated, connection, settingsReady]);
+  }, [authenticated, connection, settingsReady, validateSessionNow]);
 
   useEffect(() => {
     if (!settingsReady || !authenticated || !connection.baseUrl.trim()) {
@@ -646,7 +727,9 @@ export function App() {
       setStreamError(
         describeNotificationError(error, "The live notification stream could not start."),
       );
-      if (isNetworkError(error)) {
+      if (isSessionError(error)) {
+        void validateSessionNow();
+      } else if (isNetworkError(error)) {
         setServerStatus("offline");
       }
     });
@@ -654,7 +737,7 @@ export function App() {
       active = false;
       void Promise.resolve(notificationsStreamStop()).catch(() => undefined);
     };
-  }, [authenticated, connection, settingsReady]);
+  }, [authenticated, connection, settingsReady, validateSessionNow]);
 
   const navigate = (next: AppRoute) => {
     if (typeof window !== "undefined") {
@@ -721,12 +804,16 @@ export function App() {
       previous.serverUrl !== saved.serverUrl ||
       previous.allowInsecureHttp !== saved.allowInsecureHttp
     ) {
+      setSuspendedShellKey(null);
+      shellKeyRef.current = null;
+      setActiveIdentity("signed-out");
       setAuth(null);
       setAuthChecked(false);
       setServerStatus("checking");
       setAuthError(null);
       setAuthErrorCode("");
       setSessionExpiredNotice(false);
+      setRoute({ name: "projects" });
     }
     showToast(catalogue.settings.settingsSaved, "success");
   };
@@ -742,6 +829,9 @@ export function App() {
       setupCompleted: settings.setupCompleted,
     });
     setSettings(saved);
+    setSuspendedShellKey(null);
+    shellKeyRef.current = null;
+    setActiveIdentity("signed-out");
     setAuth(null);
     setAuthChecked(false);
     setServerStatus("checking");
@@ -749,6 +839,7 @@ export function App() {
     setAuthErrorCode("");
     setSessionExpiredNotice(false);
     setPassword("");
+    setRoute({ name: "projects" });
   };
 
   const submitLogin = async (event: FormEvent) => {
@@ -760,6 +851,7 @@ export function App() {
       const status = await authLogin({ connection, username, password });
       setAuth(status);
       setAuthChecked(true);
+      setSuspendedShellKey(null);
       setPassword("");
       setServerStatus("connected");
       setSessionExpiredNotice(false);
@@ -796,11 +888,15 @@ export function App() {
       const status = await authLogout(connection);
       setAuth(status);
       setAuthChecked(true);
+      setSuspendedShellKey(null);
+      shellKeyRef.current = null;
+      setActiveIdentity("signed-out");
       setPassword("");
       setProfileOpen(false);
       setServerStatus("signed_out");
       setStreamError(null);
       setSessionExpiredNotice(false);
+      setRoute({ name: "projects" });
       showToast(catalogue.settings.signedOut, "info");
     } catch (error: unknown) {
       setAuthError(connectionError(error));
@@ -852,9 +948,8 @@ export function App() {
     return <StartupScreen loading error={null} />;
   }
 
-  const showShell = authenticated || shellMounted;
+  const showShell = Boolean(shellKey);
   const signInVisible = !authenticated;
-  const featureAuthenticated = authenticated || shellMounted;
   const usernameValue = auth?.user?.username ?? "";
   const heading =
     route.name === "projects"
@@ -909,6 +1004,7 @@ export function App() {
   return (
     <>
       <div
+        key={shellKey ?? "no-shell"}
         className="studio-shell"
         aria-hidden={signInVisible || undefined}
         {...(signInVisible ? { inert: true } : {})}
@@ -950,7 +1046,7 @@ export function App() {
           {route.name === "projects" && (
             <ProjectsPage
               connection={connection}
-              authenticated={featureAuthenticated}
+              authenticated={authenticated}
               authError={authError}
               onOpenProject={(project) => navigate({ name: "project", project })}
               onOpenSettings={() => navigate({ name: "settings" })}
@@ -959,7 +1055,7 @@ export function App() {
           {route.name === "project" && (
             <ProjectPage
               connection={connection}
-              authenticated={featureAuthenticated}
+              authenticated={authenticated}
               project={route.project}
               onOpenRepository={(repository) =>
                 navigate({
@@ -974,7 +1070,7 @@ export function App() {
           {route.name === "repository" && (
             <RepositoryPage
               connection={connection}
-              authenticated={featureAuthenticated}
+              authenticated={authenticated}
               project={route.project}
               repository={route.repository}
               section={route.section}
@@ -986,7 +1082,7 @@ export function App() {
             <section className="studio-page" aria-label={catalogue.notifications.title}>
               <NotificationInbox
                 connection={connection}
-                authenticated={featureAuthenticated}
+                authenticated={authenticated}
                 unreadCount={unreadCount}
                 unreadCountCapped={unreadCountCapped}
                 streamState={streamState}

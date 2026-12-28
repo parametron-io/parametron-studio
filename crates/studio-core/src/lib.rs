@@ -32,7 +32,8 @@ pub use cache::{
     DEFAULT_CACHE_MAX_BYTES, DEFAULT_TEMP_MAX_AGE,
 };
 pub use cad_launch::{
-    cad_config_path_in_home, default_cad_config_path, save_freecad_executable,
+    cad_config_path_in_home, current_cad_platform, default_cad_config_path,
+    remove_freecad_executable, save_freecad_executable, validate_freecad_executable_input,
     CadApplicationConfig, CadCommandConfig, CadLaunchConfig, CadLaunchError, CadLaunchOutcome,
     CadLaunchService, ALLOWED_CHILD_ENVIRONMENT_KEYS,
 };

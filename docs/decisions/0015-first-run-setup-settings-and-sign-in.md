@@ -30,9 +30,15 @@ and returning the same user to the same page after session expiry.
 - **Workspace and FreeCAD settings:** The Workspace screen initializes its
   folder from the saved workspace setting. FreeCAD selection continues to use
   `~/.parametron/studio/cad-apps.json`; updating it preserves all other
-  configured applications and platforms. First-run discovery checks PATH and
-  usual Linux/Windows install locations; when not found the user can browse or
-  skip.
+  configured applications and platforms. An absolute FreeCAD path must exist
+  before either settings or CAD files are written. Clearing the field removes
+  only the current platform's FreeCAD command while preserving other platforms
+  and applications. First-run discovery checks PATH and usual Linux/Windows
+  install locations; when not found the user can browse or skip.
+- **Error presentation:** Tauri rejects with plain `{code, message}` objects,
+  not `Error` instances; sign-in server changes and file/folder browse actions
+  read the actual object message instead of replacing it with a generic
+  fallback.
 - **Native dialogs:** Tauri grants only `dialog:allow-open` (no save/write
   dialog permissions) through the dialog plugin for workspace/folder and
   FreeCAD executable selection.
@@ -42,12 +48,19 @@ and returning the same user to the same page after session expiry.
   unreachable server, certificate verification failure, and unavailable OS
   password vault (Secret Service/keyring) produce distinct user-facing
   messages. Sign-in errors are classified from codes, not message regexes.
-- **Session expiry and route restoration:** Expiring sessions open the sign-in
-  screen as an overlay while keeping the shell and feature components mounted,
-  preserving in-progress text input. Re-authenticating the same user against
-  the same server returns to the same page. Changing the server address or
-  signing in as a different user resets navigation context to Projects and
-  blocks old history entries.
+- **Session expiry and route restoration:** The shell is keyed by server URL
+  and authenticated user identity. Expiring sessions suspend exactly that
+  shell and open sign-in as an overlay, preserving route and in-progress text
+  input for the same user/server. Manual logout unmounts the shell completely
+  and resets navigation to Projects. A different user or changed server mounts
+  a fresh shell and never shows the previous user's data.
+- **Invalid-session triggers:** All typed data IPC wrappers and feature catch
+  paths broadcast session-invalid errors; the notification stream's
+  `unauthorized` state does the same. App immediately runs a single-flight
+  `auth_validate_session` check (at most one concurrent check) instead of
+  waiting for focus or the 60-second timer. When the session is really dropped,
+  sign-in opens; the same user's re-authentication reloads data effects while
+  component input state remains preserved.
 - **Server health states:** `checking`, `connected`, `offline`, `signed_out`,
   `session_expired`, and `server_problem`. Unknown validation/server errors
   (including 500/502 or unexpected status responses) show `server_problem`

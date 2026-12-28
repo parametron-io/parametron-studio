@@ -93,7 +93,13 @@ The default suite is hermetic with no external services:
   browse), localStorage migration once, unwritable folder/credential-store/
   wrong-password/unreachable/certificate messages, server-problem status
   recovery, same-page session-expiry return with preserved draft text, Projects
-  reset on server/user change, and Workspace default folder from saved settings.
+  reset on server/user change, keyed shell reset/manual logout removal,
+  no pre-login projects fetch after server change, immediate single-flight
+  session validation on feature/stream unauthorized errors with post-login
+  data reload, object-shaped Tauri error messages in dialogs/server save,
+  missing FreeCAD path field errors before persistence, clearing current
+  platform FreeCAD while preserving other platforms, and Workspace default
+  folder from saved settings.
 - Notification Rust fake HTTP/SSE tests cover list filter/pagination forwarding,
   bounded unread counters/cap, mark-read ids/all validation, SSE handshake,
   heartbeat, event ordering, reconnect/backoff, duplicate notification

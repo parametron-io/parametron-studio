@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 
 import { browseProjects, type BrowseProject } from "../lib/browse";
 import { reportFrontendError } from "../lib/diagnostics";
-import { reportNetworkError } from "../lib/requestStatus";
+import { reportNetworkError, reportSessionError } from "../lib/requestStatus";
 import type { AuthConnectionRequest } from "../lib/ipc";
 import { Button, EmptyState, ErrorMessage, catalogue } from "../ui";
 
@@ -60,6 +60,7 @@ export function ProjectsPage({
         }
         reportFrontendError("projects", listError);
         reportNetworkError(listError);
+        reportSessionError(listError);
         setProjects([]);
         setLoading(false);
         setError(projectErrorMessage(listError));

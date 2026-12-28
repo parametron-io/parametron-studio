@@ -10,7 +10,7 @@ import {
 import { cadConfigGet, cadConfigSave, cadOpenWorkspaceFile } from "../../lib/cad";
 import { reportFrontendError } from "../../lib/diagnostics";
 import type { AuthConnectionRequest } from "../../lib/ipc";
-import { reportNetworkError } from "../../lib/requestStatus";
+import { reportNetworkError, reportSessionError } from "../../lib/requestStatus";
 import {
   workspaceAppend,
   workspaceCheckin,
@@ -45,6 +45,7 @@ function parsePaths(raw: string): string[] {
 function describeWorkspaceError(error: unknown, fallback: string): WorkspaceErrorView {
   reportFrontendError("workspace", error);
   reportNetworkError(error);
+  reportSessionError(error);
   let code = "unknown";
   let message = error instanceof Error ? error.message : fallback;
   if (typeof error === "object" && error !== null) {
@@ -214,7 +215,8 @@ export function WorkspacePanel({
             : (response.projects[0]?.slug ?? ""),
         );
       })
-      .catch(() => {
+      .catch((error: unknown) => {
+        reportSessionError(error);
         if (active) {
           setProjects([]);
         }
@@ -251,7 +253,8 @@ export function WorkspacePanel({
           return chosen;
         });
       })
-      .catch(() => {
+      .catch((error: unknown) => {
+        reportSessionError(error);
         if (active) {
           setRepositories([]);
         }
@@ -302,6 +305,7 @@ export function WorkspacePanel({
       if (requestId !== loadRequestIdRef.current) {
         return;
       }
+      reportSessionError(loadError);
       setError(describeWorkspaceError(loadError, "Workspace metadata could not be loaded."));
     }
   };
@@ -316,6 +320,7 @@ export function WorkspacePanel({
     try {
       await action();
     } catch (actionError: unknown) {
+      reportSessionError(actionError);
       setError(describeWorkspaceError(actionError, "Workspace operation failed."));
     } finally {
       setBusy(false);

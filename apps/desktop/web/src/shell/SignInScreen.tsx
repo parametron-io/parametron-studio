@@ -2,8 +2,8 @@ import { useState, type FormEvent } from "react";
 
 import markOnDark from "../assets/brand/parametron-mark-on-dark.svg";
 import markOnLight from "../assets/brand/parametron-mark-on-light.svg";
+import { errorMessageOf } from "../lib/errors";
 import {
-  errorCodeOf,
   isCertificateError,
   isInvalidCredentialsError,
   isNetworkError,
@@ -59,15 +59,7 @@ export function SignInScreen({
       await onSaveServer(draftServerUrl.trim(), draftAllowInsecure);
       setChangingServer(false);
     } catch (error: unknown) {
-      const code = errorCodeOf(error);
-      const message = error instanceof Error ? error.message : catalogue.signIn.serverUnreachable;
-      if (code === "insecure_http_rejected") {
-        setServerError(
-          "HTTPS is required unless insecure HTTP is explicitly confirmed for this server.",
-        );
-      } else {
-        setServerError(message || catalogue.signIn.serverUnreachable);
-      }
+      setServerError(errorMessageOf(error, catalogue.signIn.serverUnreachable));
     } finally {
       setServerBusy(false);
     }
