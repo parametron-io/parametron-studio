@@ -10,16 +10,16 @@
   align-items: flex-end;
   gap: 1rem;
   padding: 1rem 1.1rem;
-  border: 1px solid #1d2a3a;
+  border: 1px solid var(--line);
   border-radius: 0.85rem;
-  background: rgba(14, 21, 31, 0.7);
+  background: color-mix(in srgb, var(--panel) 80%, transparent);
 }
 
 .browser-field {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
-  color: #8fa1b6;
+  color: var(--muted);
   font-size: 0.72rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -29,10 +29,10 @@
 .browser-input {
   min-width: 11rem;
   padding: 0.5rem 0.65rem;
-  border: 1px solid #253547;
+  border: 1px solid var(--line);
   border-radius: 0.55rem;
-  background: #0d141e;
-  color: #e7ecf3;
+  background: var(--deep);
+  color: var(--ink);
   font: inherit;
   text-transform: none;
   letter-spacing: normal;
@@ -42,7 +42,7 @@
   display: flex;
   align-items: center;
   gap: 0.45rem;
-  color: #b2c1d3;
+  color: var(--ink);
   font-size: 0.82rem;
 }
 
@@ -56,21 +56,32 @@
 .browser-link-button,
 .browser-pagination button,
 .browser-primary-button {
-  border: 1px solid #283a4f;
+  border: 1px solid var(--line);
   border-radius: 0.55rem;
-  background: #111b27;
-  color: #dbe7f4;
+  background: var(--panel);
+  color: var(--ink);
   padding: 0.5rem 0.75rem;
   font: inherit;
   font-size: 0.82rem;
   cursor: pointer;
 }
 
-.browser-tabs button[aria-selected="true"],
+.browser-tabs button[aria-selected="true"] {
+  border-color: var(--mine);
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+}
+
 .browser-primary-button {
-  border-color: #4f8ac7;
-  background: rgba(79, 138, 199, 0.22);
-  color: #f1f8ff;
+  border-color: var(--acid);
+  background: var(--acid);
+  color: var(--acid-ink);
+  font-weight: 600;
+}
+
+.browser-primary-button:hover:not(:disabled) {
+  background: var(--acid-hover);
 }
 
 .browser-tabs button:disabled,
@@ -93,9 +104,9 @@
   gap: 0.75rem;
   min-width: 0;
   padding: 1rem 1.1rem;
-  border: 1px solid #1d2a3a;
+  border: 1px solid var(--line);
   border-radius: 0.9rem;
-  background: rgba(14, 21, 31, 0.86);
+  background: color-mix(in srgb, var(--panel) 86%, transparent);
 }
 
 .browser-panel-header {
@@ -113,21 +124,21 @@
 .browser-panel h3 {
   margin: 0 0 0.4rem;
   font-size: 0.82rem;
-  color: #9fb2c8;
+  color: var(--muted);
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
 
 .browser-path {
   margin: 0.35rem 0 0;
-  color: #8699af;
-  font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  color: var(--muted);
+  font-family: var(--font-mono);
   font-size: 0.75rem;
   overflow-wrap: anywhere;
 }
 
 .browser-count {
-  color: #89a1bb;
+  color: var(--muted);
   font-size: 0.75rem;
   white-space: nowrap;
 }
@@ -143,7 +154,7 @@
 
 .browser-row-kind {
   flex: 0 0 auto;
-  color: #7cc8ff;
+  color: var(--info);
   font-size: 0.65rem;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -153,7 +164,7 @@
   min-width: 0;
   flex: 1;
   overflow: hidden;
-  color: #dbe6f3;
+  color: var(--ink);
   font-size: 0.82rem;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -161,36 +172,36 @@
 
 .browser-row-meta {
   flex: 0 0 auto;
-  color: #7f93aa;
+  color: var(--muted);
   font-size: 0.72rem;
 }
 
 .virtual-list {
-  border: 1px solid #1c2a3a;
+  border: 1px solid var(--line);
   border-radius: 0.7rem;
-  background: #0b121b;
+  background: var(--deep);
   outline: none;
 }
 
 .virtual-list:focus-visible {
-  border-color: #5da9e9;
-  box-shadow: 0 0 0 2px rgba(93, 169, 233, 0.28);
+  border-color: var(--info);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--info) 22%, transparent);
 }
 
 .virtual-list-row {
   cursor: pointer;
-  border-bottom: 1px solid rgba(30, 45, 62, 0.55);
+  border-bottom: 1px solid var(--surface);
   box-sizing: border-box;
 }
 
 .virtual-list-row-selected {
-  background: rgba(80, 141, 204, 0.22);
+  background: color-mix(in srgb, var(--info) 18%, transparent);
 }
 
 .virtual-list-empty {
   margin: 0;
   padding: 1rem;
-  color: #8fa2b8;
+  color: var(--muted);
   font-size: 0.82rem;
 }
 
@@ -199,7 +210,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.6rem;
-  color: #8fa2b8;
+  color: var(--muted);
   font-size: 0.76rem;
 }
 
@@ -215,7 +226,7 @@
 }
 
 .browser-details dt {
-  color: #7f93aa;
+  color: var(--muted);
   font-size: 0.68rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -223,13 +234,13 @@
 
 .browser-details dd {
   margin: 0;
-  color: #e4eef9;
+  color: var(--ink);
   font-size: 0.82rem;
   overflow-wrap: anywhere;
 }
 
 .browser-monospace {
-  font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  font-family: var(--font-mono);
 }
 
 .browser-code {
@@ -237,11 +248,11 @@
   max-height: 280px;
   overflow: auto;
   padding: 0.8rem;
-  border: 1px solid #1c2a3a;
+  border: 1px solid var(--line);
   border-radius: 0.65rem;
-  background: #081018;
-  color: #d9e7f5;
-  font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  background: var(--deep);
+  color: var(--ink);
+  font-family: var(--font-mono);
   font-size: 0.76rem;
   line-height: 1.55;
   white-space: pre-wrap;
@@ -266,8 +277,8 @@
 }
 
 .browser-change-path {
-  color: #dce9f7;
-  font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  color: var(--ink);
+  font-family: var(--font-mono);
   font-size: 0.76rem;
   overflow-wrap: anywhere;
 }
@@ -275,8 +286,8 @@
 .browser-badge {
   padding: 0.16rem 0.45rem;
   border-radius: 999px;
-  background: rgba(124, 204, 255, 0.13);
-  color: #9ad8ff;
+  background: color-mix(in srgb, var(--info) 14%, transparent);
+  color: var(--info);
   font-size: 0.65rem;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -284,13 +295,13 @@
 }
 
 .browser-badge-binary {
-  background: rgba(183, 148, 255, 0.16);
-  color: #ceb8ff;
+  background: color-mix(in srgb, var(--info) 16%, transparent);
+  color: var(--info);
 }
 
 .browser-badge-warning {
-  background: rgba(247, 206, 104, 0.15);
-  color: #f5d681;
+  background: color-mix(in srgb, var(--warn) 15%, transparent);
+  color: var(--warn);
 }
 
 .browser-diff-file {
@@ -305,24 +316,24 @@
   flex-direction: column;
   gap: 0.25rem;
   padding: 0.8rem 0.95rem;
-  border: 1px solid rgba(248, 113, 113, 0.4);
+  border: 1px solid color-mix(in srgb, var(--bad) 40%, transparent);
   border-radius: 0.7rem;
-  background: rgba(127, 29, 29, 0.25);
-  color: #fecaca;
+  background: color-mix(in srgb, var(--bad) 16%, transparent);
+  color: var(--bad);
   font-size: 0.82rem;
 }
 
 .browser-empty {
   padding: 2rem;
-  border: 1px dashed #2b3d52;
+  border: 1px dashed var(--line);
   border-radius: 0.9rem;
   text-align: center;
-  color: #9eb0c5;
+  color: var(--muted);
 }
 
 .browser-empty h2 {
   margin: 0 0 0.5rem;
-  color: #e6effa;
+  color: var(--ink);
   font-size: 1.05rem;
 }
 
@@ -330,13 +341,13 @@
 .browser-status,
 .browser-muted {
   margin: 0;
-  color: #91a4ba;
+  color: var(--muted);
   font-size: 0.82rem;
 }
 
 .browser-error strong {
-  color: #fca5a5;
-  font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  color: var(--bad);
+  font-family: var(--font-mono);
   font-size: 0.72rem;
 }
 

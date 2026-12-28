@@ -115,7 +115,14 @@ The default suite is hermetic with no external services:
   resolution errors. Desktop test covers CAD config get/save validation and
   missing/relative workspace errors; IPC/frontend tests cover CAD DTOs/wrappers
   and WorkspacePanel Open in CAD/CAD settings.
-- UX/diagnostics tests: ToastHost bounded/auto-dismiss/dismiss; App Alt+1–4
+- Theme/UI foundation tests: `theme.test.tsx` covers System/Dark/Light
+  resolution, live system changes, localStorage persistence across remount and
+  invalid stored-value fallback; `ui.test.tsx` covers Button/Input/EmptyState/
+  ErrorMessage and Dialog focus trap, Escape/backdrop/close, focus return;
+  `scripts/check_accessibility.py` parses the real dark/light tokens from
+  `styles/tokens.css`, checks WCAG AA contrast for all text/surface pairs and
+  acid buttons, bundled font/licence/brand assets, and required ARIA/focus
+  markers. UX/diagnostics tests: ToastHost bounded/auto-dismiss/dismiss; App Alt+1–4
   shortcuts, skip link, heading focus, offline banner, diagnostics export toast;
   diagnostics frontend wrappers verifying only classified metadata is reported;
   Rust diagnostics sanitization/ring buffer/redacted export tests; desktop
