@@ -63,6 +63,7 @@ REQUIRED_FILES = (
     "apps/desktop/web/src/styles/fonts.css",
     "apps/desktop/web/src/assets/fonts/licenses/SpaceGrotesk-OFL.txt",
     "apps/desktop/web/src/assets/fonts/licenses/SpaceMono-OFL.txt",
+    "apps/desktop/web/src/assets/fonts/SpaceMono-latin-ext.woff2",
     "apps/desktop/web/src/ui/catalogue.ts",
     "apps/desktop/web/src/ui/Button.tsx",
     "apps/desktop/web/src/ui/Input.tsx",

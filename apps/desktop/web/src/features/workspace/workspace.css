@@ -164,13 +164,13 @@
 }
 
 .workspace-file-path {
-  font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.76rem;
   overflow-wrap: anywhere;
 }
 
 .workspace-mono {
-  font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  font-family: var(--font-mono);
 }
 
 .workspace-badge {
@@ -208,7 +208,7 @@
 
 .workspace-error strong {
   color: var(--bad);
-  font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.72rem;
 }
 
@@ -263,7 +263,7 @@
   border-radius: 0.55rem;
   background: var(--deep);
   color: var(--ink);
-  font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.74rem;
   line-height: 1.5;
 }

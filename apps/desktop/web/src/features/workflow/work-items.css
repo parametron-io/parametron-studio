@@ -147,7 +147,7 @@
 
 .workflow-row-kind {
   color: var(--info);
-  font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.7rem;
 }
 
@@ -232,7 +232,7 @@
 }
 
 .workflow-mono {
-  font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.76rem;
   overflow-wrap: anywhere;
 }
@@ -246,7 +246,7 @@
 .workflow-badge {
   padding: 0.16rem 0.45rem;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--info) 14%, transparent);
+  background: color-mix(in srgb, var(--info) 10%, var(--panel));
   color: var(--info);
   font-size: 0.64rem;
   font-weight: 700;
@@ -327,7 +327,7 @@
   border-radius: 0.6rem;
   background: var(--deep);
   color: var(--ink);
-  font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.74rem;
   line-height: 1.5;
   white-space: pre-wrap;
@@ -348,13 +348,13 @@
 
 .workflow-error strong {
   color: var(--bad);
-  font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.72rem;
 }
 
 .workflow-diagnostic-field {
   color: var(--warn);
-  font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.72rem;
 }
 

@@ -26,6 +26,12 @@ body {
   color: var(--ink);
 }
 
+input::placeholder,
+textarea::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
 .studio-shell {
   display: grid;
   grid-template-columns: 248px minmax(0, 1fr);
@@ -215,17 +221,17 @@ body {
 }
 
 .studio-badge-checking {
-  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  background: color-mix(in srgb, var(--warn) 12%, var(--panel));
   color: var(--warn);
 }
 
 .studio-badge-ready {
-  background: color-mix(in srgb, var(--mint) 14%, transparent);
+  background: color-mix(in srgb, var(--mint) 12%, var(--panel));
   color: var(--mint);
 }
 
 .studio-badge-error {
-  background: color-mix(in srgb, var(--bad) 16%, transparent);
+  background: color-mix(in srgb, var(--bad) 12%, var(--panel));
   color: var(--bad);
 }
 
@@ -261,7 +267,7 @@ body {
 .studio-details dd {
   margin: 0.35rem 0 0;
   color: var(--ink);
-  font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.82rem;
   overflow-wrap: anywhere;
 }

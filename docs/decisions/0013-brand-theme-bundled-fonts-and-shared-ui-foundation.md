@@ -22,8 +22,8 @@ tokens.
   `localStorage` under `parametron-studio:theme`; `system` resolves via
   `prefers-color-scheme` and follows live changes. `data-theme` and
   `color-scheme` are set on the root element.
-- Space Grotesk (variable 300–700 latin/latin-ext) and Space Mono (latin) woff2
-  files are bundled from the supplied draft with their OFL licence texts under
+- Space Grotesk (variable 300–700 latin/latin-ext) and Space Mono (latin and
+  latin-ext, covering Turkish ğ/ş/İ/Ğ/Ş) woff2 files are bundled with their OFL licence texts under
   `src/assets/fonts/`; no remote font URL is used. Only the two used brand mark
   SVG files (`parametron-mark-on-dark.svg`, `parametron-mark-on-light.svg`) are
   copied into `src/assets/brand/`, and the sidebar shows the mark with the

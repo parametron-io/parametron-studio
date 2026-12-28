@@ -14,6 +14,9 @@ TOKENS_CSS = WEB_SRC / "styles/tokens.css"
 TEXT_TOKENS = ("ink", "muted", "mine", "mint", "warn", "bad", "info")
 SURFACE_TOKENS = ("void", "deep", "surface", "panel")
 MIN_CONTRAST = 4.5
+ALLOWED_FONT_VALUES = {"var(--font-sans)", "var(--font-mono)"}
+FONT_FAMILY_CSS = re.compile(r"font-family\s*:\s*([^;}\n]+)")
+FONT_FAMILY_INLINE = re.compile(r"fontFamily\s*:\s*([^,}\n]+)")
 
 REQUIRED_MARKERS = [
     (
@@ -57,12 +60,14 @@ REQUIRED_MARKERS = [
     ),
     ("apps/desktop/web/src/ui/catalogue.ts", ["export const catalogue", "as const"]),
     ("apps/desktop/web/src/styles/fonts.css", ["Space Grotesk", "Space Mono", "woff2"]),
+    ("apps/desktop/web/src/main.tsx", ["applyResolvedTheme", "loadThemePreference", "systemPrefersLight", "createRoot"]),
 ]
 
 REQUIRED_FILES = (
     "apps/desktop/web/src/assets/fonts/SpaceGrotesk-latin.woff2",
     "apps/desktop/web/src/assets/fonts/SpaceGrotesk-latin-ext.woff2",
     "apps/desktop/web/src/assets/fonts/SpaceMono-latin.woff2",
+    "apps/desktop/web/src/assets/fonts/SpaceMono-latin-ext.woff2",
     "apps/desktop/web/src/assets/fonts/licenses/SpaceGrotesk-OFL.txt",
     "apps/desktop/web/src/assets/fonts/licenses/SpaceMono-OFL.txt",
     "apps/desktop/web/src/assets/brand/parametron-mark-on-dark.svg",
@@ -165,6 +170,32 @@ def main() -> int:
         for marker in markers:
             if marker not in content:
                 errors.append(f"{relative} missing required marker: {marker}")
+
+    main_tsx = ROOT / "apps/desktop/web/src/main.tsx"
+    if main_tsx.is_file():
+        content = main_tsx.read_text(encoding="utf-8")
+        apply_index = content.find("applyResolvedTheme(")
+        root_index = content.find("createRoot(")
+        if apply_index < 0 or root_index < 0 or apply_index > root_index:
+            errors.append("main.tsx must apply the resolved theme before createRoot renders React")
+
+    # tokens.css and fonts.css are the only allowed manual font-family owners;
+    # all other frontend files must consume the tokenized font variables.
+    for path in sorted(WEB_SRC.rglob("*")):
+        if path.suffix not in {".css", ".ts", ".tsx"} or not path.is_file():
+            continue
+        relative = path.relative_to(WEB_SRC).as_posix()
+        if relative in {"styles/tokens.css", "styles/fonts.css"}:
+            continue
+        content = path.read_text(encoding="utf-8")
+        for pattern in (FONT_FAMILY_CSS, FONT_FAMILY_INLINE):
+            for match in pattern.finditer(content):
+                value = match.group(1).strip().strip("'\"").rstrip(";").strip()
+                if value not in ALLOWED_FONT_VALUES:
+                    line = content[: match.start()].count("\n") + 1
+                    errors.append(
+                        f"{path.relative_to(ROOT)}:{line} manual font-family {value!r}; use var(--font-sans) or var(--font-mono)"
+                    )
 
     # Ensure interactive controls have accessible names (basic static check on key forms).
     for tsx in sorted(WEB_SRC.rglob("*.tsx")):

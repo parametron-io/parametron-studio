@@ -125,7 +125,7 @@
 
 .notifications-error strong {
   color: var(--bad);
-  font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.72rem;
 }
 
@@ -171,7 +171,7 @@
 .notifications-badge {
   padding: 0.16rem 0.45rem;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--info) 14%, transparent);
+  background: color-mix(in srgb, var(--info) 10%, var(--panel));
   color: var(--info);
   font-size: 0.66rem;
   font-weight: 700;
@@ -180,18 +180,18 @@
 }
 
 .notifications-badge-unread {
-  background: color-mix(in srgb, var(--warn) 16%, transparent);
+  background: color-mix(in srgb, var(--warn) 12%, var(--panel));
   color: var(--warn);
 }
 
 .notifications-badge-read {
-  background: color-mix(in srgb, var(--muted) 12%, transparent);
+  background: color-mix(in srgb, var(--muted) 10%, var(--panel));
   color: var(--muted);
 }
 
 .notifications-target {
   color: var(--muted);
-  font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.72rem;
 }
 
