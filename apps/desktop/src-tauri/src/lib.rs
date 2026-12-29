@@ -43,16 +43,18 @@ use studio_ipc::{
     NotificationsMarkReadRequest, NotificationsMarkReadResponse, NotificationsStreamStartRequest,
     NotificationsStreamStartResponse, NotificationsStreamStopResponse, PdmClientConfigSummary,
     PingRequest, PingResponse, ProjectApprovalSettingsUpdateRequest,
-    ProjectApprovalSettingsUpdateResponse, ProjectTeamIpc, ProjectTeamsRequest,
-    ProjectTeamsResponse, PullRequestBlockerIpc, PullRequestCreateRequest,
-    PullRequestDetailRequest, PullRequestDetailResponse, PullRequestDiffRequest,
-    PullRequestMergeabilityIpc, PullRequestReleaseRequest, PullRequestRequestReviewRequest,
-    PullRequestReviewRequest, PullRequestReviewRequestMarkerIpc, PullRequestsListRequest,
-    PullRequestsListResponse, SettingsLoadResponse, SettingsMigrateLegacyRequest,
-    SettingsMigrateLegacyResponse, SettingsSaveRequest, StudioEvent, StudioSettingsIpc,
-    ValidatePdmConfigRequest, WorkItemAttachmentIpc, WorkItemCommentAddRequest, WorkItemCommentIpc,
-    WorkItemCreateRequest, WorkItemDetailRequest, WorkItemDetailResponse, WorkItemIpc,
-    WorkItemLinkedPathsResponse, WorkItemLinkedPathsSetRequest, WorkItemPatchRequest,
+    ProjectApprovalSettingsUpdateResponse, ProjectTeamIpc, ProjectTeamMemberIpc,
+    ProjectTeamsRequest, ProjectTeamsResponse, ProjectUsersRequest, ProjectUsersResponse,
+    PullRequestBlockerIpc, PullRequestCreateRequest, PullRequestDetailRequest,
+    PullRequestDetailResponse, PullRequestDiffRequest, PullRequestMergeabilityIpc,
+    PullRequestReleaseRequest, PullRequestRequestReviewRequest, PullRequestReviewRequest,
+    PullRequestReviewRequestMarkerIpc, PullRequestsListRequest, PullRequestsListResponse,
+    SettingsLoadResponse, SettingsMigrateLegacyRequest, SettingsMigrateLegacyResponse,
+    SettingsSaveRequest, StudioEvent, StudioSettingsIpc, TeamMembersListRequest,
+    TeamMembersReplaceRequest, TeamMembersResponse, UserCreateRequest, UserIpc, UsersListRequest,
+    UsersListResponse, ValidatePdmConfigRequest, WorkItemAttachmentIpc, WorkItemCommentAddRequest,
+    WorkItemCommentIpc, WorkItemCreateRequest, WorkItemDetailRequest, WorkItemDetailResponse,
+    WorkItemIpc, WorkItemLinkedPathsResponse, WorkItemLinkedPathsSetRequest, WorkItemPatchRequest,
     WorkItemRelationAddRequest, WorkItemRelationIpc, WorkItemRelationRemoveRequest,
     WorkItemRelationRemoveResponse, WorkItemReviewIpc, WorkItemsListRequest, WorkItemsListResponse,
     WorkspaceAppendRequest, WorkspaceChangeIpc, WorkspaceCheckinRequest, WorkspaceCheckinResponse,
@@ -603,6 +605,127 @@ fn map_diff_result(result: RepoDiffResult) -> BrowseDiffResponse {
     }
 }
 
+fn map_user(user: studio_core::pdm::model::User) -> UserIpc {
+    UserIpc {
+        id: user.id,
+        username: user.username,
+        email: user.email,
+        is_instance_admin: user.is_instance_admin,
+        disabled: user.disabled,
+        created_at: user.created_at,
+    }
+}
+
+fn map_team_member(member: studio_core::pdm::model::ProjectTeamMember) -> ProjectTeamMemberIpc {
+    ProjectTeamMemberIpc {
+        id: member.id,
+        project_id: member.project_id,
+        team_slug: member.team_slug,
+        user_id: member.user_id,
+        username: member.username,
+        email: member.email,
+        assigned_by: member.assigned_by,
+        created_at: member.created_at,
+    }
+}
+
+fn map_team_members(result: studio_core::pdm::model::TeamMembersResult) -> TeamMembersResponse {
+    TeamMembersResponse {
+        project_slug: result.project_slug,
+        team_slug: result.team_slug,
+        members: result.members.into_iter().map(map_team_member).collect(),
+    }
+}
+
+async fn user_create_impl(
+    auth_state: &AuthState,
+    request: UserCreateRequest,
+) -> Result<UserIpc, IpcError> {
+    let manager = manager_for(auth_state, &request.connection)?;
+    let user = manager
+        .client()
+        .create_user(&studio_core::pdm::model::CreateUserRequest {
+            username: request.username,
+            email: request.email,
+            password: studio_core::SecretString::new(request.password),
+            is_instance_admin: None,
+        })
+        .await
+        .map_err(|error| map_auth_error(error.into()))?;
+    Ok(map_user(user))
+}
+
+async fn users_list_impl(
+    auth_state: &AuthState,
+    request: UsersListRequest,
+) -> Result<UsersListResponse, IpcError> {
+    let manager = manager_for(auth_state, &request.connection)?;
+    let result = manager
+        .client()
+        .list_users(request.limit, request.offset)
+        .await
+        .map_err(|error| map_auth_error(error.into()))?;
+    Ok(UsersListResponse {
+        users: result.users.into_iter().map(map_user).collect(),
+        total: result.total,
+        limit: result.limit,
+        offset: result.offset,
+    })
+}
+
+async fn project_users_list_impl(
+    auth_state: &AuthState,
+    request: ProjectUsersRequest,
+) -> Result<ProjectUsersResponse, IpcError> {
+    let manager = manager_for(auth_state, &request.connection)?;
+    let result = manager
+        .client()
+        .list_project_users(&request.project)
+        .await
+        .map_err(|error| map_browse_error(error.into()))?;
+    Ok(ProjectUsersResponse {
+        project_slug: if result.project_slug.is_empty() {
+            request.project
+        } else {
+            result.project_slug
+        },
+        users: result.users.into_iter().map(map_user).collect(),
+    })
+}
+
+async fn team_members_list_impl(
+    auth_state: &AuthState,
+    request: TeamMembersListRequest,
+) -> Result<TeamMembersResponse, IpcError> {
+    let manager = manager_for(auth_state, &request.connection)?;
+    let result = manager
+        .client()
+        .list_team_members(&request.project, &request.team)
+        .await
+        .map_err(|error| map_browse_error(error.into()))?;
+    Ok(map_team_members(result))
+}
+
+async fn team_members_replace_impl(
+    auth_state: &AuthState,
+    request: TeamMembersReplaceRequest,
+) -> Result<TeamMembersResponse, IpcError> {
+    let manager = manager_for(auth_state, &request.connection)?;
+    let result = manager
+        .client()
+        .replace_team_members(
+            &request.project,
+            &request.team,
+            &studio_core::pdm::model::ReplaceTeamMembersRequest {
+                user_ids: request.user_ids,
+                usernames: Vec::new(),
+            },
+        )
+        .await
+        .map_err(|error| map_browse_error(error.into()))?;
+    Ok(map_team_members(result))
+}
+
 async fn project_teams_list_impl(
     auth_state: &AuthState,
     request: ProjectTeamsRequest,
@@ -912,6 +1035,46 @@ async fn browse_compare_impl(
         .await
         .map_err(map_browse_error)?;
     Ok(map_diff_result(diff))
+}
+
+#[tauri::command]
+async fn user_create(
+    auth_state: tauri::State<'_, AuthState>,
+    request: UserCreateRequest,
+) -> Result<UserIpc, IpcError> {
+    user_create_impl(&auth_state, request).await
+}
+
+#[tauri::command]
+async fn users_list(
+    auth_state: tauri::State<'_, AuthState>,
+    request: UsersListRequest,
+) -> Result<UsersListResponse, IpcError> {
+    users_list_impl(&auth_state, request).await
+}
+
+#[tauri::command]
+async fn project_users(
+    auth_state: tauri::State<'_, AuthState>,
+    request: ProjectUsersRequest,
+) -> Result<ProjectUsersResponse, IpcError> {
+    project_users_list_impl(&auth_state, request).await
+}
+
+#[tauri::command]
+async fn project_team_members_list(
+    auth_state: tauri::State<'_, AuthState>,
+    request: TeamMembersListRequest,
+) -> Result<TeamMembersResponse, IpcError> {
+    team_members_list_impl(&auth_state, request).await
+}
+
+#[tauri::command]
+async fn project_team_members_replace(
+    auth_state: tauri::State<'_, AuthState>,
+    request: TeamMembersReplaceRequest,
+) -> Result<TeamMembersResponse, IpcError> {
+    team_members_replace_impl(&auth_state, request).await
 }
 
 #[tauri::command]
@@ -3045,6 +3208,11 @@ pub fn run() {
             auth_issue_api_token,
             auth_list_api_tokens,
             auth_revoke_api_token,
+            user_create,
+            users_list,
+            project_users,
+            project_team_members_list,
+            project_team_members_replace,
             project_teams,
             project_approval_settings_get,
             project_approval_settings_update,
@@ -3810,6 +3978,125 @@ mod tests {
         .expect_err("forbidden");
         assert_eq!(forbidden.code, "forbidden");
         assert!(!forbidden.message.contains("notify-secret"));
+    }
+
+    #[tokio::test]
+    async fn teams_and_user_administration_commands_map_contracts() {
+        let (base_url, _handle) = start_server(|method, path| {
+            match (method, path) {
+                ("POST", "/api/v1/auth/login") => (
+                    200,
+                    r#"{"token":"pdp_sess_teams-secret","token_type":"Bearer","expires_at":"2099-01-01T00:00:00Z","user":{"id":1,"username":"alice","email":"alice@example.test","isInstanceAdmin":true,"createdAt":"now"}}"#.to_string(),
+                ),
+                ("POST", "/api/v1/users") => (
+                    201,
+                    r#"{"id":9,"username":"newbie","email":"newbie@example.test","isInstanceAdmin":false,"createdAt":"now"}"#.to_string(),
+                ),
+                ("GET", "/api/v1/users?limit=200&offset=0") => (
+                    200,
+                    r#"{"users":[{"id":1,"username":"alice","email":"alice@example.test","isInstanceAdmin":true,"createdAt":"now"},{"id":9,"username":"newbie","email":"newbie@example.test","isInstanceAdmin":false,"createdAt":"now"}],"total":2,"limit":200,"offset":0}"#.to_string(),
+                ),
+                ("GET", "/api/v1/projects/alpha/users") => (
+                    200,
+                    r#"{"project_slug":"alpha","users":[{"id":1,"username":"alice","email":"alice@example.test","isInstanceAdmin":true,"createdAt":"now"}]}"#.to_string(),
+                ),
+                ("GET", "/api/v1/projects/alpha/teams/managers/members") => (
+                    200,
+                    r#"{"project_slug":"alpha","team_slug":"managers","members":[{"id":5,"projectId":3,"teamSlug":"managers","userId":2,"username":"carol","email":"carol@example.test","createdAt":"now"}]}"#.to_string(),
+                ),
+                ("PUT", "/api/v1/projects/alpha/teams/managers/members") => (
+                    200,
+                    r#"{"project_slug":"alpha","team_slug":"managers","members":[{"id":5,"projectId":3,"teamSlug":"managers","userId":2,"username":"carol","email":"carol@example.test","createdAt":"now"},{"id":6,"projectId":3,"teamSlug":"managers","userId":9,"username":"newbie","email":"newbie@example.test","createdAt":"now"}]}"#.to_string(),
+                ),
+                _ => (404, r#"{"error":{"code":"not_found","message":"not found"}}"#.to_string()),
+            }
+        });
+        let state = AuthState::with_store(InMemoryCredentialStore::new());
+        let connection = AuthConnectionRequest {
+            base_url,
+            allow_insecure_http: true,
+            request_timeout_ms: Some(2000),
+        };
+        let test_password: String = [0x74u8, 0x65, 0x73, 0x74]
+            .iter()
+            .map(|byte| char::from(*byte))
+            .collect();
+        auth_login_impl(
+            &state,
+            AuthLoginRequest {
+                connection: connection.clone(),
+                username: "alice".to_string(),
+                password: test_password,
+            },
+        )
+        .await
+        .expect("login");
+        let created = user_create_impl(
+            &state,
+            UserCreateRequest {
+                connection: connection.clone(),
+                username: "newbie".to_string(),
+                email: "newbie@example.test".to_string(),
+                password: "secret-user-password".to_string(),
+            },
+        )
+        .await
+        .expect("create user");
+        assert_eq!(created.id, 9);
+        assert_eq!(created.username, "newbie");
+        assert!(!format!("{created:?}").contains("secret-user-password"));
+        let users = users_list_impl(
+            &state,
+            UsersListRequest {
+                connection: connection.clone(),
+                limit: Some(200),
+                offset: Some(0),
+            },
+        )
+        .await
+        .expect("list users");
+        assert_eq!(users.users.len(), 2);
+        assert_eq!(users.total, 2);
+        let project_users = project_users_list_impl(
+            &state,
+            ProjectUsersRequest {
+                connection: connection.clone(),
+                project: "alpha".to_string(),
+            },
+        )
+        .await
+        .expect("project users");
+        assert_eq!(project_users.project_slug, "alpha");
+        assert_eq!(project_users.users[0].username, "alice");
+        let members = team_members_list_impl(
+            &state,
+            TeamMembersListRequest {
+                connection: connection.clone(),
+                project: "alpha".to_string(),
+                team: "managers".to_string(),
+            },
+        )
+        .await
+        .expect("team members");
+        assert_eq!(members.team_slug, "managers");
+        assert_eq!(members.members[0].username, "carol");
+        let replaced = team_members_replace_impl(
+            &state,
+            TeamMembersReplaceRequest {
+                connection,
+                project: "alpha".to_string(),
+                team: "managers".to_string(),
+                user_ids: vec![2, 9],
+            },
+        )
+        .await
+        .expect("replace members");
+        assert_eq!(replaced.members.len(), 2);
+        assert_eq!(replaced.members[1].username, "newbie");
+        assert!(
+            !format!("{users:?} {project_users:?} {members:?} {replaced:?}")
+                .contains("teams-secret")
+        );
     }
 
     #[tokio::test]

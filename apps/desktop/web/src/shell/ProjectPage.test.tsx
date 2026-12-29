@@ -11,13 +11,24 @@ vi.mock("../lib/diagnostics", () => ({
   reportFrontendError: vi.fn(),
 }));
 vi.mock("../lib/projectSettings", () => ({
+  createUser: vi.fn(),
   getApprovalSettings: vi.fn(),
   listProjectTeams: vi.fn(),
+  listProjectUsers: vi.fn(),
+  listTeamMembers: vi.fn(),
+  listUsers: vi.fn(),
+  replaceTeamMembers: vi.fn(),
   updateApprovalSettings: vi.fn(),
 }));
 
 import { browseRepositories, type BrowseProject, type BrowseRepository } from "../lib/browse";
-import { getApprovalSettings, listProjectTeams } from "../lib/projectSettings";
+import {
+  getApprovalSettings,
+  listProjectTeams,
+  listProjectUsers,
+  listTeamMembers,
+  listUsers,
+} from "../lib/projectSettings";
 import { createRepository } from "../lib/repositories";
 import { ProjectPage } from "./ProjectPage";
 
@@ -111,6 +122,16 @@ describe("ProjectPage repositories", () => {
       defaulted: false,
       reason: "",
     });
+    vi.mocked(listProjectUsers).mockResolvedValue({
+      projectSlug: "alpha",
+      users: [{ id: 1, username: "alice", email: "alice@example.test", isInstanceAdmin: false, disabled: false, createdAt: "now" }],
+    });
+    vi.mocked(listUsers).mockResolvedValue({ users: [], total: 0, limit: 200, offset: 0 });
+    vi.mocked(listTeamMembers).mockResolvedValue({
+      projectSlug: "alpha",
+      teamSlug: "managers",
+      members: [],
+    });
   });
 
   it("opens the minimal Workflows tab under the project view", async () => {
@@ -124,6 +145,16 @@ describe("ProjectPage repositories", () => {
     expect(listProjectTeams).toHaveBeenCalledWith({ connection, project: "alpha" });
     fireEvent.click(screen.getByRole("tab", { name: "Repositories" }));
     expect(await screen.findByRole("button", { name: "Open repository frame-assembly" })).toBeVisible();
+  });
+
+  it("opens the Teams tab under the project view", async () => {
+    renderPage({ currentUsername: "alice" });
+    await screen.findByRole("button", { name: "Open repository frame-assembly" });
+    fireEvent.click(screen.getByRole("tab", { name: "Teams" }));
+    expect(await screen.findByLabelText("Team")).toHaveValue("managers");
+    expect(screen.getByRole("button", { name: "Add new user" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /New team|Create team/i })).not.toBeInTheDocument();
+    expect(listTeamMembers).toHaveBeenCalledWith({ connection, project: "alpha", team: "managers" });
   });
 
   it("lists identifiers, visibility and default branch, hiding config and archived repositories", async () => {

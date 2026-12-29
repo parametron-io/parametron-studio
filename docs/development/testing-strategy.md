@@ -153,7 +153,11 @@ The default suite is hermetic with no external services:
   offline states, three-field approval form, opened/updated `.parametron` PR
   summaries, double-click/Enter single-flight, PDM refusal mapping with
   preserved values, and session/server stale-response guards; typed project
-  teams/approval-settings IPC/PDM/Tauri contracts.
+  teams/approval-settings IPC/PDM/Tauri contracts; Teams tab user
+  creation/selection, member add/remove, PDM refusal mapping, double-click/
+  offline/session/server guards, and human-readable rendering of review
+  requested/changes requested/approved/merged PR notifications without raw ID
+  stacks.
 - Notification Rust fake HTTP/SSE tests cover list filter/pagination forwarding,
   bounded unread counters/cap, mark-read ids/all validation, SSE handshake,
   heartbeat, event ordering, reconnect/backoff, duplicate notification

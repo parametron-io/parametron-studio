@@ -17,7 +17,61 @@ const PAGE_SIZE = 50;
 
 type ReadFilter = "all" | "unread" | "read";
 
+interface PRNotificationPresentation {
+  label: string;
+  number: string;
+  summary: string;
+}
+
+const PR_EVENT_LABELS: Record<string, string> = {
+  "pr.review_requested": "Review requested",
+  "pr.changes_requested": "Changes requested",
+  "pr.approved": "Approved",
+  "pr.merged": "Merged",
+};
+
+function prNotificationPresentation(notification: NotificationIpc): PRNotificationPresentation | null {
+  const label = PR_EVENT_LABELS[notification.eventType];
+  if (!label) return null;
+  let number = notification.targetId;
+  const payload = notification.summaryPayload;
+  if (typeof payload === "object" && payload !== null) {
+    const record = payload as Record<string, unknown>;
+    for (const key of ["pull_request_number", "work_item_number", "pr_number", "number"]) {
+      const value = record[key];
+      if (typeof value === "number" && value > 0) {
+        number = String(value);
+        break;
+      }
+    }
+  }
+  if (!number || number === "0") number = "?";
+  let summary: string;
+  switch (notification.eventType) {
+    case "pr.review_requested":
+      summary = `Review requested again on pull request #${number}.`;
+      break;
+    case "pr.changes_requested":
+      summary = `Changes requested on pull request #${number}.`;
+      break;
+    case "pr.approved":
+      summary = `Pull request #${number} was approved.`;
+      break;
+    case "pr.merged":
+      summary = `Pull request #${number} was merged.`;
+      break;
+    default:
+      summary = `${label} on pull request #${number}.`;
+      break;
+  }
+  return { label, number, summary };
+}
+
 function formatSummary(notification: NotificationIpc): string {
+  const prPresentation = prNotificationPresentation(notification);
+  if (prPresentation) {
+    return prPresentation.summary;
+  }
   const payload = notification.summaryPayload;
   if (typeof payload === "object" && payload !== null) {
     const record = payload as Record<string, unknown>;
@@ -362,30 +416,45 @@ export function NotificationInbox({
 
       {visibleNotifications.length > 0 && (
         <ul className="notifications-list" aria-label="Notification list">
-          {visibleNotifications.map((notification) => (
+          {visibleNotifications.map((notification) => {
+            const prPresentation = prNotificationPresentation(notification);
+            return (
             <li
               key={notification.id}
               className={`notifications-item${notification.isRead ? " notifications-item-read" : " notifications-item-unread"}`}
+              data-event-type={notification.eventType}
             >
               <div className="notifications-item-main">
                 <div className="notifications-item-head">
-                  <span className="notifications-badge">{notification.eventType}</span>
+                  <span className="notifications-badge">
+                    {prPresentation ? prPresentation.label : notification.eventType}
+                  </span>
                   {!notification.isRead ? (
                     <span className="notifications-badge notifications-badge-unread">Unread</span>
                   ) : (
                     <span className="notifications-badge notifications-badge-read">Read</span>
                   )}
                   <span className="notifications-target">
-                    {notification.targetType} #{notification.targetId}
+                    {prPresentation
+                      ? `Pull request #${prPresentation.number}`
+                      : `${notification.targetType} #${notification.targetId}`}
                   </span>
                 </div>
-                <p className="notifications-summary">{formatSummary(notification)}</p>
-                <p className="notifications-meta">
-                  project #{notification.projectId}
-                  {notification.repoId !== undefined ? ` · repo #${notification.repoId}` : ""}
-                  {notification.actorId !== undefined ? ` · actor #${notification.actorId}` : ""}
-                  {notification.createdAt ? ` · ${notification.createdAt}` : ""}
+                <p className="notifications-summary">
+                  {prPresentation ? prPresentation.summary : formatSummary(notification)}
                 </p>
+                {prPresentation ? (
+                  notification.createdAt ? (
+                    <p className="notifications-meta">{notification.createdAt}</p>
+                  ) : null
+                ) : (
+                  <p className="notifications-meta">
+                    project #{notification.projectId}
+                    {notification.repoId !== undefined ? ` · repo #${notification.repoId}` : ""}
+                    {notification.actorId !== undefined ? ` · actor #${notification.actorId}` : ""}
+                    {notification.createdAt ? ` · ${notification.createdAt}` : ""}
+                  </p>
+                )}
               </div>
               {!notification.isRead && (
                 <button
@@ -398,7 +467,8 @@ export function NotificationInbox({
                 </button>
               )}
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
 

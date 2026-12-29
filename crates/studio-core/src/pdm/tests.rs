@@ -963,3 +963,77 @@ async fn project_teams_and_approval_settings_use_typed_contracts() {
     assert_eq!(requests[2].method, "PUT");
     assert_eq!(requests[2].path, "/api/v1/projects/alpha/settings/approval");
 }
+
+#[tokio::test]
+async fn project_users_and_team_membership_use_typed_contracts() {
+    let server = FakeServer::start(|request| {
+        match (request.method.as_str(), request.path.as_str()) {
+            ("GET", "/api/v1/projects/alpha/users") => FakeResponse::json(
+                200,
+                json!({
+                    "project_slug": "alpha",
+                    "users": [{"id": 1, "username": "alice", "email": "alice@example.test", "isInstanceAdmin": false, "createdAt": "now"}]
+                }),
+            ),
+            ("GET", "/api/v1/projects/alpha/teams/managers/members") => FakeResponse::json(
+                200,
+                json!({
+                    "project_slug": "alpha", "team_slug": "managers",
+                    "members": [{"id": 5, "projectId": 3, "teamSlug": "managers", "userId": 2, "username": "carol", "email": "carol@example.test", "createdAt": "now"}]
+                }),
+            ),
+            ("PUT", "/api/v1/projects/alpha/teams/managers/members") => {
+                let body: serde_json::Value =
+                    serde_json::from_str(&request.body).expect("members body");
+                assert_eq!(body["user_ids"], json!([2, 3]));
+                FakeResponse::json(
+                    200,
+                    json!({
+                        "project_slug": "alpha", "team_slug": "managers",
+                        "members": [
+                            {"id": 5, "projectId": 3, "teamSlug": "managers", "userId": 2, "username": "carol", "email": "carol@example.test", "createdAt": "now"},
+                            {"id": 6, "projectId": 3, "teamSlug": "managers", "userId": 3, "username": "dave", "email": "dave@example.test", "createdAt": "now"}
+                        ]
+                    }),
+                )
+            }
+            _ => FakeResponse::text(404, "not found"),
+        }
+    });
+    let client = PdmClient::with_static_token(server.config(), Some("token")).expect("client");
+    let project_users = client
+        .list_project_users("alpha")
+        .await
+        .expect("project users");
+    assert_eq!(project_users.project_slug, "alpha");
+    assert_eq!(project_users.users[0].username, "alice");
+    let members = client
+        .list_team_members("alpha", "managers")
+        .await
+        .expect("members");
+    assert_eq!(members.team_slug, "managers");
+    assert_eq!(members.members[0].username, "carol");
+    let replaced = client
+        .replace_team_members(
+            "alpha",
+            "managers",
+            &ReplaceTeamMembersRequest {
+                user_ids: vec![2, 3],
+                usernames: Vec::new(),
+            },
+        )
+        .await
+        .expect("replace members");
+    assert_eq!(replaced.members.len(), 2);
+    let requests = server.requests();
+    assert_eq!(requests[0].path, "/api/v1/projects/alpha/users");
+    assert_eq!(
+        requests[1].path,
+        "/api/v1/projects/alpha/teams/managers/members"
+    );
+    assert_eq!(requests[2].method, "PUT");
+    assert_eq!(
+        requests[2].path,
+        "/api/v1/projects/alpha/teams/managers/members"
+    );
+}
