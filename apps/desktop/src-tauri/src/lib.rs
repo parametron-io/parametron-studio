@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use studio_core::pdm::model::CreateProjectRequest as PdmCreateProjectRequest;
 use studio_core::pdm::model::{
     CreateIssueRequest, Notification, NotificationQuery, PatchWorkItemRequest, Project, RepoCommit,
     RepoCommitChanges, RepoCommitList, RepoDiffResult, RepoFileDiff, RepoFileMetadata,
@@ -32,11 +33,11 @@ use studio_ipc::{
     BrowseRepositoriesResponse, BrowseRepository, BrowseTreeEntry, BrowseTreeRequest,
     BrowseTreeResponse, CadApplicationConfigIpc, CadCommandConfigIpc, CadConfigSaveRequest,
     CadLaunchConfigIpc, CadOpenWorkspaceFileRequest, CadOpenWorkspaceFileResponse,
-    DiagnosticsEntriesResponse, DiagnosticsEntryIpc, DiagnosticsExportRequest,
-    DiagnosticsExportResponse, DiagnosticsRecordRequest, DiagnosticsRecordResponse,
-    FreecadDiscoverResponse, IpcError, NotificationIpc, NotificationStreamStateKind,
-    NotificationsListRequest, NotificationsListResponse, NotificationsMarkReadRequest,
-    NotificationsMarkReadResponse, NotificationsStreamStartRequest,
+    CreateProjectRequest, DiagnosticsEntriesResponse, DiagnosticsEntryIpc,
+    DiagnosticsExportRequest, DiagnosticsExportResponse, DiagnosticsRecordRequest,
+    DiagnosticsRecordResponse, FreecadDiscoverResponse, IpcError, NotificationIpc,
+    NotificationStreamStateKind, NotificationsListRequest, NotificationsListResponse,
+    NotificationsMarkReadRequest, NotificationsMarkReadResponse, NotificationsStreamStartRequest,
     NotificationsStreamStartResponse, NotificationsStreamStopResponse, PdmClientConfigSummary,
     PingRequest, PingResponse, PullRequestDetailRequest, PullRequestDetailResponse,
     PullRequestReleaseRequest, PullRequestReviewRequest, PullRequestsListRequest,
@@ -608,6 +609,24 @@ async fn browse_projects_impl(
     })
 }
 
+async fn create_project_impl(
+    auth_state: &AuthState,
+    request: CreateProjectRequest,
+) -> Result<BrowseProject, IpcError> {
+    let manager = manager_for(auth_state, &request.connection)?;
+    let project = manager
+        .client()
+        .create_project(&PdmCreateProjectRequest {
+            slug: request.slug,
+            name: request.name,
+            visibility: request.visibility,
+            storage_quota_bytes: None,
+        })
+        .await
+        .map_err(|error| map_browse_error(error.into()))?;
+    Ok(map_project(project))
+}
+
 async fn browse_repositories_impl(
     auth_state: &AuthState,
     cache_state: &CacheState,
@@ -787,6 +806,14 @@ async fn browse_projects(
     request: BrowseProjectsRequest,
 ) -> Result<BrowseProjectsResponse, IpcError> {
     browse_projects_impl(&auth_state, &cache_state, request).await
+}
+
+#[tauri::command]
+async fn create_project(
+    auth_state: tauri::State<'_, AuthState>,
+    request: CreateProjectRequest,
+) -> Result<BrowseProject, IpcError> {
+    create_project_impl(&auth_state, request).await
 }
 
 #[tauri::command]
@@ -2617,6 +2644,7 @@ pub fn run() {
             auth_list_api_tokens,
             auth_revoke_api_token,
             browse_projects,
+            create_project,
             browse_repositories,
             browse_tree,
             browse_file_metadata,
@@ -2763,6 +2791,88 @@ mod tests {
         })
         .expect_err("empty client rejected");
         assert_eq!(error.code, "invalid_request");
+    }
+
+    #[tokio::test]
+    async fn create_project_command_maps_created_project_and_pdm_errors() {
+        let mut project_calls = 0usize;
+        let (base_url, _handle) = start_server(move |method, path| {
+            match (method, path) {
+                ("POST", "/api/v1/auth/login") => (
+                    200,
+                    r#"{"token":"pdp_sess_create-secret","token_type":"Bearer","expires_at":"2099-01-01T00:00:00Z","user":{"id":1,"username":"alice","email":"alice@example.test","isInstanceAdmin":false,"createdAt":"now"}}"#.to_string(),
+                ),
+                ("POST", "/api/v1/projects") => {
+                    project_calls += 1;
+                    match project_calls {
+                        1 => (
+                            201,
+                            r#"{"id":9,"slug":"packaging-line","name":"Packaging line","description":"","ownerId":1,"visibility":"private","degradedPolicy":false,"createdAt":"now"}"#.to_string(),
+                        ),
+                        2 => (
+                            409,
+                            r#"{"error":{"code":"project_exists","message":"project slug already exists"}}"#.to_string(),
+                        ),
+                        _ => (
+                            403,
+                            r#"{"error":{"code":"forbidden","message":"operation is not allowed for this actor"}}"#.to_string(),
+                        ),
+                    }
+                }
+                _ => (
+                    404,
+                    r#"{"error":{"code":"not_found","message":"not found"}}"#.to_string(),
+                ),
+            }
+        });
+        let state = AuthState::with_store(InMemoryCredentialStore::new());
+        let connection = AuthConnectionRequest {
+            base_url,
+            allow_insecure_http: true,
+            request_timeout_ms: Some(2000),
+        };
+        let test_password: String = [0x74u8, 0x65, 0x73, 0x74]
+            .iter()
+            .map(|byte| char::from(*byte))
+            .collect();
+        auth_login_impl(
+            &state,
+            AuthLoginRequest {
+                connection: connection.clone(),
+                username: "alice".to_string(),
+                password: test_password,
+            },
+        )
+        .await
+        .expect("login");
+        let request = CreateProjectRequest {
+            connection: connection.clone(),
+            name: "Packaging line".to_string(),
+            slug: "packaging-line".to_string(),
+            visibility: Some("private".to_string()),
+        };
+        let created = create_project_impl(&state, request.clone())
+            .await
+            .expect("create project");
+        assert_eq!(created.id, 9);
+        assert_eq!(created.slug, "packaging-line");
+        assert_eq!(created.name, "Packaging line");
+        assert_eq!(created.visibility, "private");
+        assert_eq!(created.owner_id, 1);
+
+        let duplicate = create_project_impl(&state, request.clone())
+            .await
+            .expect_err("duplicate");
+        assert_eq!(duplicate.code, "project_exists");
+        assert!(duplicate.message.contains("project slug already exists"));
+        let forbidden = create_project_impl(&state, request)
+            .await
+            .expect_err("forbidden");
+        assert_eq!(forbidden.code, "forbidden");
+        assert!(forbidden
+            .message
+            .contains("operation is not allowed for this actor"));
+        assert!(!forbidden.message.contains("create-secret"));
     }
 
     #[test]

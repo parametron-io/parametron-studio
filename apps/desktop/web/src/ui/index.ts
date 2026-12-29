@@ -3,5 +3,6 @@ export { Dialog, type DialogProps } from "./Dialog";
 export { EmptyState, type EmptyStateProps } from "./EmptyState";
 export { ErrorMessage, type ErrorMessageProps } from "./ErrorMessage";
 export { Input, type InputProps } from "./Input";
+export { Select, type SelectOption, type SelectProps } from "./Select";
 export { ThemeSwitcher, type ThemeSwitcherProps } from "./ThemeSwitcher";
 export { catalogue, type Catalogue } from "./catalogue";

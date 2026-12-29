@@ -95,6 +95,10 @@
   border-color: var(--bad);
 }
 
+.ui-select {
+  width: 100%;
+}
+
 .ui-field-hint {
   margin: 0;
   color: var(--muted);

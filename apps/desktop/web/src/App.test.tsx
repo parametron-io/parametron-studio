@@ -40,6 +40,10 @@ vi.mock("./lib/diagnostics", () => ({
   reportFrontendError: vi.fn(),
 }));
 
+vi.mock("./lib/projects", () => ({
+  createProject: vi.fn(),
+}));
+
 vi.mock("./lib/notifications", () => ({
   notificationsList: vi.fn(),
   notificationsMarkRead: vi.fn(),
@@ -88,7 +92,8 @@ vi.mock("./lib/settings", async (importOriginal) => {
 
 import { App } from "./App";
 import { diagnosticsExport } from "./lib/diagnostics";
-import { browseProjects, browseRepositories, browseTree } from "./lib/browse";
+import { browseProjects, browseRepositories, browseTree, type BrowseProject } from "./lib/browse";
+import { createProject } from "./lib/projects";
 import { authLogin, authLogout, authStatus, authValidateSession, onStudioEvent, type AuthStatusResponse, type StudioEvent } from "./lib/ipc";
 import { notificationsList, notificationsStreamStart, notificationsStreamStop } from "./lib/notifications";
 import { pullRequestsList, workItemsList } from "./lib/workflow";
@@ -115,6 +120,7 @@ const mockedOnStudioEvent = vi.mocked(onStudioEvent);
 const mockedBrowseProjects = vi.mocked(browseProjects);
 const mockedBrowseRepositories = vi.mocked(browseRepositories);
 const mockedBrowseTree = vi.mocked(browseTree);
+const mockedCreateProject = vi.mocked(createProject);
 const mockedWorkspaceLoad = vi.mocked(workspaceLoad);
 const mockedNotificationsList = vi.mocked(notificationsList);
 const mockedNotificationsStreamStart = vi.mocked(notificationsStreamStart);
@@ -280,6 +286,14 @@ describe("App shell and PDM connection/auth boundary", () => {
     });
     mockedBrowseProjects.mockResolvedValue({ projects });
     mockedBrowseRepositories.mockResolvedValue({ repositories });
+    mockedCreateProject.mockResolvedValue({
+      ...projects[0],
+      id: 9,
+      slug: "packaging-line",
+      name: "Packaging line",
+      description: "",
+      visibility: "internal",
+    });
     mockedBrowseTree.mockImplementation(async (request) => ({
       repoId: request.repoId,
       branch: request.branch,
@@ -1260,4 +1274,194 @@ describe("App shell and PDM connection/auth boundary", () => {
       );
     });
   });
+  it("creates a project, opens it, and returns to Projects with the new project listed", async () => {
+    const createdProject = {
+      ...projects[0],
+      id: 9,
+      slug: "packaging-line",
+      name: "Packaging line",
+      description: "",
+      visibility: "internal",
+    };
+    let created = false;
+    mockedBrowseProjects.mockImplementation(async () => ({
+      projects: created ? [...projects, createdProject] : projects,
+    }));
+    mockedCreateProject.mockImplementation(async () => {
+      created = true;
+      return createdProject;
+    });
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "Open project Alpha" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "New project" }));
+    const dialog = await screen.findByRole("dialog", { name: "New project" });
+    fireEvent.change(within(dialog).getByLabelText("Name"), {
+      target: { value: "Packaging line" },
+    });
+    expect(within(dialog).getByLabelText("Identifier")).toHaveValue("packaging-line");
+    fireEvent.change(within(dialog).getByLabelText("Visibility"), {
+      target: { value: "internal" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create project" }));
+    expect(await screen.findByRole("heading", { name: "Packaging line" })).toBeVisible();
+    expect(mockedCreateProject).toHaveBeenCalledWith({
+      connection: expect.objectContaining({
+        baseUrl: "http://127.0.0.1:8080",
+        allowInsecureHttp: false,
+      }),
+      name: "Packaging line",
+      slug: "packaging-line",
+      visibility: "internal",
+    });
+    expect(screen.queryByRole("dialog", { name: "New project" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(await screen.findByRole("heading", { name: "Projects" })).toBeVisible();
+    expect(
+      await screen.findByRole("button", { name: "Open project Packaging line" }),
+    ).toBeVisible();
+    expect(mockedBrowseProjects.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("ignores a late create response after session expiry and user change", async () => {
+    const pendingCreate = deferred<BrowseProject>();
+    mockedCreateProject.mockReturnValue(pendingCreate.promise);
+    const bob = { ...alice, id: 2, username: "bob", email: "bob@example.test" };
+    const bobProject = { ...projects[0], id: 2, slug: "bob-project", name: "Bob Project" };
+    let currentUser = "alice";
+    mockedBrowseProjects.mockImplementation(async () => ({
+      projects: currentUser === "bob" ? [bobProject] : projects,
+    }));
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "Open project Alpha" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "New project" }));
+    const dialog = await screen.findByRole("dialog", { name: "New project" });
+    fireEvent.change(within(dialog).getByLabelText("Name"), {
+      target: { value: "Packaging line" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create project" }));
+    expect(mockedCreateProject).toHaveBeenCalledTimes(1);
+
+    mockedAuthValidateSession.mockResolvedValueOnce({
+      authenticated: false,
+      baseUrl: "http://127.0.0.1:8080",
+      reason: "unauthorized",
+    });
+    fireEvent(window, new Event("focus"));
+    expect(await screen.findByRole("heading", { name: "Sign in to Parametron" })).toBeVisible();
+    expect(screen.queryByRole("dialog", { name: "New project" })).not.toBeInTheDocument();
+
+    currentUser = "bob";
+    mockedAuthLogin.mockResolvedValue({
+      authenticated: true,
+      baseUrl: "http://127.0.0.1:8080",
+      user: bob,
+      tokenKind: "session",
+      expiresAt: "2099-01-01T00:00:00Z",
+    });
+    mockedAuthValidateSession.mockResolvedValue({
+      authenticated: true,
+      baseUrl: "http://127.0.0.1:8080",
+      user: bob,
+      tokenKind: "session",
+      expiresAt: "2099-01-01T00:00:00Z",
+    });
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "bob" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "secret" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("button", { name: "Open project Bob Project" })).toBeVisible();
+    pendingCreate.resolve({
+      ...projects[0],
+      id: 9,
+      slug: "packaging-line",
+      name: "Packaging line",
+    });
+    await new Promise((resolve) => window.setTimeout(resolve, 20));
+    expect(screen.getByRole("heading", { name: "Projects" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Packaging line" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Alpha")).not.toBeInTheDocument();
+  });
+
+  it("ignores a late create response after session expiry and server change", async () => {
+    const pendingCreate = deferred<BrowseProject>();
+    mockedCreateProject.mockReturnValue(pendingCreate.promise);
+    const otherUrl = "https://other.example.test";
+    const otherProject = {
+      ...projects[0],
+      id: 2,
+      slug: "other-project",
+      name: "Other Project",
+    };
+    let expired = false;
+    mockedAuthStatus.mockImplementation(async (connection) =>
+      connection.baseUrl === otherUrl
+        ? { authenticated: false, baseUrl: otherUrl, reason: "logged_out" }
+        : {
+            authenticated: true,
+            baseUrl: connection.baseUrl,
+            user: alice,
+            tokenKind: "session",
+            expiresAt: "2099-01-01T00:00:00Z",
+          },
+    );
+    mockedAuthValidateSession.mockImplementation(async (connection) => {
+      if (expired || connection.baseUrl === otherUrl) {
+        return {
+          authenticated: false,
+          baseUrl: connection.baseUrl,
+          reason: "unauthorized",
+        };
+      }
+      return {
+        authenticated: true,
+        baseUrl: connection.baseUrl,
+        user: alice,
+        tokenKind: "session",
+        expiresAt: "2099-01-01T00:00:00Z",
+      };
+    });
+    mockedAuthLogin.mockImplementation(async ({ connection }) => ({
+      authenticated: true,
+      baseUrl: connection.baseUrl,
+      user: alice,
+      tokenKind: "session",
+      expiresAt: "2099-01-01T00:00:00Z",
+    }));
+    mockedBrowseProjects.mockImplementation(async (request) => ({
+      projects: request.connection.baseUrl === otherUrl ? [otherProject] : projects,
+    }));
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "Open project Alpha" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "New project" }));
+    const dialog = await screen.findByRole("dialog", { name: "New project" });
+    fireEvent.change(within(dialog).getByLabelText("Name"), {
+      target: { value: "Packaging line" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create project" }));
+    expired = true;
+    fireEvent(window, new Event("focus"));
+    expect(await screen.findByRole("heading", { name: "Sign in to Parametron" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    fireEvent.change(screen.getByLabelText("PDM server URL"), {
+      target: { value: otherUrl },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save server" }));
+    await waitFor(() => expect(mockedSettingsSave).toHaveBeenCalled());
+    expect(await screen.findByRole("heading", { name: "Sign in to Parametron" })).toBeVisible();
+    expired = false;
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "alice" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "secret" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("button", { name: "Open project Other Project" })).toBeVisible();
+    pendingCreate.resolve({
+      ...projects[0],
+      id: 9,
+      slug: "packaging-line",
+      name: "Packaging line",
+    });
+    await new Promise((resolve) => window.setTimeout(resolve, 20));
+    expect(screen.getByRole("heading", { name: "Projects" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Packaging line" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open project Other Project" })).toBeVisible();
+  });
+
 });

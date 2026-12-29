@@ -1,33 +1,33 @@
-/* eslint-disable react-hooks/set-state-in-effect -- project/repository list effects synchronize async IPC results into view state. */
-import { useEffect, useState } from "react";
+/* eslint-disable react-hooks/set-state-in-effect -- project list effects synchronize async IPC results into view state. */
+import { useEffect, useRef, useState } from "react";
 
 import { browseProjects, type BrowseProject } from "../lib/browse";
 import { reportFrontendError } from "../lib/diagnostics";
-import { reportNetworkError, reportSessionError } from "../lib/requestStatus";
+import { errorMessageOf } from "../lib/errors";
 import type { AuthConnectionRequest } from "../lib/ipc";
+import { isNetworkError, reportNetworkError, reportSessionError } from "../lib/requestStatus";
 import { Button, EmptyState, ErrorMessage, catalogue } from "../ui";
+import { NewProjectDialog } from "./NewProjectDialog";
 
 export interface ProjectsPageProps {
   connection: AuthConnectionRequest;
   authenticated: boolean;
+  online?: boolean;
   authError?: string | null;
   onOpenProject: (project: BrowseProject) => void;
   onOpenSettings: () => void;
 }
 
-function projectErrorMessage(error: unknown): string {
-  if (typeof error === "object" && error !== null && "message" in error) {
-    const message = (error as { message?: unknown }).message;
-    if (typeof message === "string" && message) {
-      return message;
-    }
-  }
-  return error instanceof Error ? error.message : "Projects could not be loaded.";
+function sortProjects(items: BrowseProject[]): BrowseProject[] {
+  return [...items]
+    .filter((project) => !project.archivedAt && !project.deletedAt)
+    .sort((left, right) => left.slug.localeCompare(right.slug) || left.id - right.id);
 }
 
 export function ProjectsPage({
   connection,
   authenticated,
+  online = true,
   authError = null,
   onOpenProject,
   onOpenSettings,
@@ -35,23 +35,44 @@ export function ProjectsPage({
   const [projects, setProjects] = useState<BrowseProject[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [networkError, setNetworkError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!authenticated || !connection.baseUrl) {
       setProjects([]);
       setError(null);
+      setNetworkError(null);
       setLoading(false);
+      setCreateOpen(false);
+      return;
+    }
+    if (!online) {
+      setLoading(false);
+      setError(null);
+      setNetworkError(null);
       return;
     }
     let active = true;
     setLoading(true);
     setError(null);
+    setNetworkError(null);
     browseProjects({ connection, includeArchived: false })
       .then((response) => {
         if (!active) {
           return;
         }
-        setProjects(response.projects);
+        setProjects(sortProjects(response.projects));
         setLoading(false);
       })
       .catch((listError: unknown) => {
@@ -63,12 +84,44 @@ export function ProjectsPage({
         reportSessionError(listError);
         setProjects([]);
         setLoading(false);
-        setError(projectErrorMessage(listError));
+        const message = errorMessageOf(listError, "Projects could not be loaded.");
+        if (isNetworkError(listError)) {
+          setNetworkError(message);
+          setError(null);
+        } else {
+          setError(message);
+          setNetworkError(null);
+        }
       });
     return () => {
       active = false;
     };
-  }, [authenticated, connection]);
+  }, [authenticated, connection, online, reloadNonce]);
+
+  const refreshProjects = async (
+    forConnection: AuthConnectionRequest,
+  ): Promise<BrowseProject[]> => {
+    let response;
+    try {
+      response = await browseProjects({
+        connection: forConnection,
+        includeArchived: false,
+      });
+    } catch (refreshError: unknown) {
+      reportFrontendError("projects-refresh", refreshError);
+      reportNetworkError(refreshError);
+      reportSessionError(refreshError);
+      throw refreshError;
+    }
+    const sorted = sortProjects(response.projects);
+    if (mountedRef.current) {
+      setProjects(sorted);
+      setLoading(false);
+      setError(null);
+      setNetworkError(null);
+    }
+    return sorted;
+  };
 
   if (!authenticated) {
     return (
@@ -83,21 +136,78 @@ export function ProjectsPage({
     );
   }
 
+  const trimmedQuery = query.trim().toLowerCase();
+  const filteredProjects = trimmedQuery
+    ? projects.filter((project) => project.name.toLowerCase().includes(trimmedQuery))
+    : projects;
+  const offline = !online || Boolean(networkError);
+  const loadedEmpty = !loading && !offline && !error && projects.length === 0;
+
   return (
     <section className="studio-page" aria-label={catalogue.projects.title}>
       {authError && <ErrorMessage message={authError} />}
+      <div className="studio-projects-toolbar">
+        <input
+          type="text"
+          className="ui-input studio-projects-filter"
+          aria-label={catalogue.projects.filterLabel}
+          placeholder={catalogue.projects.filterPlaceholder}
+          value={query}
+          disabled={offline}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        {!loadedEmpty && !offline && (
+          <Button onClick={() => setCreateOpen(true)}>{catalogue.projects.newProject}</Button>
+        )}
+      </div>
       {loading && (
         <p className="studio-status" role="status">
           {catalogue.projects.loading}
         </p>
       )}
-      {error && <ErrorMessage title={catalogue.projects.errorTitle} message={error} />}
-      {!loading && !error && projects.length === 0 && (
-        <EmptyState title={catalogue.projects.emptyTitle} description={catalogue.projects.emptyDescription} />
+      {offline && (
+        <EmptyState
+          title={catalogue.projects.offlineTitle}
+          description={
+            networkError
+              ? `${catalogue.projects.offlineDescription} ${networkError}`
+              : catalogue.projects.offlineDescription
+          }
+          action={
+            <Button variant="secondary" onClick={() => setReloadNonce((value) => value + 1)}>
+              {catalogue.projects.retry}
+            </Button>
+          }
+        />
       )}
-      {projects.length > 0 && (
-        <ul className="studio-list" aria-label={catalogue.projects.title}>
-          {projects.map((project) => (
+      {!offline && error && (
+        <>
+          <ErrorMessage title={catalogue.projects.errorTitle} message={error} />
+          <div className="studio-projects-error-action">
+            <Button variant="secondary" onClick={() => setReloadNonce((value) => value + 1)}>
+              {catalogue.projects.retry}
+            </Button>
+          </div>
+        </>
+      )}
+      {!offline && loadedEmpty && (
+        <EmptyState
+          title={catalogue.projects.emptyTitle}
+          description={catalogue.projects.emptyDescription}
+          action={
+            <Button onClick={() => setCreateOpen(true)}>{catalogue.projects.newProject}</Button>
+          }
+        />
+      )}
+      {!offline && !error && projects.length > 0 && filteredProjects.length === 0 && (
+        <EmptyState
+          title={catalogue.projects.filterEmptyTitle}
+          description={catalogue.projects.filterEmptyDescription}
+        />
+      )}
+      {!offline && !error && filteredProjects.length > 0 && (
+        <ul className="studio-list studio-projects-list" aria-label={catalogue.projects.title}>
+          {filteredProjects.map((project) => (
             <li key={project.id}>
               <button
                 type="button"
@@ -107,7 +217,9 @@ export function ProjectsPage({
               >
                 <span className="studio-list-row-main">
                   <span className="studio-list-row-title">{project.name}</span>
-                  <span className="studio-list-row-subtitle">{project.slug}</span>
+                  {project.description && (
+                    <span className="studio-list-row-subtitle">{project.description}</span>
+                  )}
                 </span>
                 <span className="studio-list-row-meta">
                   <span className="studio-meta-label">{catalogue.projects.visibilityLabel}:</span>{" "}
@@ -117,6 +229,26 @@ export function ProjectsPage({
             </li>
           ))}
         </ul>
+      )}
+      {createOpen && (
+        <NewProjectDialog
+          connection={connection}
+          onClose={() => setCreateOpen(false)}
+          onCreated={(project) => {
+            setCreateOpen(false);
+            setProjects((previous) =>
+              sortProjects([
+                ...previous.filter(
+                  (existing) => existing.id !== project.id && existing.slug !== project.slug,
+                ),
+                project,
+              ]),
+            );
+            setQuery("");
+            onOpenProject(project);
+          }}
+          refreshProjects={refreshProjects}
+        />
       )}
     </section>
   );
