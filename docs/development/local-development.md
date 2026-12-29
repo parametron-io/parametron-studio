@@ -241,8 +241,8 @@ authenticating:
 ## CAD application launch
 
 Checked-out workspace files can be opened in a configured local CAD application
-from **Workspace flows → Working files → Open in CAD**. Configure extension/OS
-mappings in **CAD settings** (stored non-secret at
+from **Workspace flows → Working files → Open in FreeCAD**. Configure the
+FreeCAD executable in Settings (stored non-secret at
 `~/.parametron/studio/cad-apps.json`). Launch uses direct process execution
 without a shell, literal `{file}` arguments, safe workspace cwd, detached
 stdio/process group, and a minimal environment allowlist with no credentials.

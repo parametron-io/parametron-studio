@@ -96,7 +96,7 @@ Stable error codes: `cad_config_invalid`, `cad_config_io_failed`,
 ## UI usage
 
 1. Check out a repository in **Workspace flows**.
-2. In **Working files**, click **Open in CAD** next to a tracked file. Success
+2. In **Working files**, click **Open in FreeCAD** next to a tracked file. Success
    shows the opened file, application name, and pid; missing/unconfigured/
    non-executable cases show deterministic feedback.
 3. Use **CAD settings** to paste/edit the JSON configuration and save.
@@ -115,3 +115,16 @@ Hermetic tests create fake executable scripts and temporary workspaces to prove
 argument safety (no shell interpolation with spaces/metacharacters), detached
 launch timing, missing binary/file/config/extensions, and environment
 minimization without needing a real CAD installation.
+
+
+## Open in FreeCAD fallback
+
+The workspace **Open in FreeCAD** action first resolves the tracked file's
+extension through the configured CAD mapping. If no mapping covers that
+extension, the backend falls back to the configured FreeCAD command for the
+current platform (from Settings → FreeCAD location, stored in the non-secret
+`cad-apps.json` FreeCAD entry). Both paths use the same safe launch boundary:
+no shell, literal argument vector, file placeholder or appended canonical path,
+detached process, minimal environment allowlist, and clear errors for missing
+FreeCAD configuration, executable, or local file. Workspace changes refresh
+automatically on window focus/visibility and every second while visible.

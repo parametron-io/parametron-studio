@@ -75,6 +75,11 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   dialog normalizes optional messages (tabs -> four spaces, max 4096
   characters) to match PDM #103, and failed PDM intents rotate the pending key
   automatically without manual input; see ADR 0019.
+  The Working files action is **Open in FreeCAD**, using the configured
+  per-platform FreeCAD command through the existing safe CAD launch boundary
+  (extension mapping first, FreeCAD fallback for other tracked files), while
+  WorkspacePanel auto-refreshes local changes on focus/visibility and every
+  two seconds; see ADR 0020.
   Existing browser, workspace, and work-item/PR features live as scoped tabs in
   `RepositoryPage` without repeating project/repository selectors. The shell provides
   semantic navigation with `aria-current`, back keyboard/mouse history, skip
