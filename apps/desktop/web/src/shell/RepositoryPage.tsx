@@ -15,6 +15,8 @@ export interface RepositoryPageProps {
   repository: BrowseRepository;
   section: RepositorySection;
   defaultWorkspaceFolder?: string;
+  online?: boolean;
+  currentUsername?: string;
   onSectionChange: (section: RepositorySection) => void;
 }
 
@@ -25,12 +27,14 @@ export function RepositoryPage({
   repository,
   section,
   defaultWorkspaceFolder,
+  online = true,
+  currentUsername,
   onSectionChange,
 }: RepositoryPageProps) {
   const browserScope = useMemo(() => ({ project, repository }), [project, repository]);
   const repositoryScope = useMemo(
-    () => ({ projectSlug: project.slug, repository }),
-    [project.slug, repository],
+    () => ({ projectSlug: project.slug, repository, project }),
+    [project, repository],
   );
   const sections: Array<{ value: RepositorySection; label: string }> = [
     { value: "files", label: catalogue.repository.files },
@@ -87,6 +91,8 @@ export function RepositoryPage({
             authenticated={authenticated}
             repositoryScope={repositoryScope}
             defaultWorkspaceFolder={defaultWorkspaceFolder}
+            online={online}
+            currentUsername={currentUsername}
           />
         )}
         {section === "work_items" && (

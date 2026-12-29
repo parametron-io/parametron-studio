@@ -518,9 +518,58 @@ pub struct CheckoutRequest {
     pub scope: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
+    #[serde(default)]
     pub paths: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub partial: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub create_branch: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_point: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Branch {
+    pub name: String,
+    #[serde(default)]
+    pub head_commit_sha: String,
+    #[serde(default)]
+    pub default: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct BranchListResult {
+    #[serde(default)]
+    pub repo_id: i64,
+    #[serde(default)]
+    pub branches: Vec<Branch>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct RepositoryLockHolder {
+    pub id: i64,
+    pub username: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct RepositoryLock {
+    pub id: i64,
+    #[serde(default)]
+    pub lock_group_id: String,
+    pub scope: String,
+    #[serde(default)]
+    pub path: Option<String>,
+    pub holder: RepositoryLockHolder,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub expires_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct RepositoryLocksResponse {
+    #[serde(default)]
+    pub locks: Vec<RepositoryLock>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]

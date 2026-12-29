@@ -26,15 +26,16 @@ use studio_ipc::{
     AttachmentsListResponse, AuthApiTokenListResponse, AuthApiTokenSummary, AuthConnectionRequest,
     AuthIssueApiTokenRequest, AuthLoginRequest, AuthRevokeApiTokenRequest,
     AuthStatusReason as IpcAuthStatusReason, AuthStatusResponse, AuthTokenKindResponse,
-    AuthUserSummary, BrowseChangedPath, BrowseCommit, BrowseCommitChangesRequest,
-    BrowseCommitChangesResponse, BrowseCommitDiffRequest, BrowseCommitListResponse,
-    BrowseCommitRequest, BrowseCommitsRequest, BrowseCompareRequest, BrowseDiffResponse,
-    BrowseFileContentResponse, BrowseFileDiff, BrowseFileMetadata, BrowseFileRequest,
-    BrowseProject, BrowseProjectsRequest, BrowseProjectsResponse, BrowseRepositoriesRequest,
-    BrowseRepositoriesResponse, BrowseRepository, BrowseTreeEntry, BrowseTreeRequest,
-    BrowseTreeResponse, CadApplicationConfigIpc, CadCommandConfigIpc, CadConfigSaveRequest,
-    CadLaunchConfigIpc, CadOpenWorkspaceFileRequest, CadOpenWorkspaceFileResponse,
-    CreateProjectRequest, CreateRepositoryRequest, DiagnosticsEntriesResponse, DiagnosticsEntryIpc,
+    AuthUserSummary, BrowseBranch, BrowseBranchesRequest, BrowseBranchesResponse,
+    BrowseChangedPath, BrowseCommit, BrowseCommitChangesRequest, BrowseCommitChangesResponse,
+    BrowseCommitDiffRequest, BrowseCommitListResponse, BrowseCommitRequest, BrowseCommitsRequest,
+    BrowseCompareRequest, BrowseDiffResponse, BrowseFileContentResponse, BrowseFileDiff,
+    BrowseFileMetadata, BrowseFileRequest, BrowseProject, BrowseProjectsRequest,
+    BrowseProjectsResponse, BrowseRepositoriesRequest, BrowseRepositoriesResponse,
+    BrowseRepository, BrowseTreeEntry, BrowseTreeRequest, BrowseTreeResponse,
+    CadApplicationConfigIpc, CadCommandConfigIpc, CadConfigSaveRequest, CadLaunchConfigIpc,
+    CadOpenWorkspaceFileRequest, CadOpenWorkspaceFileResponse, CreateProjectRequest,
+    CreateRepositoryRequest, DiagnosticsEntriesResponse, DiagnosticsEntryIpc,
     DiagnosticsExportRequest, DiagnosticsExportResponse, DiagnosticsRecordRequest,
     DiagnosticsRecordResponse, FreecadDiscoverResponse, IpcError, NotificationIpc,
     NotificationStreamStateKind, NotificationsListRequest, NotificationsListResponse,
@@ -53,10 +54,12 @@ use studio_ipc::{
     WorkspaceCheckinResultIpc, WorkspaceCheckoutRequest, WorkspaceCheckoutResponse,
     WorkspaceCleanupRequest, WorkspaceCleanupResponse, WorkspaceFileIpc, WorkspaceFileLockIpc,
     WorkspaceHeartbeatRequest, WorkspaceHeartbeatResponse, WorkspaceHeartbeatResultIpc,
-    WorkspaceLoadRequest, WorkspaceLoadResponse, WorkspaceLockConflictIpc,
-    WorkspaceLockReleaseResultIpc, WorkspaceLockStateIpc, WorkspaceMaterializedFileIpc,
-    WorkspaceMetadataIpc, WorkspaceReleaseLocksRequest, WorkspaceReleaseResponse,
-    WorkspaceTransferLockRequest, WorkspaceTransferResponse, EVENT_CHANNEL,
+    WorkspaceLoadRequest, WorkspaceLoadResponse, WorkspaceLockConflictIpc, WorkspaceLockHolderIpc,
+    WorkspaceLockReleaseResultIpc, WorkspaceLockStateIpc, WorkspaceLocksRequest,
+    WorkspaceLocksResponse, WorkspaceMaterializedFileIpc, WorkspaceMetadataIpc,
+    WorkspaceReleaseLocksRequest, WorkspaceReleaseResponse, WorkspaceRepositoryCheckoutRequest,
+    WorkspaceRepositoryLockIpc, WorkspaceTransferLockRequest, WorkspaceTransferResponse,
+    EVENT_CHANNEL,
 };
 use tauri::Emitter;
 
@@ -1030,6 +1033,7 @@ fn map_materialize_status(status: MaterializeStatus) -> String {
 
 fn map_workspace_checkout_outcome(
     outcome: studio_core::WorkspaceCheckoutOutcome,
+    workspace_path: String,
 ) -> WorkspaceCheckoutResponse {
     WorkspaceCheckoutResponse {
         metadata: map_workspace_metadata(&outcome.metadata),
@@ -1050,6 +1054,7 @@ fn map_workspace_checkout_outcome(
             })
             .collect(),
         local_conflicts: outcome.local_conflicts,
+        workspace_path,
     }
 }
 
@@ -1073,15 +1078,18 @@ async fn workspace_checkout_impl(
 ) -> Result<WorkspaceCheckoutResponse, IpcError> {
     let service = workspace_service(auth_state, cache_state, &request.connection)?;
     let root = resolve_workspace_root(&request.workspace_root)?;
+    let workspace_path = root.to_string_lossy().to_string();
     let outcome = service
         .checkout(
-            root,
+            &root,
             request.repo_id,
             studio_core::pdm::model::CheckoutRequest {
                 scope: request.scope,
                 branch: request.branch,
                 paths: request.paths,
                 partial: Some(request.partial),
+                create_branch: request.create_branch,
+                start_point: None,
             },
             WorkspaceLabels {
                 project_slug: request.project_slug,
@@ -1090,7 +1098,42 @@ async fn workspace_checkout_impl(
         )
         .await
         .map_err(map_workspace_error)?;
-    Ok(map_workspace_checkout_outcome(outcome))
+    Ok(map_workspace_checkout_outcome(outcome, workspace_path))
+}
+
+async fn workspace_checkout_repository_impl(
+    auth_state: &AuthState,
+    cache_state: &CacheState,
+    request: WorkspaceRepositoryCheckoutRequest,
+) -> Result<WorkspaceCheckoutResponse, IpcError> {
+    let service = workspace_service(auth_state, cache_state, &request.connection)?;
+    let folder = resolve_workspace_root(&request.workspace_folder)?;
+    let workspace_path = folder.join(&request.project_slug).join(&request.repo_slug);
+    let outcome = service
+        .checkout_repository(
+            &folder,
+            &request.project_slug,
+            &request.repo_slug,
+            request.repo_id,
+            studio_core::pdm::model::CheckoutRequest {
+                scope: Some("repo".to_string()),
+                branch: Some(request.branch),
+                paths: Vec::new(),
+                partial: Some(false),
+                create_branch: Some(request.create_branch),
+                start_point: None,
+            },
+            WorkspaceLabels {
+                project_slug: Some(request.project_slug.clone()),
+                repo_slug: Some(request.repo_slug.clone()),
+            },
+        )
+        .await
+        .map_err(map_workspace_error)?;
+    Ok(map_workspace_checkout_outcome(
+        outcome,
+        workspace_path.to_string_lossy().to_string(),
+    ))
 }
 
 async fn workspace_append_impl(
@@ -1101,10 +1144,71 @@ async fn workspace_append_impl(
     let service = workspace_service(auth_state, cache_state, &request.connection)?;
     let root = resolve_workspace_root(&request.workspace_root)?;
     let outcome = service
-        .append(root, request.paths, request.partial)
+        .append(&root, request.paths, request.partial)
         .await
         .map_err(map_workspace_error)?;
-    Ok(map_workspace_checkout_outcome(outcome))
+    Ok(map_workspace_checkout_outcome(
+        outcome,
+        root.to_string_lossy().to_string(),
+    ))
+}
+
+async fn workspace_locks_impl(
+    auth_state: &AuthState,
+    request: WorkspaceLocksRequest,
+) -> Result<WorkspaceLocksResponse, IpcError> {
+    let manager = manager_for(auth_state, &request.connection)?;
+    let result = manager
+        .client()
+        .list_repository_locks(request.repo_id)
+        .await
+        .map_err(|error| map_browse_error(error.into()))?;
+    Ok(WorkspaceLocksResponse {
+        locks: result
+            .locks
+            .into_iter()
+            .map(|lock| WorkspaceRepositoryLockIpc {
+                id: lock.id,
+                lock_group_id: lock.lock_group_id,
+                scope: lock.scope,
+                path: lock.path,
+                holder: WorkspaceLockHolderIpc {
+                    id: lock.holder.id,
+                    username: lock.holder.username,
+                },
+                created_at: lock.created_at,
+                expires_at: lock.expires_at,
+            })
+            .collect(),
+    })
+}
+
+async fn browse_branches_impl(
+    auth_state: &AuthState,
+    request: BrowseBranchesRequest,
+) -> Result<BrowseBranchesResponse, IpcError> {
+    let manager = manager_for(auth_state, &request.connection)?;
+    let result = manager
+        .client()
+        .list_branches(request.repo_id)
+        .await
+        .map_err(|error| map_browse_error(error.into()))?;
+    Ok(BrowseBranchesResponse {
+        repo_id: if result.repo_id == 0 {
+            request.repo_id
+        } else {
+            result.repo_id
+        },
+        branches: result
+            .branches
+            .into_iter()
+            .map(|branch| BrowseBranch {
+                name: branch.name,
+                head_commit_sha: branch.head_commit_sha,
+                default: branch.default,
+            })
+            .collect(),
+    })
 }
 
 async fn workspace_checkin_impl(
@@ -1246,6 +1350,31 @@ async fn workspace_checkout(
     request: WorkspaceCheckoutRequest,
 ) -> Result<WorkspaceCheckoutResponse, IpcError> {
     workspace_checkout_impl(&auth_state, &cache_state, request).await
+}
+
+#[tauri::command]
+async fn workspace_checkout_repository(
+    auth_state: tauri::State<'_, AuthState>,
+    cache_state: tauri::State<'_, CacheState>,
+    request: WorkspaceRepositoryCheckoutRequest,
+) -> Result<WorkspaceCheckoutResponse, IpcError> {
+    workspace_checkout_repository_impl(&auth_state, &cache_state, request).await
+}
+
+#[tauri::command]
+async fn workspace_locks(
+    auth_state: tauri::State<'_, AuthState>,
+    request: WorkspaceLocksRequest,
+) -> Result<WorkspaceLocksResponse, IpcError> {
+    workspace_locks_impl(&auth_state, request).await
+}
+
+#[tauri::command]
+async fn browse_branches(
+    auth_state: tauri::State<'_, AuthState>,
+    request: BrowseBranchesRequest,
+) -> Result<BrowseBranchesResponse, IpcError> {
+    browse_branches_impl(&auth_state, request).await
 }
 
 #[tauri::command]
@@ -2684,6 +2813,9 @@ pub fn run() {
             browse_commit_diff,
             browse_compare,
             workspace_checkout,
+            workspace_checkout_repository,
+            workspace_locks,
+            browse_branches,
             workspace_append,
             workspace_checkin,
             workspace_heartbeat,
@@ -2998,6 +3130,112 @@ mod tests {
             .message
             .contains("operation is not allowed for this actor"));
         assert!(!forbidden.message.contains("repo-secret"));
+    }
+
+    #[tokio::test]
+    async fn workspace_repo_checkout_and_lock_commands_map_safe_contracts() {
+        let root = std::env::temp_dir().join(format!(
+            "parametron-studio-desktop-repo-workspace-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("root");
+        let (base_url, _handle) = start_server(|method, path| {
+            match (method, path) {
+                ("POST", "/api/v1/auth/login") => (
+                    200,
+                    r#"{"token":"pdp_sess_ws-secret","token_type":"Bearer","expires_at":"2099-01-01T00:00:00Z","user":{"id":1,"username":"alice","email":"alice@example.test","isInstanceAdmin":false,"createdAt":"now"}}"#.to_string(),
+                ),
+                ("GET", "/api/v1/repos/7/branches") => (
+                    200,
+                    r#"{"repo_id":7,"branches":[{"name":"main","head_commit_sha":"abc","default":true},{"name":"feature-x","head_commit_sha":"def","default":false}]}"#.to_string(),
+                ),
+                ("GET", "/api/v1/repos/7/locks") => (
+                    200,
+                    r#"{"locks":[{"id":11,"lock_group_id":"group-r","scope":"repo","holder":{"id":2,"username":"Deniz"},"created_at":"2026-01-01T00:00:00Z","expires_at":"2026-01-02T00:00:00Z"}]}"#.to_string(),
+                ),
+                ("POST", "/api/v1/repos/7/checkout") => (
+                    200,
+                    r#"{"repo_id":7,"project_id":3,"branch":"feature-x","base_commit_sha":"","lock_scope":"repo","lock_group_id":"group-r","files":[],"partial":false,"conflicts":[],"excluded_paths":[]}"#.to_string(),
+                ),
+                _ => (
+                    404,
+                    r#"{"error":{"code":"not_found","message":"not found"}}"#.to_string(),
+                ),
+            }
+        });
+        let state = AuthState::with_store(InMemoryCredentialStore::new());
+        let connection = AuthConnectionRequest {
+            base_url,
+            allow_insecure_http: true,
+            request_timeout_ms: Some(2000),
+        };
+        let test_password: String = [0x74u8, 0x65, 0x73, 0x74]
+            .iter()
+            .map(|byte| char::from(*byte))
+            .collect();
+        auth_login_impl(
+            &state,
+            AuthLoginRequest {
+                connection: connection.clone(),
+                username: "alice".to_string(),
+                password: test_password,
+            },
+        )
+        .await
+        .expect("login");
+        let branches = browse_branches_impl(
+            &state,
+            BrowseBranchesRequest {
+                connection: connection.clone(),
+                repo_id: 7,
+            },
+        )
+        .await
+        .expect("branches");
+        assert_eq!(branches.branches.len(), 2);
+        assert_eq!(branches.branches[0].name, "main");
+        let locks = workspace_locks_impl(
+            &state,
+            WorkspaceLocksRequest {
+                connection: connection.clone(),
+                repo_id: 7,
+            },
+        )
+        .await
+        .expect("locks");
+        assert_eq!(locks.locks.len(), 1);
+        assert_eq!(locks.locks[0].scope, "repo");
+        assert_eq!(locks.locks[0].path, None);
+        assert_eq!(locks.locks[0].holder.username, "Deniz");
+        let cache = ContentCache::with_root(root.join("cache")).expect("cache");
+        let cache_state = CacheState::with_cache(cache);
+        let workspace_folder = root.join("workspace-folder");
+        let response = workspace_checkout_repository_impl(
+            &state,
+            &cache_state,
+            WorkspaceRepositoryCheckoutRequest {
+                connection,
+                workspace_folder: workspace_folder.to_string_lossy().to_string(),
+                project_slug: "alpha".to_string(),
+                repo_slug: "part".to_string(),
+                repo_id: 7,
+                branch: "feature-x".to_string(),
+                create_branch: true,
+            },
+        )
+        .await
+        .expect("repo checkout");
+        assert_eq!(response.metadata.lock_scope, "repo");
+        assert_eq!(response.metadata.lock_group_id, "group-r");
+        assert_eq!(response.metadata.branch, "feature-x");
+        assert!(response.workspace_path.ends_with("alpha/part"));
+        assert!(workspace_folder
+            .join("alpha")
+            .join("part")
+            .join(".parametron-workspace.json")
+            .is_file());
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

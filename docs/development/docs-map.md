@@ -46,6 +46,7 @@ design manifest live in `parametron-docs`:
 | First-run setup, saved settings, dedicated sign-in, session-return behavior | [ADR 0015](../decisions/0015-first-run-setup-settings-and-sign-in.md) |
 | Projects page states/filter and project creation workflow | [ADR 0016](../decisions/0016-projects-page-and-project-creation.md) |
 | Repositories list, repository creation, and empty repository state | [ADR 0017](../decisions/0017-repositories-page-and-repository-creation.md) |
+| Repository-scope checkout workspace, Working on list, lock holder state | [ADR 0018](../decisions/0018-repository-checkout-workspace-and-lock-state.md) |
 | Phase closure audit checklist and validation evidence | [Phase Closure Audit](phase-closure-audit.md) |
 | Future 3D/Office/PDF viewer and PR approval extension boundaries | [Future Viewer and Approval Boundaries](future-viewers-and-approvals.md) |
 

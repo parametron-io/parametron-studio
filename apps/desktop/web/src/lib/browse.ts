@@ -52,6 +52,22 @@ export interface BrowseRepositoriesResponse {
   repositories: BrowseRepository[];
 }
 
+export interface BrowseBranchesRequest {
+  connection: AuthConnectionRequest;
+  repoId: number;
+}
+
+export interface BrowseBranch {
+  name: string;
+  headCommitSha: string;
+  default: boolean;
+}
+
+export interface BrowseBranchesResponse {
+  repoId: number;
+  branches: BrowseBranch[];
+}
+
 export interface BrowseTreeRequest {
   connection: AuthConnectionRequest;
   repoId: number;
@@ -231,6 +247,12 @@ export async function browseRepositories(
   request: BrowseRepositoriesRequest,
 ): Promise<BrowseRepositoriesResponse> {
   return invoke<BrowseRepositoriesResponse>("browse_repositories", { request });
+}
+
+export async function browseBranches(
+  request: BrowseBranchesRequest,
+): Promise<BrowseBranchesResponse> {
+  return invoke<BrowseBranchesResponse>("browse_branches", { request });
 }
 
 export async function browseTree(request: BrowseTreeRequest): Promise<BrowseTreeResponse> {

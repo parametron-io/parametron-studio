@@ -823,6 +823,7 @@ mod tests {
             lock_scope: "file".to_string(),
             lock_group_id: String::new(),
             partial: false,
+            files_layout: String::new(),
             lock_expires_at: None,
             conflicts: Vec::new(),
             excluded_paths: Vec::new(),

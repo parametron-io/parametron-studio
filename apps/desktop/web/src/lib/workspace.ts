@@ -12,6 +12,41 @@ export interface WorkspaceCheckoutRequest {
   branch?: string;
   paths: string[];
   partial: boolean;
+  createBranch?: boolean;
+}
+
+export interface WorkspaceRepositoryCheckoutRequest {
+  connection: AuthConnectionRequest;
+  workspaceFolder: string;
+  projectSlug: string;
+  repoSlug: string;
+  repoId: number;
+  branch: string;
+  createBranch: boolean;
+}
+
+export interface WorkspaceLockHolderIpc {
+  id: number;
+  username: string;
+}
+
+export interface WorkspaceRepositoryLockIpc {
+  id: number;
+  lockGroupId: string;
+  scope: string;
+  path?: string;
+  holder: WorkspaceLockHolderIpc;
+  createdAt: string;
+  expiresAt?: string;
+}
+
+export interface WorkspaceLocksRequest {
+  connection: AuthConnectionRequest;
+  repoId: number;
+}
+
+export interface WorkspaceLocksResponse {
+  locks: WorkspaceRepositoryLockIpc[];
 }
 
 export interface WorkspaceAppendRequest {
@@ -121,6 +156,7 @@ export interface WorkspaceCheckoutResponse {
   metadata: WorkspaceMetadataIpc;
   files: WorkspaceMaterializedFileIpc[];
   localConflicts: string[];
+  workspacePath?: string;
 }
 
 export interface WorkspaceCheckinResultIpc {
@@ -194,6 +230,18 @@ export async function workspaceCheckout(
   request: WorkspaceCheckoutRequest,
 ): Promise<WorkspaceCheckoutResponse> {
   return invoke<WorkspaceCheckoutResponse>("workspace_checkout", { request });
+}
+
+export async function workspaceCheckoutRepository(
+  request: WorkspaceRepositoryCheckoutRequest,
+): Promise<WorkspaceCheckoutResponse> {
+  return invoke<WorkspaceCheckoutResponse>("workspace_checkout_repository", { request });
+}
+
+export async function workspaceLocks(
+  request: WorkspaceLocksRequest,
+): Promise<WorkspaceLocksResponse> {
+  return invoke<WorkspaceLocksResponse>("workspace_locks", { request });
 }
 
 export async function workspaceAppend(

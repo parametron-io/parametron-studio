@@ -580,6 +580,8 @@ pub struct WorkspaceCheckoutRequest {
     pub paths: Vec<String>,
     #[serde(default)]
     pub partial: bool,
+    #[serde(default)]
+    pub create_branch: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -722,6 +724,76 @@ pub struct WorkspaceCheckoutResponse {
     pub metadata: WorkspaceMetadataIpc,
     pub files: Vec<WorkspaceMaterializedFileIpc>,
     pub local_conflicts: Vec<String>,
+    pub workspace_path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceRepositoryCheckoutRequest {
+    pub connection: AuthConnectionRequest,
+    pub workspace_folder: String,
+    pub project_slug: String,
+    pub repo_slug: String,
+    pub repo_id: i64,
+    pub branch: String,
+    #[serde(default)]
+    pub create_branch: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceLockHolderIpc {
+    pub id: i64,
+    pub username: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceRepositoryLockIpc {
+    pub id: i64,
+    pub lock_group_id: String,
+    pub scope: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    pub holder: WorkspaceLockHolderIpc,
+    pub created_at: String,
+    #[serde(default)]
+    pub expires_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceLocksRequest {
+    pub connection: AuthConnectionRequest,
+    pub repo_id: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceLocksResponse {
+    pub locks: Vec<WorkspaceRepositoryLockIpc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowseBranchesRequest {
+    pub connection: AuthConnectionRequest,
+    pub repo_id: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowseBranch {
+    pub name: String,
+    pub head_commit_sha: String,
+    pub default: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowseBranchesResponse {
+    pub repo_id: i64,
+    pub branches: Vec<BrowseBranch>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

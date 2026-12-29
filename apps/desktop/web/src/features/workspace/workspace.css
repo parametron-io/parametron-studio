@@ -277,3 +277,61 @@
   padding: 0.35rem 0.6rem;
   font-size: 0.72rem;
 }
+
+.workspace-offline {
+  margin: 0;
+}
+
+.workspace-lock-banner {
+  margin: 0;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line));
+  border-radius: 0.6rem;
+  background: color-mix(in srgb, var(--warn) 12%, var(--panel));
+  color: var(--warn);
+  font-size: 0.8rem;
+}
+
+.workspace-lock-own {
+  border-color: color-mix(in srgb, var(--mine) 45%, var(--line));
+  background: color-mix(in srgb, var(--mine) 10%, var(--panel));
+  color: var(--mine);
+}
+
+.workspace-working-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.workspace-working-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+}
+
+.workspace-branch-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.workspace-branch-modes legend {
+  width: 100%;
+  margin-bottom: 0.3rem;
+  padding: 0;
+}
+
+.workspace-branch-error {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}

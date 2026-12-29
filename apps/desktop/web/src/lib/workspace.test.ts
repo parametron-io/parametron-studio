@@ -7,6 +7,8 @@ vi.mock("@tauri-apps/api/core", () => ({
 import { invoke } from "@tauri-apps/api/core";
 
 import {
+  workspaceCheckoutRepository,
+  workspaceLocks,
   workspaceAppend,
   workspaceCheckin,
   workspaceCheckout,
@@ -85,6 +87,33 @@ describe("typed workspace IPC wrappers", () => {
     await workspaceReleaseLocks({ connection, workspaceRoot: "/tmp/ws" });
     expect(mockedInvoke).toHaveBeenLastCalledWith("workspace_release_locks", {
       request: { connection, workspaceRoot: "/tmp/ws" },
+    });
+  });
+
+  it("forwards repo-scope checkout and lock listing requests", async () => {
+    await workspaceCheckoutRepository({
+      connection,
+      workspaceFolder: "/tmp/studio-workspace",
+      projectSlug: "alpha",
+      repoSlug: "part",
+      repoId: 7,
+      branch: "feature-x",
+      createBranch: true,
+    });
+    expect(mockedInvoke).toHaveBeenLastCalledWith("workspace_checkout_repository", {
+      request: {
+        connection,
+        workspaceFolder: "/tmp/studio-workspace",
+        projectSlug: "alpha",
+        repoSlug: "part",
+        repoId: 7,
+        branch: "feature-x",
+        createBranch: true,
+      },
+    });
+    await workspaceLocks({ connection, repoId: 7 });
+    expect(mockedInvoke).toHaveBeenLastCalledWith("workspace_locks", {
+      request: { connection, repoId: 7 },
     });
   });
 

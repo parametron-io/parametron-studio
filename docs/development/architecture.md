@@ -65,6 +65,11 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   visibility, and default branch, adds New repository through the typed
   `create_repository` command, and BrowserWorkspace shows a clear no-commits
   empty state for new repositories; see ADR 0017.
+  WorkspacePanel checks out whole repositories into
+  `<workspaceFolder>/<project>/<repo>` via the typed repo-scope command,
+  maintains the local Working on list, shows active lock holders/expiry,
+  renews locks in the background, pauses server actions offline, and returns
+  files to read-only after repo-scope check-in/release; see ADR 0018.
   Existing browser, workspace, and work-item/PR features live as scoped tabs in
   `RepositoryPage` without repeating project/repository selectors. The shell provides
   semantic navigation with `aria-current`, back keyboard/mouse history, skip

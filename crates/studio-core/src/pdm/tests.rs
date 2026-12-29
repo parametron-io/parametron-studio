@@ -302,6 +302,8 @@ async fn api_error_envelope_decodes_typed_code_details_and_request_id() {
                 branch: None,
                 paths: vec!["docs/a.txt".to_string()],
                 partial: None,
+                create_branch: None,
+                start_point: None,
             },
         )
         .await
@@ -563,6 +565,8 @@ async fn typed_lifecycle_locks_notifications_workitems_records_methods_round_tri
                 branch: None,
                 paths: vec!["a.txt".to_string()],
                 partial: None,
+                create_branch: None,
+                start_point: None,
             },
         )
         .await
@@ -789,4 +793,88 @@ async fn real_pdm_create_project_and_repository_smoke() {
     assert_eq!(repository.default_branch, "main");
     assert_eq!(repository.visibility, "private");
     assert!(!repository.is_config_repo);
+}
+
+#[tokio::test]
+async fn list_branches_and_repository_locks_and_repo_checkout_use_typed_contracts() {
+    let server =
+        FakeServer::start(
+            |request| match (request.method.as_str(), request.path.as_str()) {
+                ("GET", "/api/v1/repos/7/branches") => FakeResponse::json(
+                    200,
+                    json!({
+                        "repo_id": 7,
+                        "branches": [
+                            {"name": "main", "head_commit_sha": "abc", "default": true},
+                            {"name": "feature-x", "head_commit_sha": "def", "default": false}
+                        ]
+                    }),
+                ),
+                ("GET", "/api/v1/repos/7/locks") => FakeResponse::json(
+                    200,
+                    json!({
+                        "locks": [{
+                            "id": 11,
+                            "lock_group_id": "group-r",
+                            "scope": "repo",
+                            "holder": {"id": 2, "username": "deniz"},
+                            "created_at": "2026-01-01T00:00:00Z",
+                            "expires_at": "2026-01-02T00:00:00Z"
+                        }]
+                    }),
+                ),
+                ("POST", "/api/v1/repos/7/checkout") => FakeResponse::json(
+                    200,
+                    json!({
+                        "repo_id": 7,
+                        "project_id": 3,
+                        "branch": "feature-x",
+                        "base_commit_sha": "",
+                        "lock_scope": "repo",
+                        "lock_group_id": "group-r",
+                        "files": [],
+                        "partial": false,
+                        "conflicts": [],
+                        "excluded_paths": []
+                    }),
+                ),
+                _ => FakeResponse::text(404, "not found"),
+            },
+        );
+    let client = PdmClient::with_static_token(server.config(), Some("token")).expect("client");
+    let branches = client.list_branches(7).await.expect("branches");
+    assert_eq!(branches.repo_id, 7);
+    assert_eq!(branches.branches.len(), 2);
+    assert_eq!(branches.branches[0].name, "main");
+    assert!(branches.branches[0].default);
+    let locks = client.list_repository_locks(7).await.expect("locks");
+    assert_eq!(locks.locks.len(), 1);
+    assert_eq!(locks.locks[0].scope, "repo");
+    assert_eq!(locks.locks[0].path, None);
+    assert_eq!(locks.locks[0].holder.username, "deniz");
+    let checkout = client
+        .checkout(
+            7,
+            &CheckoutRequest {
+                scope: Some("repo".to_string()),
+                branch: Some("feature-x".to_string()),
+                paths: Vec::new(),
+                partial: Some(false),
+                create_branch: Some(true),
+                start_point: None,
+            },
+        )
+        .await
+        .expect("repo checkout");
+    assert_eq!(checkout.lock_scope, "repo");
+    let requests = server.requests();
+    assert_eq!(requests[0].path, "/api/v1/repos/7/branches");
+    assert_eq!(requests[1].path, "/api/v1/repos/7/locks");
+    assert_eq!(requests[2].path, "/api/v1/repos/7/checkout");
+    let body: serde_json::Value = serde_json::from_str(&requests[2].body).expect("checkout body");
+    assert_eq!(body["scope"], "repo");
+    assert_eq!(body["branch"], "feature-x");
+    assert_eq!(body["create_branch"], true);
+    assert_eq!(body["paths"], json!([]));
+    assert!(body.get("start_point").is_none());
 }

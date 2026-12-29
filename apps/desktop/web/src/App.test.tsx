@@ -17,6 +17,7 @@ vi.mock("./lib/browse", () => ({
   browseCommits: vi.fn(),
   browseFileContent: vi.fn(),
   browseFileMetadata: vi.fn(),
+  browseBranches: vi.fn(),
   browseProjects: vi.fn(),
   browseRepositories: vi.fn(),
   browseTree: vi.fn(),
@@ -28,6 +29,8 @@ vi.mock("./lib/workspace", () => ({
   workspaceCheckout: vi.fn(),
   workspaceCleanupMetadata: vi.fn(),
   workspaceHeartbeat: vi.fn(),
+  workspaceCheckoutRepository: vi.fn(),
+  workspaceLocks: vi.fn(),
   workspaceLoad: vi.fn(),
   workspaceReleaseLocks: vi.fn(),
   workspaceTransferLock: vi.fn(),
@@ -96,13 +99,13 @@ vi.mock("./lib/settings", async (importOriginal) => {
 
 import { App } from "./App";
 import { diagnosticsExport } from "./lib/diagnostics";
-import { browseProjects, browseRepositories, browseTree, type BrowseProject, type BrowseRepository } from "./lib/browse";
+import { browseBranches, browseProjects, browseRepositories, browseTree, type BrowseProject, type BrowseRepository } from "./lib/browse";
 import { createProject } from "./lib/projects";
 import { createRepository } from "./lib/repositories";
 import { authLogin, authLogout, authStatus, authValidateSession, onStudioEvent, type AuthStatusResponse, type StudioEvent } from "./lib/ipc";
 import { notificationsList, notificationsStreamStart, notificationsStreamStop } from "./lib/notifications";
 import { pullRequestsList, workItemsList } from "./lib/workflow";
-import { workspaceLoad } from "./lib/workspace";
+import { workspaceLocks, workspaceLoad } from "./lib/workspace";
 import { cadConfigGet } from "./lib/cad";
 import {
   pickDirectory,
@@ -122,12 +125,14 @@ const mockedAuthLogin = vi.mocked(authLogin);
 const mockedAuthLogout = vi.mocked(authLogout);
 const mockedAuthValidateSession = vi.mocked(authValidateSession);
 const mockedOnStudioEvent = vi.mocked(onStudioEvent);
+const mockedBrowseBranches = vi.mocked(browseBranches);
 const mockedBrowseProjects = vi.mocked(browseProjects);
 const mockedBrowseRepositories = vi.mocked(browseRepositories);
 const mockedBrowseTree = vi.mocked(browseTree);
 const mockedCreateProject = vi.mocked(createProject);
 const mockedCreateRepository = vi.mocked(createRepository);
 const mockedWorkspaceLoad = vi.mocked(workspaceLoad);
+const mockedWorkspaceLocks = vi.mocked(workspaceLocks);
 const mockedNotificationsList = vi.mocked(notificationsList);
 const mockedNotificationsStreamStart = vi.mocked(notificationsStreamStart);
 const mockedNotificationsStreamStop = vi.mocked(notificationsStreamStop);
@@ -318,6 +323,11 @@ describe("App shell and PDM connection/auth boundary", () => {
       offset: request.offset ?? 0,
     }));
     mockedWorkspaceLoad.mockResolvedValue({ exists: false, changes: [] });
+    mockedWorkspaceLocks.mockResolvedValue({ locks: [] });
+    mockedBrowseBranches.mockResolvedValue({
+      repoId: 7,
+      branches: [{ name: "main", headCommitSha: "abc", default: true }],
+    });
     mockedNotificationsList.mockResolvedValue({
       notifications: [],
       unreadCount: 0,
@@ -373,9 +383,11 @@ describe("App shell and PDM connection/auth boundary", () => {
     expect(mockedBrowseTree).toHaveBeenCalledWith(expect.objectContaining({ repoId: 7 }));
 
     fireEvent.click(screen.getByRole("tab", { name: "Workspace" }));
-    expect(await screen.findByLabelText("Workspace folder")).toBeInTheDocument();
+    expect(await screen.findByText(/alpha\/part/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Check out" })).toBeInTheDocument();
     expect(screen.queryByLabelText("Workspace project")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Workspace repository")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Checkout paths")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("tab", { name: "Work items & pull requests" }));
     expect(await screen.findByRole("tab", { name: "Work items" })).toBeInTheDocument();
@@ -742,9 +754,37 @@ describe("App shell and PDM connection/auth boundary", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Open project Alpha" }));
     fireEvent.click(await screen.findByRole("button", { name: "Open repository part" }));
     expect(await screen.findByRole("heading", { name: "Part" })).toBeVisible();
+    mockedWorkspaceLoad.mockResolvedValue({
+      exists: true,
+      metadata: {
+        version: 1,
+        projectId: 1,
+        repoId: 7,
+        projectSlug: "alpha",
+        repoSlug: "part",
+        branch: "main",
+        baseCommitSha: "abc",
+        lockScope: "repo",
+        lockGroupId: "group-1",
+        partial: false,
+        lockExpiresAt: "2099-01-01T00:00:00Z",
+        conflicts: [],
+        excludedPaths: [],
+        files: [],
+        hasPendingCheckin: false,
+      },
+      changes: [],
+      lockState: {
+        hasLockGroup: true,
+        lockGroupId: "group-1",
+        expiresAt: "2099-01-01T00:00:00Z",
+        expired: false,
+      },
+    });
     fireEvent.click(screen.getByRole("tab", { name: "Workspace" }));
-    const pathsInput = await screen.findByLabelText("Checkout paths");
-    fireEvent.change(pathsInput, { target: { value: "parts/draft.FCStd" } });
+    fireEvent.click(await screen.findByRole("button", { name: "CAD settings" }));
+    const draft = await screen.findByLabelText("CAD launch config JSON");
+    fireEvent.change(draft, { target: { value: '{"version":1,"applications":[]}' } });
 
     mockedAuthValidateSession.mockResolvedValueOnce({
       authenticated: false,
@@ -774,7 +814,9 @@ describe("App shell and PDM connection/auth boundary", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("heading", { name: "Part" })).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Sign in to Parametron" })).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Checkout paths")).toHaveValue("parts/draft.FCStd");
+    expect(await screen.findByLabelText("CAD launch config JSON")).toHaveValue(
+      '{"version":1,"applications":[]}',
+    );
   });
 
   it("runs first-run setup with FreeCAD not found, skips it, and reaches projects after sign-in", async () => {
@@ -962,9 +1004,7 @@ describe("App shell and PDM connection/auth boundary", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Open project Alpha" }));
     fireEvent.click(await screen.findByRole("button", { name: "Open repository part" }));
     fireEvent.click(screen.getByRole("tab", { name: "Workspace" }));
-    fireEvent.change(await screen.findByLabelText("Checkout paths"), {
-      target: { value: "alice/draft.FCStd" },
-    });
+    expect(await screen.findByText(/alpha\/part/)).toBeInTheDocument();
     mockedAuthValidateSession.mockResolvedValueOnce({
       authenticated: false,
       baseUrl: "http://127.0.0.1:8080",
@@ -986,7 +1026,7 @@ describe("App shell and PDM connection/auth boundary", () => {
     expect(await screen.findByRole("button", { name: "Open project Bob Project" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Projects" })).toBeVisible();
     expect(screen.queryByText("Alpha")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Checkout paths")).not.toBeInTheDocument();
+    expect(screen.queryByText(/alpha\/part/)).not.toBeInTheDocument();
   });
 
   it("does not fetch projects for a changed server until sign-in succeeds", async () => {

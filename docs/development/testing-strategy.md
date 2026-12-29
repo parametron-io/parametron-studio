@@ -121,6 +121,15 @@ The default suite is hermetic with no external services:
   sign-in→project→repository walk, stale responses after session expiry with
   user/server change, and empty-repository "No commits yet" state without
   errors.
+- Repository checkout workspace hermetic tests: typed PDM `list_branches`,
+  `list_repository_locks`, and repo-scope checkout contracts; Tauri
+  `workspace_checkout_repository`/`workspace_locks`/`browse_branches` mapping;
+  root layout `<workspaceFolder>/<project>/<repo>`; on-disk writable/read-only
+  permissions and cleanup after repo check-in/release; branch-only checkout
+  dialog (existing/atomic new branch, double-click/Enter single-flight);
+  Working on persistence keyed by server/user; other-holder lock display with
+  expiry and disabled checkout; 60-second background heartbeat; offline local
+  preservation/server-action pausing; session/user/server late-response guards.
 - Notification Rust fake HTTP/SSE tests cover list filter/pagination forwarding,
   bounded unread counters/cap, mark-read ids/all validation, SSE handshake,
   heartbeat, event ordering, reconnect/backoff, duplicate notification

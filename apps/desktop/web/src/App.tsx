@@ -1077,6 +1077,8 @@ export function App() {
               repository={route.repository}
               section={route.section}
               defaultWorkspaceFolder={settings.workspaceFolder}
+              online={online}
+              currentUsername={auth?.user?.username}
               onSectionChange={replaceRepositorySection}
             />
           )}
