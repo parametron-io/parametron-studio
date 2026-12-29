@@ -339,6 +339,12 @@ describe("BrowserWorkspace read-only browsing UI", () => {
       "true",
     );
     await screen.findByRole("listbox", { name: "Commit history" });
+    await waitFor(() => {
+      const saved = JSON.parse(
+        window.localStorage.getItem("parametron-studio:browser-selection") ?? "{}",
+      ) as Record<string, unknown>;
+      expect(saved.commitSha).toBe(commit.sha);
+    });
     const saved = JSON.parse(
       window.localStorage.getItem("parametron-studio:browser-selection") ?? "{}",
     ) as Record<string, unknown>;
