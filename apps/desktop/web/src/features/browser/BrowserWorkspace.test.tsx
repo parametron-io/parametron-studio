@@ -390,6 +390,33 @@ describe("BrowserWorkspace read-only browsing UI", () => {
     expect(await screen.findByText("This directory is empty.")).toBeInTheDocument();
   });
 
+  it("shows a clear empty state for a repository with no commits", async () => {
+    vi.mocked(browseTree).mockResolvedValue({
+      repoId: 10,
+      branch: "main",
+      commitSha: "",
+      path: "",
+      recursive: false,
+      entries: [],
+      total: 0,
+      limit: 100,
+      offset: 0,
+    });
+    render(
+      <BrowserWorkspace
+        connection={connection}
+        authenticated
+        scope={{ project: projects[0], repository: repositories[0] }}
+      />,
+    );
+    expect(await screen.findByText("No commits yet")).toBeInTheDocument();
+    expect(
+      screen.getByText("This repository has no commits yet. Check in files to create the first commit."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText("This directory is empty.")).not.toBeInTheDocument();
+  });
+
   it("shows sign-in prompt when unauthenticated without fetching remote data", () => {
     render(<BrowserWorkspace connection={connection} authenticated={false} />);
     expect(screen.getByText("Sign in to browse PDM repositories")).toBeInTheDocument();

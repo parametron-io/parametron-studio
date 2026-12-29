@@ -561,3 +561,30 @@
   margin: 0;
   line-height: 1.45;
 }
+
+.studio-repositories-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.studio-repositories-header .studio-section-title {
+  margin: 0;
+}
+
+.studio-identifier-title {
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.86rem;
+}
+
+.studio-list-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.75rem;
+}

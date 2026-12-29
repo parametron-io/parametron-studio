@@ -61,6 +61,10 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   ProjectsPage lists visible projects with name/visibility and name filter,
   explicit loading/empty/error/offline states, and a New project Dialog using
   the typed `create_project` command; see ADR 0016.
+  ProjectPage lists non-config, non-archived repositories with identifier,
+  visibility, and default branch, adds New repository through the typed
+  `create_repository` command, and BrowserWorkspace shows a clear no-commits
+  empty state for new repositories; see ADR 0017.
   Existing browser, workspace, and work-item/PR features live as scoped tabs in
   `RepositoryPage` without repeating project/repository selectors. The shell provides
   semantic navigation with `aria-current`, back keyboard/mouse history, skip

@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use studio_core::pdm::model::CreateProjectRequest as PdmCreateProjectRequest;
+use studio_core::pdm::model::CreateRepositoryRequest as PdmCreateRepositoryRequest;
 use studio_core::pdm::model::{
     CreateIssueRequest, Notification, NotificationQuery, PatchWorkItemRequest, Project, RepoCommit,
     RepoCommitChanges, RepoCommitList, RepoDiffResult, RepoFileDiff, RepoFileMetadata,
@@ -33,7 +34,7 @@ use studio_ipc::{
     BrowseRepositoriesResponse, BrowseRepository, BrowseTreeEntry, BrowseTreeRequest,
     BrowseTreeResponse, CadApplicationConfigIpc, CadCommandConfigIpc, CadConfigSaveRequest,
     CadLaunchConfigIpc, CadOpenWorkspaceFileRequest, CadOpenWorkspaceFileResponse,
-    CreateProjectRequest, DiagnosticsEntriesResponse, DiagnosticsEntryIpc,
+    CreateProjectRequest, CreateRepositoryRequest, DiagnosticsEntriesResponse, DiagnosticsEntryIpc,
     DiagnosticsExportRequest, DiagnosticsExportResponse, DiagnosticsRecordRequest,
     DiagnosticsRecordResponse, FreecadDiscoverResponse, IpcError, NotificationIpc,
     NotificationStreamStateKind, NotificationsListRequest, NotificationsListResponse,
@@ -627,6 +628,25 @@ async fn create_project_impl(
     Ok(map_project(project))
 }
 
+async fn create_repository_impl(
+    auth_state: &AuthState,
+    request: CreateRepositoryRequest,
+) -> Result<BrowseRepository, IpcError> {
+    let manager = manager_for(auth_state, &request.connection)?;
+    let repository = manager
+        .client()
+        .create_repository(
+            &request.project,
+            &PdmCreateRepositoryRequest {
+                slug: request.slug,
+                visibility: request.visibility,
+            },
+        )
+        .await
+        .map_err(|error| map_browse_error(error.into()))?;
+    Ok(map_repository(repository))
+}
+
 async fn browse_repositories_impl(
     auth_state: &AuthState,
     cache_state: &CacheState,
@@ -814,6 +834,14 @@ async fn create_project(
     request: CreateProjectRequest,
 ) -> Result<BrowseProject, IpcError> {
     create_project_impl(&auth_state, request).await
+}
+
+#[tauri::command]
+async fn create_repository(
+    auth_state: tauri::State<'_, AuthState>,
+    request: CreateRepositoryRequest,
+) -> Result<BrowseRepository, IpcError> {
+    create_repository_impl(&auth_state, request).await
 }
 
 #[tauri::command]
@@ -2645,6 +2673,7 @@ pub fn run() {
             auth_revoke_api_token,
             browse_projects,
             create_project,
+            create_repository,
             browse_repositories,
             browse_tree,
             browse_file_metadata,
@@ -2873,6 +2902,102 @@ mod tests {
             .message
             .contains("operation is not allowed for this actor"));
         assert!(!forbidden.message.contains("create-secret"));
+    }
+
+    #[tokio::test]
+    async fn create_repository_command_maps_created_repository_and_pdm_errors() {
+        let mut repository_calls = 0usize;
+        let (base_url, _handle) = start_server(move |method, path| {
+            match (method, path) {
+                ("POST", "/api/v1/auth/login") => (
+                    200,
+                    r#"{"token":"pdp_sess_repo-secret","token_type":"Bearer","expires_at":"2099-01-01T00:00:00Z","user":{"id":1,"username":"alice","email":"alice@example.test","isInstanceAdmin":false,"createdAt":"now"}}"#.to_string(),
+                ),
+                ("POST", "/api/v1/projects/alpha/repos") => {
+                    repository_calls += 1;
+                    match repository_calls {
+                        1 => (
+                            201,
+                            r#"{"id":12,"projectId":9,"slug":"frame-assembly","name":"frame-assembly","description":"","defaultBranch":"main","visibility":"internal","isConfigRepo":false,"createdAt":"now"}"#.to_string(),
+                        ),
+                        2 => (
+                            409,
+                            r#"{"error":{"code":"repository_exists","message":"repository slug already exists in project"}}"#.to_string(),
+                        ),
+                        3 => (
+                            400,
+                            r#"{"error":{"code":"visibility_exceeds_project","message":"repository visibility cannot be broader than project visibility"}}"#.to_string(),
+                        ),
+                        _ => (
+                            403,
+                            r#"{"error":{"code":"forbidden","message":"operation is not allowed for this actor"}}"#.to_string(),
+                        ),
+                    }
+                }
+                _ => (
+                    404,
+                    r#"{"error":{"code":"not_found","message":"not found"}}"#.to_string(),
+                ),
+            }
+        });
+        let state = AuthState::with_store(InMemoryCredentialStore::new());
+        let connection = AuthConnectionRequest {
+            base_url,
+            allow_insecure_http: true,
+            request_timeout_ms: Some(2000),
+        };
+        let test_password: String = [0x74u8, 0x65, 0x73, 0x74]
+            .iter()
+            .map(|byte| char::from(*byte))
+            .collect();
+        auth_login_impl(
+            &state,
+            AuthLoginRequest {
+                connection: connection.clone(),
+                username: "alice".to_string(),
+                password: test_password,
+            },
+        )
+        .await
+        .expect("login");
+        let request = CreateRepositoryRequest {
+            connection,
+            project: "alpha".to_string(),
+            slug: "frame-assembly".to_string(),
+            visibility: Some("internal".to_string()),
+        };
+        let created = create_repository_impl(&state, request.clone())
+            .await
+            .expect("create repository");
+        assert_eq!(created.id, 12);
+        assert_eq!(created.project_id, 9);
+        assert_eq!(created.slug, "frame-assembly");
+        assert_eq!(created.default_branch, "main");
+        assert_eq!(created.visibility, "internal");
+        assert!(!created.is_config_repo);
+
+        let duplicate = create_repository_impl(&state, request.clone())
+            .await
+            .expect_err("duplicate");
+        assert_eq!(duplicate.code, "repository_exists");
+        assert!(duplicate
+            .message
+            .contains("repository slug already exists in project"));
+        let ceiling = create_repository_impl(&state, request.clone())
+            .await
+            .expect_err("visibility ceiling");
+        assert_eq!(ceiling.code, "visibility_exceeds_project");
+        assert!(ceiling
+            .message
+            .contains("cannot be broader than project visibility"));
+        let forbidden = create_repository_impl(&state, request)
+            .await
+            .expect_err("forbidden");
+        assert_eq!(forbidden.code, "forbidden");
+        assert!(forbidden
+            .message
+            .contains("operation is not allowed for this actor"));
+        assert!(!forbidden.message.contains("repo-secret"));
     }
 
     #[test]

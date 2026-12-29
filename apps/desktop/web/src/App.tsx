@@ -1057,6 +1057,7 @@ export function App() {
             <ProjectPage
               connection={connection}
               authenticated={authenticated}
+              online={online}
               project={route.project}
               onOpenRepository={(repository) =>
                 navigate({

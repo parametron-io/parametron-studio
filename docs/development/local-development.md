@@ -294,8 +294,20 @@ nix develop --command cargo test -p studio-core workspace::tests::real_pdm_check
 ```
 
 Set `PARAMETRON_STUDIO_REAL_PDM_ALLOW_INSECURE_HTTP=1` only for local HTTP PDM.
-It was not executed during Phase validation because no live instance/credentials
-were available (non-blocking boundary recorded in
+To run the opt-in real PDM project/repository creation smoke through the Rust
+client:
+
+```bash
+PARAMETRON_STUDIO_REAL_PDM_URL=https://pdm.example.test \
+PARAMETRON_STUDIO_REAL_PDM_TOKEN=<token> \
+nix develop --command cargo test -p studio-core pdm::tests::real_pdm_create_project_and_repository_smoke -- --ignored
+```
+
+Set `PARAMETRON_STUDIO_REAL_PDM_ALLOW_INSECURE_HTTP=1` only for local HTTP PDM
+when using the new smoke as well.
+
+Neither live test was executed during Phase validation because no live
+instance/credentials were available (non-blocking boundary recorded in
 [Phase Closure Audit](phase-closure-audit.md)). Full Phase validation commands
 and measured results live there and in
 [Performance Benchmarks](performance-benchmarks.md).

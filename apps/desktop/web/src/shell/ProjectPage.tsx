@@ -1,55 +1,78 @@
 /* eslint-disable react-hooks/set-state-in-effect -- project/repository list effects synchronize async IPC results into view state. */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { browseRepositories, type BrowseProject, type BrowseRepository } from "../lib/browse";
 import { reportFrontendError } from "../lib/diagnostics";
-import { reportNetworkError, reportSessionError } from "../lib/requestStatus";
+import { errorMessageOf } from "../lib/errors";
 import type { AuthConnectionRequest } from "../lib/ipc";
-import { EmptyState, ErrorMessage, catalogue } from "../ui";
+import { isNetworkError, reportNetworkError, reportSessionError } from "../lib/requestStatus";
+import { Button, EmptyState, ErrorMessage, catalogue } from "../ui";
+import { NewRepositoryDialog } from "./NewRepositoryDialog";
 
 export interface ProjectPageProps {
   connection: AuthConnectionRequest;
   authenticated: boolean;
+  online?: boolean;
   project: BrowseProject;
   onOpenRepository: (repository: BrowseRepository) => void;
 }
 
-function repositoryErrorMessage(error: unknown): string {
-  if (typeof error === "object" && error !== null && "message" in error) {
-    const message = (error as { message?: unknown }).message;
-    if (typeof message === "string" && message) {
-      return message;
-    }
-  }
-  return error instanceof Error ? error.message : "Repositories could not be loaded.";
+function visibleRepositories(items: BrowseRepository[]): BrowseRepository[] {
+  return [...items]
+    .filter(
+      (repository) =>
+        !repository.isConfigRepo && !repository.archivedAt,
+    )
+    .sort((left, right) => left.slug.localeCompare(right.slug) || left.id - right.id);
 }
 
 export function ProjectPage({
   connection,
   authenticated,
+  online = true,
   project,
   onOpenRepository,
 }: ProjectPageProps) {
   const [repositories, setRepositories] = useState<BrowseRepository[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [networkError, setNetworkError] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!authenticated || !connection.baseUrl) {
       setRepositories([]);
       setError(null);
+      setNetworkError(null);
       setLoading(false);
+      setCreateOpen(false);
+      return;
+    }
+    if (!online) {
+      setLoading(false);
+      setError(null);
+      setNetworkError(null);
       return;
     }
     let active = true;
     setLoading(true);
     setError(null);
+    setNetworkError(null);
     browseRepositories({ connection, project: project.slug, includeArchived: false })
       .then((response) => {
         if (!active) {
           return;
         }
-        setRepositories(response.repositories);
+        setRepositories(visibleRepositories(response.repositories));
         setLoading(false);
       })
       .catch((listError: unknown) => {
@@ -61,12 +84,45 @@ export function ProjectPage({
         reportSessionError(listError);
         setRepositories([]);
         setLoading(false);
-        setError(repositoryErrorMessage(listError));
+        const message = errorMessageOf(listError, "Repositories could not be loaded.");
+        if (isNetworkError(listError)) {
+          setNetworkError(message);
+          setError(null);
+        } else {
+          setError(message);
+          setNetworkError(null);
+        }
       });
     return () => {
       active = false;
     };
-  }, [authenticated, connection, project.slug]);
+  }, [authenticated, connection, online, project.slug, reloadNonce]);
+
+  const refreshRepositories = async (
+    forConnection: AuthConnectionRequest,
+  ): Promise<BrowseRepository[]> => {
+    let response;
+    try {
+      response = await browseRepositories({
+        connection: forConnection,
+        project: project.slug,
+        includeArchived: false,
+      });
+    } catch (refreshError: unknown) {
+      reportFrontendError("project-repositories-refresh", refreshError);
+      reportNetworkError(refreshError);
+      reportSessionError(refreshError);
+      throw refreshError;
+    }
+    const sorted = visibleRepositories(response.repositories);
+    if (mountedRef.current) {
+      setRepositories(sorted);
+      setLoading(false);
+      setError(null);
+      setNetworkError(null);
+    }
+    return sorted;
+  };
 
   if (!authenticated) {
     return (
@@ -76,45 +132,107 @@ export function ProjectPage({
     );
   }
 
+  const offline = !online || Boolean(networkError);
+  const loadedEmpty = !loading && !offline && !error && repositories.length === 0;
+
   return (
     <section className="studio-page" aria-label={catalogue.project.repositoriesTitle}>
-      <h2 className="studio-section-title">{catalogue.project.repositoriesTitle}</h2>
+      <div className="studio-repositories-header">
+        <h2 className="studio-section-title">{catalogue.project.repositoriesTitle}</h2>
+        {!loadedEmpty && !offline && (
+          <Button onClick={() => setCreateOpen(true)}>{catalogue.project.newRepository}</Button>
+        )}
+      </div>
       {loading && (
         <p className="studio-status" role="status">
           {catalogue.project.loading}
         </p>
       )}
-      {error && <ErrorMessage title={catalogue.project.errorTitle} message={error} />}
-      {!loading && !error && repositories.length === 0 && (
+      {offline && (
+        <EmptyState
+          title={catalogue.project.offlineTitle}
+          description={
+            networkError
+              ? `${catalogue.project.offlineDescription} ${networkError}`
+              : catalogue.project.offlineDescription
+          }
+          action={
+            <Button variant="secondary" onClick={() => setReloadNonce((value) => value + 1)}>
+              {catalogue.project.retry}
+            </Button>
+          }
+        />
+      )}
+      {!offline && error && (
+        <>
+          <ErrorMessage title={catalogue.project.errorTitle} message={error} />
+          <div className="studio-projects-error-action">
+            <Button variant="secondary" onClick={() => setReloadNonce((value) => value + 1)}>
+              {catalogue.project.retry}
+            </Button>
+          </div>
+        </>
+      )}
+      {!offline && loadedEmpty && (
         <EmptyState
           title={catalogue.project.emptyTitle}
           description={catalogue.project.emptyDescription}
+          action={
+            <Button onClick={() => setCreateOpen(true)}>
+              {catalogue.project.emptyAction}
+            </Button>
+          }
         />
       )}
-      {repositories.length > 0 && (
+      {!offline && !error && repositories.length > 0 && (
         <ul className="studio-list" aria-label={catalogue.project.repositoriesTitle}>
           {repositories.map((repository) => (
             <li key={repository.id}>
               <button
                 type="button"
                 className="studio-list-row"
-                aria-label={`${catalogue.project.openRepository} ${repository.name}`}
+                aria-label={`${catalogue.project.openRepository} ${repository.slug}`}
                 onClick={() => onOpenRepository(repository)}
               >
                 <span className="studio-list-row-main">
-                  <span className="studio-list-row-title">{repository.name}</span>
-                  <span className="studio-list-row-subtitle">{repository.slug}</span>
+                  <span className="studio-list-row-title studio-identifier-title">{repository.slug}</span>
                 </span>
                 <span className="studio-list-row-meta">
-                  <span className="studio-meta-label">
-                    {catalogue.project.defaultBranchLabel}:
-                  </span>{" "}
-                  {repository.defaultBranch}
+                  <span>
+                    <span className="studio-meta-label">{catalogue.project.visibilityLabel}:</span>{" "}
+                    {repository.visibility}
+                  </span>
+                  <span>
+                    <span className="studio-meta-label">
+                      {catalogue.project.defaultBranchLabel}:
+                    </span>{" "}
+                    {repository.defaultBranch}
+                  </span>
                 </span>
               </button>
             </li>
           ))}
         </ul>
+      )}
+      {createOpen && (
+        <NewRepositoryDialog
+          connection={connection}
+          projectSlug={project.slug}
+          onClose={() => setCreateOpen(false)}
+          onCreated={(repository) => {
+            setCreateOpen(false);
+            setRepositories((previous) =>
+              visibleRepositories([
+                ...previous.filter(
+                  (existing) => existing.id !== repository.id && existing.slug !== repository.slug,
+                ),
+                repository,
+              ]),
+            );
+            onOpenRepository(repository);
+          }}
+          refreshRepositories={refreshRepositories}
+        />
       )}
     </section>
   );

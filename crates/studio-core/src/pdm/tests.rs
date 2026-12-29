@@ -688,3 +688,105 @@ async fn create_project_posts_expected_payload_and_returns_created_project() {
         })
     );
 }
+
+#[tokio::test]
+async fn create_repository_posts_expected_payload_to_project_repos_endpoint() {
+    let server = FakeServer::start(|request| {
+        if request.method == "POST" && request.path == "/api/v1/projects/alpha/repos" {
+            return FakeResponse::json(
+                201,
+                json!({
+                    "id": 12,
+                    "projectId": 9,
+                    "slug": "frame-assembly",
+                    "name": "frame-assembly",
+                    "description": "",
+                    "defaultBranch": "main",
+                    "visibility": "internal",
+                    "isConfigRepo": false,
+                    "createdAt": "now"
+                }),
+            );
+        }
+        FakeResponse::text(404, "not found")
+    });
+    let client = PdmClient::with_static_token(server.config(), Some("token")).expect("client");
+    let created = client
+        .create_repository(
+            "alpha",
+            &CreateRepositoryRequest {
+                slug: "frame-assembly".to_string(),
+                visibility: Some("internal".to_string()),
+            },
+        )
+        .await
+        .expect("create repository");
+    assert_eq!(created.id, 12);
+    assert_eq!(created.project_id, 9);
+    assert_eq!(created.slug, "frame-assembly");
+    assert_eq!(created.default_branch, "main");
+    assert_eq!(created.visibility, "internal");
+    assert!(!created.is_config_repo);
+    let requests = server.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].method, "POST");
+    assert_eq!(requests[0].path, "/api/v1/projects/alpha/repos");
+    let body: serde_json::Value = serde_json::from_str(&requests[0].body).expect("json body");
+    assert_eq!(
+        body,
+        json!({
+            "slug": "frame-assembly",
+            "visibility": "internal"
+        })
+    );
+}
+
+#[tokio::test]
+#[ignore = "opt-in real PDM integration; requires PARAMETRON_STUDIO_REAL_PDM_URL and PARAMETRON_STUDIO_REAL_PDM_TOKEN"]
+async fn real_pdm_create_project_and_repository_smoke() {
+    let base_url =
+        std::env::var("PARAMETRON_STUDIO_REAL_PDM_URL").expect("PARAMETRON_STUDIO_REAL_PDM_URL");
+    let token = std::env::var("PARAMETRON_STUDIO_REAL_PDM_TOKEN")
+        .expect("PARAMETRON_STUDIO_REAL_PDM_TOKEN");
+    let insecure = std::env::var("PARAMETRON_STUDIO_REAL_PDM_ALLOW_INSECURE_HTTP")
+        .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    let config = PdmClientConfig::builder(&base_url)
+        .allow_insecure_http(insecure)
+        .request_timeout(Duration::from_secs(15))
+        .build()
+        .expect("real PDM config");
+    let client = PdmClient::with_static_token(config, Some(token)).expect("real PDM client");
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system time")
+        .as_secs();
+    let project_slug = format!("studio-smoke-{}-{stamp}", std::process::id());
+    let project = client
+        .create_project(&CreateProjectRequest {
+            slug: project_slug.clone(),
+            name: format!("Studio smoke project {stamp}"),
+            visibility: Some("private".to_string()),
+            storage_quota_bytes: None,
+        })
+        .await
+        .expect("real PDM create project");
+    assert_eq!(project.slug, project_slug);
+    assert_eq!(project.visibility, "private");
+    let repository_slug = format!("smoke-repo-{stamp}");
+    let repository = client
+        .create_repository(
+            &project_slug,
+            &CreateRepositoryRequest {
+                slug: repository_slug.clone(),
+                visibility: Some("private".to_string()),
+            },
+        )
+        .await
+        .expect("real PDM create repository");
+    assert_eq!(repository.project_id, project.id);
+    assert_eq!(repository.slug, repository_slug);
+    assert_eq!(repository.default_branch, "main");
+    assert_eq!(repository.visibility, "private");
+    assert!(!repository.is_config_repo);
+}
