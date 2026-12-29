@@ -44,6 +44,10 @@ vi.mock("./lib/projects", () => ({
   createProject: vi.fn(),
 }));
 
+vi.mock("./lib/repositories", () => ({
+  createRepository: vi.fn(),
+}));
+
 vi.mock("./lib/notifications", () => ({
   notificationsList: vi.fn(),
   notificationsMarkRead: vi.fn(),
@@ -92,8 +96,9 @@ vi.mock("./lib/settings", async (importOriginal) => {
 
 import { App } from "./App";
 import { diagnosticsExport } from "./lib/diagnostics";
-import { browseProjects, browseRepositories, browseTree, type BrowseProject } from "./lib/browse";
+import { browseProjects, browseRepositories, browseTree, type BrowseProject, type BrowseRepository } from "./lib/browse";
 import { createProject } from "./lib/projects";
+import { createRepository } from "./lib/repositories";
 import { authLogin, authLogout, authStatus, authValidateSession, onStudioEvent, type AuthStatusResponse, type StudioEvent } from "./lib/ipc";
 import { notificationsList, notificationsStreamStart, notificationsStreamStop } from "./lib/notifications";
 import { pullRequestsList, workItemsList } from "./lib/workflow";
@@ -121,6 +126,7 @@ const mockedBrowseProjects = vi.mocked(browseProjects);
 const mockedBrowseRepositories = vi.mocked(browseRepositories);
 const mockedBrowseTree = vi.mocked(browseTree);
 const mockedCreateProject = vi.mocked(createProject);
+const mockedCreateRepository = vi.mocked(createRepository);
 const mockedWorkspaceLoad = vi.mocked(workspaceLoad);
 const mockedNotificationsList = vi.mocked(notificationsList);
 const mockedNotificationsStreamStart = vi.mocked(notificationsStreamStart);
@@ -294,6 +300,12 @@ describe("App shell and PDM connection/auth boundary", () => {
       description: "",
       visibility: "internal",
     });
+    mockedCreateRepository.mockResolvedValue({
+      ...repositories[0],
+      id: 12,
+      slug: "frame-assembly",
+      name: "frame-assembly",
+    });
     mockedBrowseTree.mockImplementation(async (request) => ({
       repoId: request.repoId,
       branch: request.branch,
@@ -343,12 +355,12 @@ describe("App shell and PDM connection/auth boundary", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Open project Alpha" }));
 
     expect(await screen.findByRole("heading", { name: "Alpha" })).toBeVisible();
-    expect(await screen.findByRole("button", { name: "Open repository Part" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Open repository part" })).toBeInTheDocument();
     expect(mockedBrowseRepositories).toHaveBeenCalledWith(
       expect.objectContaining({ project: "alpha", includeArchived: false }),
     );
 
-    fireEvent.click(await screen.findByRole("button", { name: "Open repository Part" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open repository part" }));
     expect(await screen.findByRole("heading", { name: "Part" })).toBeVisible();
     const repositoryTabs = screen.getByRole("tablist", { name: "Repository sections" });
     expect(within(repositoryTabs).getByRole("tab", { name: "Files" })).toHaveAttribute(
@@ -599,7 +611,7 @@ describe("App shell and PDM connection/auth boundary", () => {
   it("returns to Projects and blocks old history when the server address or user changes", async () => {
     const first = render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open project Alpha" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Open repository Part" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open repository part" }));
     expect(await screen.findByRole("heading", { name: "Part" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     fireEvent.change(screen.getByLabelText("PDM server URL"), {
@@ -631,7 +643,7 @@ describe("App shell and PDM connection/auth boundary", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open project Alpha" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Open repository Part" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open repository part" }));
     expect(await screen.findByRole("heading", { name: "Part" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Profile: alice" }));
     const dialog = await screen.findByRole("dialog", { name: "Profile" });
@@ -663,18 +675,18 @@ describe("App shell and PDM connection/auth boundary", () => {
     await waitFor(() => {
       expect(projectHeading).toHaveFocus();
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Open repository Part" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open repository part" }));
     await screen.findByRole("heading", { name: "Part" });
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     await screen.findByRole("heading", { name: "Alpha" });
 
-    fireEvent.click(await screen.findByRole("button", { name: "Open repository Part" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open repository part" }));
     await screen.findByRole("heading", { name: "Part" });
     fireEvent.keyDown(window, { key: "ArrowLeft", altKey: true });
     await screen.findByRole("heading", { name: "Alpha" });
 
-    fireEvent.click(await screen.findByRole("button", { name: "Open repository Part" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open repository part" }));
     await screen.findByRole("heading", { name: "Part" });
     fireEvent.mouseUp(window, { button: 3 });
     await screen.findByRole("heading", { name: "Alpha" });
@@ -728,7 +740,7 @@ describe("App shell and PDM connection/auth boundary", () => {
   it("returns to the same page after session expiry for the same user and preserves typed text", async () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open project Alpha" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Open repository Part" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open repository part" }));
     expect(await screen.findByRole("heading", { name: "Part" })).toBeVisible();
     fireEvent.click(screen.getByRole("tab", { name: "Workspace" }));
     const pathsInput = await screen.findByLabelText("Checkout paths");
@@ -948,7 +960,7 @@ describe("App shell and PDM connection/auth boundary", () => {
     }));
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open project Alpha" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Open repository Part" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open repository part" }));
     fireEvent.click(screen.getByRole("tab", { name: "Workspace" }));
     fireEvent.change(await screen.findByLabelText("Checkout paths"), {
       target: { value: "alice/draft.FCStd" },
@@ -1461,6 +1473,263 @@ describe("App shell and PDM connection/auth boundary", () => {
     await new Promise((resolve) => window.setTimeout(resolve, 20));
     expect(screen.getByRole("heading", { name: "Projects" })).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Packaging line" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open project Other Project" })).toBeVisible();
+  });
+
+  it("walks sign-in to project to repository in at most four clicks", async () => {
+    mockedAuthStatus.mockResolvedValue({
+      authenticated: false,
+      baseUrl: "http://127.0.0.1:8080",
+      reason: "logged_out",
+    });
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Sign in to Parametron" })).toBeVisible();
+    let clicks = 0;
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "alice" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "secret" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    clicks += 1;
+    expect(await screen.findByRole("heading", { name: "Projects" })).toBeVisible();
+    fireEvent.click(await screen.findByRole("button", { name: "Open project Alpha" }));
+    clicks += 1;
+    expect(await screen.findByRole("heading", { name: "Alpha" })).toBeVisible();
+    fireEvent.click(await screen.findByRole("button", { name: "Open repository part" }));
+    clicks += 1;
+    expect(await screen.findByRole("heading", { name: "Part" })).toBeVisible();
+    const repositorySections = await screen.findByRole("tablist", {
+      name: "Repository sections",
+    });
+    expect(within(repositorySections).getByRole("tab", { name: "Files" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(clicks).toBeLessThanOrEqual(4);
+  });
+
+  it("creates a repository, opens its empty page without error, and lists it after Back", async () => {
+    const createdRepo: BrowseRepository = {
+      ...repositories[0],
+      id: 12,
+      slug: "frame-assembly",
+      name: "frame-assembly",
+      visibility: "internal",
+    };
+    let created = false;
+    mockedBrowseRepositories.mockImplementation(async () => ({
+      repositories: created ? [...repositories, createdRepo] : repositories,
+    }));
+    mockedCreateRepository.mockImplementation(async () => {
+      created = true;
+      return createdRepo;
+    });
+    mockedBrowseTree.mockImplementation(async (request) => {
+      if (request.repoId === createdRepo.id) {
+        return {
+          repoId: request.repoId,
+          branch: "main",
+          commitSha: "",
+          path: "",
+          recursive: false,
+          entries: [],
+          total: 0,
+          limit: 100,
+          offset: 0,
+        };
+      }
+      return {
+        repoId: request.repoId,
+        branch: request.branch,
+        commitSha: "abc",
+        path: request.path ?? "",
+        recursive: false,
+        entries: [],
+        total: 0,
+        limit: 100,
+        offset: 0,
+      };
+    });
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "Open project Alpha" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Open project Alpha" }));
+    expect(await screen.findByRole("button", { name: "Open repository part" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "New repository" }));
+    const dialog = await screen.findByRole("dialog", { name: "New repository" });
+    expect(within(dialog).queryByLabelText("Name")).not.toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText("Identifier"), {
+      target: { value: "frame-assembly" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Visibility"), {
+      target: { value: "internal" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create repository" }));
+    expect(await screen.findByRole("heading", { name: "frame-assembly" })).toBeVisible();
+    expect(await screen.findByText("No commits yet")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(mockedCreateRepository).toHaveBeenCalledWith({
+      connection: expect.objectContaining({
+        baseUrl: "http://127.0.0.1:8080",
+        allowInsecureHttp: false,
+      }),
+      project: "alpha",
+      slug: "frame-assembly",
+      visibility: "internal",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(await screen.findByRole("heading", { name: "Alpha" })).toBeVisible();
+    expect(
+      await screen.findByRole("button", { name: "Open repository frame-assembly" }),
+    ).toBeVisible();
+    expect(screen.queryByText("part", { selector: ".studio-identifier-title" })).toBeInTheDocument();
+  });
+
+  it("ignores a late repository create response after session expiry and user change", async () => {
+    const pendingCreate = deferred<BrowseRepository>();
+    mockedCreateRepository.mockReturnValue(pendingCreate.promise);
+    const bob = { ...alice, id: 2, username: "bob", email: "bob@example.test" };
+    const bobProject = { ...projects[0], id: 2, slug: "bob-project", name: "Bob Project" };
+    let currentUser = "alice";
+    mockedBrowseProjects.mockImplementation(async () => ({
+      projects: currentUser === "bob" ? [bobProject] : projects,
+    }));
+    mockedBrowseRepositories.mockImplementation(async () => ({ repositories }));
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "Open project Alpha" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Open project Alpha" }));
+    expect(await screen.findByRole("button", { name: "Open repository part" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "New repository" }));
+    const dialog = await screen.findByRole("dialog", { name: "New repository" });
+    fireEvent.change(within(dialog).getByLabelText("Identifier"), {
+      target: { value: "frame-assembly" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create repository" }));
+    expect(mockedCreateRepository).toHaveBeenCalledTimes(1);
+
+    mockedAuthValidateSession.mockResolvedValueOnce({
+      authenticated: false,
+      baseUrl: "http://127.0.0.1:8080",
+      reason: "unauthorized",
+    });
+    fireEvent(window, new Event("focus"));
+    expect(await screen.findByRole("heading", { name: "Sign in to Parametron" })).toBeVisible();
+    currentUser = "bob";
+    mockedAuthLogin.mockResolvedValue({
+      authenticated: true,
+      baseUrl: "http://127.0.0.1:8080",
+      user: bob,
+      tokenKind: "session",
+      expiresAt: "2099-01-01T00:00:00Z",
+    });
+    mockedAuthValidateSession.mockResolvedValue({
+      authenticated: true,
+      baseUrl: "http://127.0.0.1:8080",
+      user: bob,
+      tokenKind: "session",
+      expiresAt: "2099-01-01T00:00:00Z",
+    });
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "bob" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "secret" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("button", { name: "Open project Bob Project" })).toBeVisible();
+    pendingCreate.resolve({
+      ...repositories[0],
+      id: 12,
+      slug: "frame-assembly",
+      name: "frame-assembly",
+    });
+    await new Promise((resolve) => window.setTimeout(resolve, 20));
+    expect(screen.getByRole("heading", { name: "Projects" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "frame-assembly" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Alpha")).not.toBeInTheDocument();
+  });
+
+  it("ignores a late repository create response after session expiry and server change", async () => {
+    const pendingCreate = deferred<BrowseRepository>();
+    mockedCreateRepository.mockReturnValue(pendingCreate.promise);
+    const otherUrl = "https://other.example.test";
+    const otherProject = {
+      ...projects[0],
+      id: 2,
+      slug: "other-project",
+      name: "Other Project",
+    };
+    const otherRepo: BrowseRepository = {
+      ...repositories[0],
+      projectId: 2,
+      id: 20,
+      slug: "other-repo",
+      name: "other-repo",
+    };
+    let expired = false;
+    mockedAuthStatus.mockImplementation(async (connection) =>
+      connection.baseUrl === otherUrl
+        ? { authenticated: false, baseUrl: otherUrl, reason: "logged_out" }
+        : {
+            authenticated: true,
+            baseUrl: connection.baseUrl,
+            user: alice,
+            tokenKind: "session",
+            expiresAt: "2099-01-01T00:00:00Z",
+          },
+    );
+    mockedAuthValidateSession.mockImplementation(async (connection) => {
+      if (expired || connection.baseUrl === otherUrl) {
+        return { authenticated: false, baseUrl: connection.baseUrl, reason: "unauthorized" };
+      }
+      return {
+        authenticated: true,
+        baseUrl: connection.baseUrl,
+        user: alice,
+        tokenKind: "session",
+        expiresAt: "2099-01-01T00:00:00Z",
+      };
+    });
+    mockedAuthLogin.mockImplementation(async ({ connection }) => ({
+      authenticated: true,
+      baseUrl: connection.baseUrl,
+      user: alice,
+      tokenKind: "session",
+      expiresAt: "2099-01-01T00:00:00Z",
+    }));
+    mockedBrowseProjects.mockImplementation(async (request) => ({
+      projects: request.connection.baseUrl === otherUrl ? [otherProject] : projects,
+    }));
+    mockedBrowseRepositories.mockImplementation(async (request) => ({
+      repositories: request.connection.baseUrl === otherUrl ? [otherRepo] : repositories,
+    }));
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "Open project Alpha" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Open project Alpha" }));
+    expect(await screen.findByRole("button", { name: "Open repository part" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "New repository" }));
+    const dialog = await screen.findByRole("dialog", { name: "New repository" });
+    fireEvent.change(within(dialog).getByLabelText("Identifier"), {
+      target: { value: "frame-assembly" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create repository" }));
+    expired = true;
+    fireEvent(window, new Event("focus"));
+    expect(await screen.findByRole("heading", { name: "Sign in to Parametron" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    fireEvent.change(screen.getByLabelText("PDM server URL"), {
+      target: { value: otherUrl },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save server" }));
+    await waitFor(() => expect(mockedSettingsSave).toHaveBeenCalled());
+    expect(await screen.findByRole("heading", { name: "Sign in to Parametron" })).toBeVisible();
+    expired = false;
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "alice" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "secret" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("button", { name: "Open project Other Project" })).toBeVisible();
+    pendingCreate.resolve({
+      ...repositories[0],
+      id: 12,
+      slug: "frame-assembly",
+      name: "frame-assembly",
+    });
+    await new Promise((resolve) => window.setTimeout(resolve, 20));
+    expect(screen.getByRole("heading", { name: "Projects" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "frame-assembly" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open project Other Project" })).toBeVisible();
   });
 

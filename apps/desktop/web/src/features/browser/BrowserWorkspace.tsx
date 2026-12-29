@@ -26,6 +26,7 @@ import {
 import { reportFrontendError } from "../../lib/diagnostics";
 import { reportNetworkError, reportSessionError } from "../../lib/requestStatus";
 import type { AuthConnectionRequest } from "../../lib/ipc";
+import { EmptyState, catalogue } from "../../ui";
 import "./browser.css";
 
 const SELECTION_STORAGE_KEY = "parametron-studio:browser-selection";
@@ -643,6 +644,13 @@ export function BrowserWorkspace({ connection, authenticated, scope }: BrowserWo
     ? commitList.commits.findIndex((commit) => commit.sha === selection.commitSha)
     : -1;
   const treeHasNext = tree ? tree.offset + tree.limit < tree.total : false;
+  const isEmptyRepository = Boolean(
+    tree &&
+      selection.treePath === "" &&
+      tree.commitSha.trim() === "" &&
+      tree.total === 0 &&
+      tree.entries.length === 0,
+  );
   const commitHasNext = commitList ? commitList.offset + commitList.limit < commitList.total : false;
 
   return (
@@ -776,7 +784,13 @@ export function BrowserWorkspace({ connection, authenticated, scope }: BrowserWo
                   </p>
                 )}
                 {treeError && <ErrorAlert error={treeError} />}
-                {!treeLoading && !treeError && tree && (
+                {!treeLoading && !treeError && tree && isEmptyRepository && (
+                  <EmptyState
+                    title={catalogue.project.noCommitsTitle}
+                    description={catalogue.project.noCommitsDescription}
+                  />
+                )}
+                {!treeLoading && !treeError && tree && !isEmptyRepository && (
                   <>
                     <VirtualList
                       ariaLabel="Repository tree"

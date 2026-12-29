@@ -110,6 +110,17 @@ The default suite is hermetic with no external services:
   dropped-connection list refresh without resend (matching and non-matching
   identifier), success navigation/back/list refresh, and late response
   ignoring after session expiry with user/server change.
+- Repositories page/creation hermetic tests: PDM client `create_repository`
+  POST payload contract and typed Tauri `create_repository` command success,
+  `repository_exists`, `visibility_exceeds_project`, and `forbidden` mapping;
+  ProjectPage identifier/visibility/default-branch list with `isConfigRepo`
+  and archived filtering, loading/empty/error/offline/retry states, form field
+  and permission/archived errors with preserved values, Enter/double-click
+  single request, dropped-connection refresh without resend (matching and
+  non-matching identifier), success navigation/list update, ≤4-click
+  sign-in→project→repository walk, stale responses after session expiry with
+  user/server change, and empty-repository "No commits yet" state without
+  errors.
 - Notification Rust fake HTTP/SSE tests cover list filter/pagination forwarding,
   bounded unread counters/cap, mark-read ids/all validation, SSE handshake,
   heartbeat, event ordering, reconnect/backoff, duplicate notification
@@ -234,6 +245,13 @@ matches the repository ruleset required check context.
   the Phase validation environment because no live instance/credentials were
   available; this is a documented non-blocking boundary in
   [Phase Closure Audit](phase-closure-audit.md).
+- **Real PDM project/repository creation (explicit opt-in):** the ignored
+  `pdm::tests::real_pdm_create_project_and_repository_smoke` test runs with
+  `PARAMETRON_STUDIO_REAL_PDM_URL` and
+  `PARAMETRON_STUDIO_REAL_PDM_TOKEN` (optional
+  `PARAMETRON_STUDIO_REAL_PDM_ALLOW_INSECURE_HTTP=1`), creating a unique project
+  and repository through the Rust PDM client. It is excluded from the default
+  hermetic suite.
 - **Performance:** `scripts/run_benchmarks.py` enforces headless Rust core +
   frontend interaction budgets documented in
   [Performance Benchmarks](performance-benchmarks.md); packaged GUI
