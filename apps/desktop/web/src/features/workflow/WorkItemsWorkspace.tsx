@@ -15,10 +15,6 @@ import {
   attachmentDelete,
   attachmentDownload,
   attachmentUpload,
-  pullRequestDetail,
-  pullRequestRelease,
-  pullRequestReviewAdd,
-  pullRequestsList,
   workItemCommentAdd,
   workItemCreate,
   workItemDetail,
@@ -27,10 +23,9 @@ import {
   workItemRelationRemove,
   workItemsList,
   type AttachmentDownloadResponse,
-  type PullRequestDetailResponse,
   type WorkItemIpc,
-  type WorkItemReviewIpc,
 } from "../../lib/workflow";
+import { PullRequestsTab } from "./PullRequestsTab";
 import "./work-items.css";
 
 const PAGE_SIZE = 50;
@@ -63,12 +58,6 @@ interface FieldDiagnostic {
   field: string;
   code: string;
   message: string;
-}
-
-interface MergeConflictView {
-  path: string;
-  kind: string;
-  reason: string;
 }
 
 function parsePaths(raw: string): string[] {
@@ -204,26 +193,6 @@ function fieldDiagnostics(error: WorkflowErrorView | null): FieldDiagnostic[] {
     .map((item) => ({ field: item.field, code: item.code, message: item.message }));
 }
 
-function mergeConflicts(error: WorkflowErrorView | null): MergeConflictView[] {
-  if (!error || typeof error.details !== "object" || error.details === null) {
-    return [];
-  }
-  const conflicts = (error.details as { conflicts?: unknown }).conflicts;
-  if (!Array.isArray(conflicts)) {
-    return [];
-  }
-  return conflicts
-    .filter(
-      (item): item is MergeConflictView =>
-        typeof item === "object" &&
-        item !== null &&
-        typeof (item as MergeConflictView).path === "string" &&
-        typeof (item as MergeConflictView).kind === "string" &&
-        typeof (item as MergeConflictView).reason === "string",
-    )
-    .map((item) => ({ path: item.path, kind: item.kind, reason: item.reason }));
-}
-
 function formatFieldValue(value: unknown): string {
   if (typeof value === "string") {
     return value;
@@ -236,10 +205,8 @@ function formatFieldValue(value: unknown): string {
 
 function ErrorPanel({ error }: { error: WorkflowErrorView }) {
   const diagnostics = fieldDiagnostics(error);
-  const conflicts = mergeConflicts(error);
   const hasDetails = error.details !== undefined && error.details !== null;
-  const showGenericDetails =
-    hasDetails && diagnostics.length === 0 && conflicts.length === 0;
+  const showGenericDetails = hasDetails && diagnostics.length === 0;
   return (
     <div className="workflow-error" role="alert">
       <strong>{error.code}</strong>
@@ -267,13 +234,23 @@ function ErrorPanel({ error }: { error: WorkflowErrorView }) {
 export interface WorkItemsWorkspaceProps {
   connection: AuthConnectionRequest;
   authenticated: boolean;
+  online?: boolean;
+  currentUsername?: string;
+  defaultWorkspaceFolder?: string;
   scope?: {
     projectSlug: string;
     repository: BrowseRepository;
   };
 }
 
-export function WorkItemsWorkspace({ connection, authenticated, scope }: WorkItemsWorkspaceProps) {
+export function WorkItemsWorkspace({
+  connection,
+  authenticated,
+  online = true,
+  currentUsername,
+  defaultWorkspaceFolder,
+  scope,
+}: WorkItemsWorkspaceProps) {
   const [tab, setTab] = useState<"items" | "prs">("items");
   const [projects, setProjects] = useState<BrowseProject[]>([]);
   const [repositories, setRepositories] = useState<BrowseRepository[]>([]);
@@ -319,19 +296,6 @@ export function WorkItemsWorkspace({ connection, authenticated, scope }: WorkIte
     Record<number, AttachmentDownloadResponse>
   >({});
 
-  const [prStateFilter, setPrStateFilter] = useState("all");
-  const [pullRequests, setPullRequests] = useState<WorkItemIpc[]>([]);
-  const [prsLoading, setPrsLoading] = useState(false);
-  const [prsError, setPrsError] = useState<WorkflowErrorView | null>(null);
-  const [selectedPrNumber, setSelectedPrNumber] = useState<number | null>(null);
-  const [prDetail, setPrDetail] = useState<PullRequestDetailResponse | null>(null);
-  const [prDetailLoading, setPrDetailLoading] = useState(false);
-  const [prDetailError, setPrDetailError] = useState<WorkflowErrorView | null>(null);
-  const [reviewStatus, setReviewStatus] = useState("approved");
-  const [reviewBody, setReviewBody] = useState("");
-  const [reviewCommitSha, setReviewCommitSha] = useState("");
-  const [releaseError, setReleaseError] = useState<WorkflowErrorView | null>(null);
-  const [resolution, setResolution] = useState<"source" | "target">("source");
 
   useEffect(() => {
     if (!authenticated || !connection.baseUrl || scope) {
@@ -489,85 +453,10 @@ export function WorkItemsWorkspace({ connection, authenticated, scope }: WorkIte
     };
   }, [authenticated, connection, selectedRepository, tab, selectedNumber]);
 
-  useEffect(() => {
-    if (!authenticated || !selectedRepository || tab !== "prs") {
-      setPullRequests([]);
-      setPrsLoading(false);
-      setPrsError(null);
-      return;
-    }
-    let active = true;
-    setPrsLoading(true);
-    setPrsError(null);
-    pullRequestsList({
-      connection,
-      repoId: selectedRepository.id,
-      state: prStateFilter === "all" ? undefined : prStateFilter,
-    })
-      .then((response) => {
-        if (!active) {
-          return;
-        }
-        setPullRequests(response.pullRequests);
-        setPrsLoading(false);
-        setSelectedPrNumber((previous) =>
-          previous && response.pullRequests.some((pr) => pr.number === previous)
-            ? previous
-            : (response.pullRequests[0]?.number ?? null),
-        );
-      })
-      .catch((error: unknown) => {
-        if (!active) {
-          return;
-        }
-        setPullRequests([]);
-        setPrsLoading(false);
-        setPrsError(describeWorkflowError(error, "Pull requests could not be loaded."));
-      });
-    return () => {
-      active = false;
-    };
-  }, [authenticated, connection, selectedRepository, tab, prStateFilter]);
-
-  useEffect(() => {
-    if (!authenticated || !selectedRepository || tab !== "prs" || selectedPrNumber === null) {
-      setPrDetail(null);
-      setPrDetailLoading(false);
-      setPrDetailError(null);
-      return;
-    }
-    let active = true;
-    setPrDetailLoading(true);
-    setPrDetailError(null);
-    pullRequestDetail({
-      connection,
-      repoId: selectedRepository.id,
-      number: selectedPrNumber,
-    })
-      .then((response) => {
-        if (!active) {
-          return;
-        }
-        setPrDetail(response);
-        setPrDetailLoading(false);
-      })
-      .catch((error: unknown) => {
-        if (!active) {
-          return;
-        }
-        setPrDetail(null);
-        setPrDetailLoading(false);
-        setPrDetailError(describeWorkflowError(error, "Pull request detail could not be loaded."));
-      });
-    return () => {
-      active = false;
-    };
-  }, [authenticated, connection, selectedRepository, tab, selectedPrNumber]);
 
   const runAction = async (action: () => Promise<void>) => {
     setBusy(true);
     setActionError(null);
-    setReleaseError(null);
     setStatusMessage(null);
     try {
       await action();
@@ -777,57 +666,6 @@ export function WorkItemsWorkspace({ connection, authenticated, scope }: WorkIte
       await refreshDetail();
     });
 
-  const submitReview = () =>
-    runAction(async () => {
-      if (!selectedRepository || !prDetail) {
-        return;
-      }
-      const review = await pullRequestReviewAdd({
-        connection,
-        repoId: selectedRepository.id,
-        number: prDetail.pullRequest.number,
-        status: reviewStatus,
-        body: reviewBody || undefined,
-        commitSha: reviewCommitSha.trim() || undefined,
-      });
-      setPrDetail((previous) =>
-        previous ? { ...previous, reviews: [...previous.reviews, review] } : previous,
-      );
-      setReviewBody("");
-      setReviewCommitSha("");
-      setStatusMessage(`Review submitted: ${review.status}.`);
-    });
-
-  const releasePullRequest = (selectedResolution?: "source" | "target") =>
-    runAction(async () => {
-      if (!selectedRepository || !prDetail) {
-        return;
-      }
-      try {
-        const released = await pullRequestRelease({
-          connection,
-          repoId: selectedRepository.id,
-          number: prDetail.pullRequest.number,
-          resolution: selectedResolution,
-        });
-        setPrDetail((previous) =>
-          previous
-            ? {
-                ...previous,
-                pullRequest: released,
-              }
-            : previous,
-        );
-        setReleaseError(null);
-        setStatusMessage(`Pull request #${released.number} released.`);
-        setPullRequests((previous) =>
-          previous.map((pr) => (pr.number === released.number ? released : pr)),
-        );
-      } catch (error: unknown) {
-        const view = describeWorkflowError(error, "Pull request release failed.");
-        setReleaseError(view);
-      }
-    });
 
   if (!authenticated) {
     return (
@@ -840,7 +678,6 @@ export function WorkItemsWorkspace({ connection, authenticated, scope }: WorkIte
     );
   }
 
-  const currentConflicts = mergeConflicts(releaseError);
   const itemHasNext = itemsOffset + PAGE_SIZE < itemsTotal;
   const detailWorkItem = detail?.workItem ?? null;
 
@@ -880,7 +717,6 @@ export function WorkItemsWorkspace({ connection, authenticated, scope }: WorkIte
                 onChange={(event) => {
                   setRepoSlug(event.target.value);
                   setSelectedNumber(null);
-                  setSelectedPrNumber(null);
                 }}
               >
                 {repositories.length === 0 ? (
@@ -1410,204 +1246,17 @@ export function WorkItemsWorkspace({ connection, authenticated, scope }: WorkIte
       )}
 
       {tab === "prs" && (
-        <>
-          <div className="workflow-toolbar workflow-filters">
-            <label className="workflow-field">
-              <span>State</span>
-              <select
-                aria-label="Pull request state filter"
-                value={prStateFilter}
-                onChange={(event) => setPrStateFilter(event.target.value)}
-              >
-                <option value="all">All</option>
-                <option value="open">Open</option>
-                <option value="closed">Closed</option>
-                <option value="released">Released</option>
-              </select>
-            </label>
-          </div>
-          {prsError && <ErrorPanel error={prsError} />}
-          {prsLoading && (
-            <p className="workflow-status" role="status">
-              Loading pull requests...
-            </p>
-          )}
-          {!prsLoading && !prsError && selectedRepository && pullRequests.length === 0 && (
-            <div className="workflow-empty" role="status">
-              <h2>No pull requests found</h2>
-              <p>Adjust the state filter or open a pull request through PDM.</p>
-            </div>
-          )}
-          {selectedRepository && pullRequests.length > 0 && (
-            <div className="workflow-split">
-              <div className="workflow-card">
-                <div className="workflow-card-header">
-                  <h2>Pull requests</h2>
-                  <span className="workflow-count">{pullRequests.length}</span>
-                </div>
-                <VirtualList
-                  ariaLabel="Pull request list"
-                  items={pullRequests}
-                  selectedIndex={pullRequests.findIndex(
-                    (pr) => pr.number === selectedPrNumber,
-                  )}
-                  onSelect={(_index, pr) => setSelectedPrNumber(pr.number)}
-                  getKey={(pr) => String(pr.number)}
-                  renderItem={(pr) => (
-                    <span className="workflow-row">
-                      <span className="workflow-row-kind">#{pr.number}</span>
-                      <span className="workflow-row-label">{pr.title}</span>
-                      <span className="workflow-badge">{pr.state}</span>
-                    </span>
-                  )}
-                />
-              </div>
-              <div className="workflow-card">
-                <h2>Pull request detail</h2>
-                {prDetailLoading && (
-                  <p className="workflow-status" role="status">
-                    Loading pull request detail...
-                  </p>
-                )}
-                {prDetailError && <ErrorPanel error={prDetailError} />}
-                {prDetail && (
-                  <>
-                    <dl className="workflow-details">
-                      <div>
-                        <dt>Number</dt>
-                        <dd>#{prDetail.pullRequest.number}</dd>
-                      </div>
-                      <div>
-                        <dt>State</dt>
-                        <dd>{prDetail.pullRequest.state}</dd>
-                      </div>
-                      <div>
-                        <dt>Branches</dt>
-                        <dd className="workflow-mono">
-                          {prDetail.pullRequest.sourceBranch} → {prDetail.pullRequest.targetBranch}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>Head SHA</dt>
-                        <dd className="workflow-mono">{prDetail.pullRequest.headSha}</dd>
-                      </div>
-                    </dl>
-                    <h3>{prDetail.pullRequest.title}</h3>
-                    {prDetail.pullRequest.body && (
-                      <p className="workflow-body">{prDetail.pullRequest.body}</p>
-                    )}
-
-                    <section aria-label="Pull request reviews">
-                      <h3>Reviews</h3>
-                      {prDetail.reviews.length === 0 ? (
-                        <p className="workflow-muted">No reviews yet.</p>
-                      ) : (
-                        <ul className="workflow-comments" aria-label="Review list">
-                          {prDetail.reviews.map((review: WorkItemReviewIpc) => (
-                            <li key={review.id}>
-                              <span className="workflow-comment-meta">
-                                {review.reviewerUsername || `user #${review.reviewerId}`} ·{" "}
-                                {review.status}
-                              </span>
-                              {review.body && <p>{review.body}</p>}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                      <div className="workflow-inline-form">
-                        <label className="workflow-field">
-                          <span>Review status</span>
-                          <select
-                            aria-label="Review status"
-                            value={reviewStatus}
-                            onChange={(event) => setReviewStatus(event.target.value)}
-                          >
-                            <option value="approved">approved</option>
-                            <option value="changes_requested">changes_requested</option>
-                            <option value="commented">commented</option>
-                          </select>
-                        </label>
-                        <label className="workflow-field workflow-field-wide">
-                          <span>Review body</span>
-                          <input
-                            aria-label="Review body"
-                            value={reviewBody}
-                            onChange={(event) => setReviewBody(event.target.value)}
-                          />
-                        </label>
-                        <label className="workflow-field">
-                          <span>Commit SHA (optional)</span>
-                          <input
-                            aria-label="Review commit SHA"
-                            value={reviewCommitSha}
-                            onChange={(event) => setReviewCommitSha(event.target.value)}
-                          />
-                        </label>
-                        <button
-                          type="button"
-                          className="workflow-button"
-                          disabled={busy}
-                          onClick={() => void submitReview()}
-                        >
-                          Submit review
-                        </button>
-                      </div>
-                    </section>
-
-                    <section aria-label="Pull request release">
-                      <h3>Release</h3>
-                      {releaseError && <ErrorPanel error={releaseError} />}
-                      {currentConflicts.length > 0 && (
-                        <div className="workflow-conflicts">
-                          <p>Merge conflicts require an explicit resolution:</p>
-                          <ul aria-label="Merge conflicts">
-                            {currentConflicts.map((conflict) => (
-                              <li key={`${conflict.path}:${conflict.kind}`}>
-                                <span className="workflow-mono">{conflict.path || "(branch)"}</span>
-                                <span className="workflow-badge">{conflict.kind}</span>
-                                <span>{conflict.reason}</span>
-                              </li>
-                            ))}
-                          </ul>
-                          <label className="workflow-field">
-                            <span>Resolution</span>
-                            <select
-                              aria-label="Merge resolution"
-                              value={resolution}
-                              onChange={(event) =>
-                                setResolution(event.target.value as "source" | "target")
-                              }
-                            >
-                              <option value="source">Prefer source branch</option>
-                              <option value="target">Prefer target branch</option>
-                            </select>
-                          </label>
-                          <button
-                            type="button"
-                            className="workflow-button"
-                            disabled={busy}
-                            onClick={() => void releasePullRequest(resolution)}
-                          >
-                            Resolve conflicts and release
-                          </button>
-                        </div>
-                      )}
-                      <button
-                        type="button"
-                        className="workflow-button"
-                        disabled={busy}
-                        onClick={() => void releasePullRequest()}
-                      >
-                        Release pull request
-                      </button>
-                    </section>
-                  </>
-                )}
-              </div>
-            </div>
-          )}
-        </>
+        <PullRequestsTab
+          connection={connection}
+          authenticated={authenticated}
+          online={online}
+          repository={selectedRepository}
+          projectSlug={scope?.projectSlug}
+          defaultWorkspaceFolder={defaultWorkspaceFolder}
+          currentUsername={currentUsername}
+        />
       )}
+
     </section>
   );
 }

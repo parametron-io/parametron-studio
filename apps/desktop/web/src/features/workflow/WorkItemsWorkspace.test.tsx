@@ -6,14 +6,18 @@ vi.mock("../../lib/browse", () => ({
   browseRepositories: vi.fn(),
 }));
 
+vi.mock("../../lib/cad", () => ({
+  cadOpenWorkspaceFile: vi.fn(),
+}));
+
 vi.mock("../../lib/workflow", () => ({
   attachmentDelete: vi.fn(),
   attachmentDownload: vi.fn(),
   attachmentUpload: vi.fn(),
   attachmentsList: vi.fn(),
+  pullRequestCreate: vi.fn(),
   pullRequestDetail: vi.fn(),
-  pullRequestRelease: vi.fn(),
-  pullRequestReviewAdd: vi.fn(),
+  pullRequestDiff: vi.fn(),
   pullRequestsList: vi.fn(),
   workItemCommentAdd: vi.fn(),
   workItemCreate: vi.fn(),
@@ -31,13 +35,14 @@ import {
   type BrowseProject,
   type BrowseRepository,
 } from "../../lib/browse";
+import { cadOpenWorkspaceFile } from "../../lib/cad";
 import {
   attachmentDelete,
   attachmentDownload,
   attachmentUpload,
+  pullRequestCreate,
   pullRequestDetail,
-  pullRequestRelease,
-  pullRequestReviewAdd,
+  pullRequestDiff,
   pullRequestsList,
   workItemCommentAdd,
   workItemCreate,
@@ -46,6 +51,7 @@ import {
   workItemRelationAdd,
   workItemRelationRemove,
   workItemsList,
+  type PullRequestDetailResponse,
   type WorkItemIpc,
 } from "../../lib/workflow";
 import { WorkItemsWorkspace } from "./WorkItemsWorkspace";
@@ -214,31 +220,21 @@ describe("WorkItemsWorkspace WorkItem, attachment, and pull-request flows", () =
       offset: 0,
     });
     vi.mocked(pullRequestDetail).mockResolvedValue({
-      pullRequest: pullRequest(),
-      reviews: [
-        {
-          id: 1,
-          workItemId: 201,
-          reviewerId: 2,
-          reviewerUsername: "bob",
-          status: "commented",
-          commitSha: "c".repeat(40),
-          body: "looks ok",
-          createdAt: "now",
-        },
-      ],
+      pullRequest: pullRequest({
+        mergeability: { mergeable: true, blockers: [] },
+      }),
+      reviews: [],
     });
-    vi.mocked(pullRequestReviewAdd).mockResolvedValue({
-      id: 2,
-      workItemId: 201,
-      reviewerId: 1,
-      reviewerUsername: "alice",
-      status: "approved",
+    vi.mocked(pullRequestDiff).mockResolvedValue({
+      repoId: 7,
+      baseSha: "a".repeat(40),
       commitSha: "c".repeat(40),
-      body: "lgtm",
-      createdAt: "now",
+      files: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
     });
-    vi.mocked(pullRequestRelease).mockResolvedValue(pullRequest({ state: "released" }));
+    vi.mocked(pullRequestCreate).mockResolvedValue(pullRequest());
   });
 
   it("shows WorkItem detail, typed fields, comments, relations, links, and validation diagnostics", async () => {
@@ -375,73 +371,212 @@ describe("WorkItemsWorkspace WorkItem, attachment, and pull-request flows", () =
     expect(screen.getByRole("alert")).toHaveTextContent("quota is exceeded");
   });
 
-  it("submits PR reviews, resolves merge conflicts explicitly, and shows policy errors", async () => {
+  it("creates a pull request with single-flight double click/Enter guard and refreshes the list", async () => {
+    const created = pullRequest({
+      id: 202,
+      number: 6,
+      title: "Add brake bracket",
+      sourceBranch: "feature/brake",
+      targetBranch: "main",
+    });
+    let resolveCreate!: (value: WorkItemIpc) => void;
+    const pending = new Promise<WorkItemIpc>((resolve) => {
+      resolveCreate = resolve;
+    });
+    vi.mocked(pullRequestCreate).mockReturnValueOnce(pending);
     render(<WorkItemsWorkspace connection={connection} authenticated />);
     await screen.findByText("Bearing overheating");
     fireEvent.click(screen.getByRole("tab", { name: "Pull requests" }));
     expect(await screen.findByText("Release bearing fix")).toBeInTheDocument();
-    await waitFor(() => expect(pullRequestDetail).toHaveBeenCalled());
-    expect(await screen.findByText("looks ok")).toBeInTheDocument();
-
-    fireEvent.change(screen.getByLabelText("Review status"), { target: { value: "approved" } });
-    fireEvent.change(screen.getByLabelText("Review body"), { target: { value: "lgtm" } });
-    fireEvent.click(screen.getByRole("button", { name: "Submit review" }));
-    await waitFor(() => {
-      expect(pullRequestReviewAdd).toHaveBeenCalledWith({
-        connection,
-        repoId: 7,
-        number: 5,
-        status: "approved",
-        body: "lgtm",
-        commitSha: undefined,
-      });
+    vi.mocked(pullRequestsList).mockResolvedValue({
+      pullRequests: [created, pullRequest()],
+      total: 2,
+      limit: 50,
+      offset: 0,
     });
-    expect(await screen.findByText("lgtm")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "New pull request" }));
+    await screen.findByRole("dialog", { name: "New pull request" });
+    fireEvent.change(screen.getByLabelText("Source branch"), { target: { value: "feature/brake" } });
+    fireEvent.change(screen.getByLabelText("Target branch"), { target: { value: "main" } });
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Add brake bracket" } });
+    fireEvent.change(screen.getByLabelText("Body (optional)"), { target: { value: "New bracket" } });
+    expect(pullRequestCreate).not.toHaveBeenCalled();
+    const submit = screen.getByRole("button", { name: "Create pull request" });
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+    fireEvent.keyDown(screen.getByLabelText("Title"), { key: "Enter" });
+    expect(pullRequestCreate).toHaveBeenCalledTimes(1);
+    expect(pullRequestCreate).toHaveBeenCalledWith({
+      connection,
+      repoId: 7,
+      title: "Add brake bracket",
+      sourceBranch: "feature/brake",
+      targetBranch: "main",
+      body: "New bracket",
+    });
+    resolveCreate(created);
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "New pull request" })).not.toBeInTheDocument();
+    });
+    expect(await screen.findByText("Opened pull request #6.")).toBeInTheDocument();
+    expect(await screen.findByText("Add brake bracket")).toBeInTheDocument();
+  });
 
-    vi.mocked(pullRequestRelease).mockRejectedValueOnce({
-      code: "merge_conflict",
-      message: "merge conflict",
-      details: {
-        conflicts: [
-          { path: "parts/a.FCStd", kind: "binary", reason: "both_modified" },
-          { path: "docs/spec.md", kind: "text", reason: "both_modified" },
+  it("maps PDM pull request creation errors clearly and preserves typed fields", async () => {
+    vi.mocked(pullRequestCreate).mockRejectedValueOnce({
+      code: "branch_not_found",
+      message: "source branch does not exist or has no commits",
+    });
+    render(<WorkItemsWorkspace connection={connection} authenticated scope={{ projectSlug: "alpha", repository: repositories[0] }} />);
+    await screen.findByText("Bearing overheating");
+    fireEvent.click(screen.getByRole("tab", { name: "Pull requests" }));
+    await screen.findByText("Release bearing fix");
+    fireEvent.click(screen.getByRole("button", { name: "New pull request" }));
+    fireEvent.change(screen.getByLabelText("Source branch"), { target: { value: "missing" } });
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Keep this title" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create pull request" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("branch_not_found");
+    expect(alert).toHaveTextContent("branch does not exist");
+    expect(screen.getByLabelText("Source branch")).toHaveValue("missing");
+    expect(screen.getByLabelText("Title")).toHaveValue("Keep this title");
+    expect(screen.getByRole("dialog", { name: "New pull request" })).toBeInTheDocument();
+  });
+
+  it("renders PDM mergeability blockers directly with no review/merge actions", async () => {
+    const blocked = pullRequest({
+      mergeability: {
+        mergeable: false,
+        blockers: [
+          { code: "changes_requested_blocked", message: "Changes requested must be resolved first." },
+          { code: "merge_conflict", message: "Pull request has merge conflicts." },
+          { code: "approval_required", message: "Config repository requires an approval." },
         ],
       },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Release pull request" }));
-    expect(await screen.findByLabelText("Merge conflicts")).toHaveTextContent(
-      "parts/a.FCStd",
-    );
-    expect(screen.getByLabelText("Merge conflicts")).toHaveTextContent("binary");
-    fireEvent.change(screen.getByLabelText("Merge resolution"), { target: { value: "target" } });
-    fireEvent.click(screen.getByRole("button", { name: "Resolve conflicts and release" }));
-    await waitFor(() => {
-      expect(pullRequestRelease).toHaveBeenLastCalledWith({
-        connection,
-        repoId: 7,
-        number: 5,
-        resolution: "target",
-      });
-    });
-    expect(await screen.findByText(/Pull request #5 released/)).toBeInTheDocument();
+    vi.mocked(pullRequestDetail).mockResolvedValue({ pullRequest: blocked, reviews: [] });
+    render(<WorkItemsWorkspace connection={connection} authenticated scope={{ projectSlug: "alpha", repository: repositories[0] }} />);
+    await screen.findByText("Bearing overheating");
+    fireEvent.click(screen.getByRole("tab", { name: "Pull requests" }));
+    expect(await screen.findByText("Before it can be merged")).toBeInTheDocument();
+    const checklist = await screen.findByRole("list", { name: "Mergeability checklist" });
+    const items = Array.from(checklist.querySelectorAll("li"));
+    expect(items.map((item) => item.getAttribute("data-blocker-code"))).toEqual([
+      "changes_requested_blocked",
+      "merge_conflict",
+      "approval_required",
+    ]);
+    expect(checklist).toHaveTextContent("Changes requested must be resolved first.");
+    expect(checklist).toHaveTextContent("Pull request has merge conflicts.");
+    expect(screen.queryByRole("button", { name: /Approve/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Request changes/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Merge/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/3D/i)).not.toBeInTheDocument();
+  });
 
-    vi.mocked(pullRequestRelease).mockRejectedValueOnce({
-      code: "approval_required",
-      message: "config repository pull request requires an approved review",
-      details: {
-        workflow: "config",
-        event: "pr.merged",
-        rule: "config-approval",
-        guard: "approved_review",
-      },
+  it("shows text diffs and only Open in FreeCAD for binary CAD files", async () => {
+    vi.mocked(pullRequestDiff).mockResolvedValue({
+      repoId: 7,
+      baseSha: "a".repeat(40),
+      commitSha: "b".repeat(40),
+      total: 2,
+      limit: 50,
+      offset: 0,
+      files: [
+        {
+          path: "docs/spec.md",
+          changeType: "modified",
+          binary: false,
+          oldSizeBytes: 10,
+          newSizeBytes: 12,
+          diff: "-old line\n+new line",
+          binarySummary: "",
+          truncated: false,
+        },
+        {
+          path: "parts/bracket.FCStd",
+          changeType: "modified",
+          binary: true,
+          oldSizeBytes: 100,
+          newSizeBytes: 120,
+          diff: "",
+          binarySummary: "binary files differ",
+          truncated: false,
+        },
+      ],
     });
-    fireEvent.click(screen.getByRole("button", { name: "Release pull request" }));
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("approval_required");
-    expect(alert).toHaveTextContent("approved review");
-    expect(await screen.findByLabelText("Workflow error details")).toHaveTextContent(
-      "config-approval",
+    vi.mocked(cadOpenWorkspaceFile).mockResolvedValue({
+      applicationId: "freecad",
+      applicationName: "FreeCAD",
+      filePath: "parts/bracket.FCStd",
+      program: "/usr/bin/freecad",
+      args: ["/tmp/ws/parts/bracket.FCStd"],
+      pid: 55,
+    });
+    render(
+      <WorkItemsWorkspace
+        connection={connection}
+        authenticated
+        defaultWorkspaceFolder="/tmp/workspace"
+        scope={{ projectSlug: "alpha", repository: repositories[0] }}
+      />,
     );
+    await screen.findByText("Bearing overheating");
+    fireEvent.click(screen.getByRole("tab", { name: "Pull requests" }));
+    expect(await screen.findByText("docs/spec.md")).toBeInTheDocument();
+    expect(screen.getByLabelText("Diff for docs/spec.md")).toHaveTextContent("+new line");
+    const cadItem = screen.getByText("parts/bracket.FCStd").closest("li");
+    expect(cadItem).not.toBeNull();
+    expect(cadItem).toHaveTextContent("binary files differ");
+    expect(cadItem?.querySelector("pre")).toBeNull();
+    expect(screen.queryByLabelText("Diff for parts/bracket.FCStd")).not.toBeInTheDocument();
+    expect(screen.queryByText(/3D/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open in FreeCAD" }));
+    await waitFor(() =>
+      expect(cadOpenWorkspaceFile).toHaveBeenCalledWith({
+        workspaceRoot: "/tmp/workspace/alpha/part",
+        path: "parts/bracket.FCStd",
+      }),
+    );
+  });
+
+  it("preserves loaded pull request data offline and ignores stale responses after session/user change", async () => {
+    let resolveDetail!: (value: PullRequestDetailResponse) => void;
+    const detailPending = new Promise<PullRequestDetailResponse>((resolve) => {
+      resolveDetail = resolve;
+    });
+    vi.mocked(pullRequestDetail).mockReturnValueOnce(detailPending);
+    const rendered = render(
+      <WorkItemsWorkspace connection={connection} authenticated scope={{ projectSlug: "alpha", repository: repositories[0] }} />,
+    );
+    await screen.findByText("Bearing overheating");
+    fireEvent.click(screen.getByRole("tab", { name: "Pull requests" }));
+    expect(await screen.findByText("Release bearing fix")).toBeInTheDocument();
+    rendered.rerender(
+      <WorkItemsWorkspace connection={connection} authenticated={false} scope={{ projectSlug: "alpha", repository: repositories[0] }} />,
+    );
+    resolveDetail({ pullRequest: pullRequest(), reviews: [] });
+    expect(screen.getByText("Sign in to manage Work Items and pull requests")).toBeInTheDocument();
+    rendered.unmount();
+
+    const online = render(
+      <WorkItemsWorkspace connection={connection} authenticated scope={{ projectSlug: "alpha", repository: repositories[0] }} />,
+    );
+    await screen.findByText("Bearing overheating");
+    fireEvent.click(screen.getByRole("tab", { name: "Pull requests" }));
+    await screen.findByText("Release bearing fix");
+    const callsBeforeOffline = vi.mocked(pullRequestsList).mock.calls.length;
+    online.rerender(
+      <WorkItemsWorkspace
+        connection={connection}
+        authenticated
+        online={false}
+        scope={{ projectSlug: "alpha", repository: repositories[0] }}
+      />,
+    );
+    expect(await screen.findByText(/You are offline\. Pull requests and diffs are not refreshed/)).toBeInTheDocument();
+    expect(vi.mocked(pullRequestsList).mock.calls.length).toBe(callsBeforeOffline);
+    expect(screen.getByRole("button", { name: "New pull request" })).toBeDisabled();
   });
 
   it("shows RBAC errors, empty states, and sign-in prompt", async () => {
@@ -469,4 +604,66 @@ describe("WorkItemsWorkspace WorkItem, attachment, and pull-request flows", () =
     expect(screen.getByText("Sign in to manage Work Items and pull requests")).toBeInTheDocument();
     expect(browseProjects).not.toHaveBeenCalled();
   });
+  it("shows pull request loading, empty, and error states", async () => {
+    let resolveList!: (value: { pullRequests: WorkItemIpc[]; total: number; limit: number; offset: number }) => void;
+    const pendingList = new Promise<{ pullRequests: WorkItemIpc[]; total: number; limit: number; offset: number }>(
+      (resolve) => {
+        resolveList = resolve;
+      },
+    );
+    vi.mocked(pullRequestsList).mockReturnValueOnce(pendingList);
+    const rendered = render(
+      <WorkItemsWorkspace connection={connection} authenticated scope={{ projectSlug: "alpha", repository: repositories[0] }} />,
+    );
+    await screen.findByText("Bearing overheating");
+    fireEvent.click(screen.getByRole("tab", { name: "Pull requests" }));
+    expect(await screen.findByText("Loading pull requests...")).toBeInTheDocument();
+    resolveList({ pullRequests: [], total: 0, limit: 50, offset: 0 });
+    expect(await screen.findByText("No pull requests found")).toBeInTheDocument();
+    rendered.unmount();
+
+    vi.mocked(pullRequestsList).mockRejectedValueOnce({ code: "forbidden", message: "work-items:read required" });
+    render(<WorkItemsWorkspace connection={connection} authenticated scope={{ projectSlug: "alpha", repository: repositories[0] }} />);
+    await screen.findByText("Bearing overheating");
+    fireEvent.click(screen.getByRole("tab", { name: "Pull requests" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("forbidden");
+    expect(alert).toHaveTextContent("do not have permission");
+  });
+
+  it("ignores stale pull request list responses after server change", async () => {
+    let resolveOld!: (value: { pullRequests: WorkItemIpc[]; total: number; limit: number; offset: number }) => void;
+    const oldPending = new Promise<{ pullRequests: WorkItemIpc[]; total: number; limit: number; offset: number }>(
+      (resolve) => {
+        resolveOld = resolve;
+      },
+    );
+    const oldPr = pullRequest({ number: 5, title: "Old server PR" });
+    const newPr = pullRequest({ number: 9, title: "New server PR" });
+    vi.mocked(pullRequestsList).mockReturnValueOnce(oldPending);
+    vi.mocked(pullRequestsList).mockResolvedValue({
+      pullRequests: [newPr],
+      total: 1,
+      limit: 50,
+      offset: 0,
+    });
+    const rendered = render(
+      <WorkItemsWorkspace connection={connection} authenticated scope={{ projectSlug: "alpha", repository: repositories[0] }} />,
+    );
+    await screen.findByText("Bearing overheating");
+    fireEvent.click(screen.getByRole("tab", { name: "Pull requests" }));
+    await screen.findByText("Loading pull requests...");
+    rendered.rerender(
+      <WorkItemsWorkspace
+        connection={{ ...connection, baseUrl: "https://other.example.test" }}
+        authenticated
+        scope={{ projectSlug: "alpha", repository: repositories[0] }}
+      />,
+    );
+    expect(await screen.findByText("New server PR")).toBeInTheDocument();
+    resolveOld({ pullRequests: [oldPr], total: 1, limit: 50, offset: 0 });
+    await waitFor(() => expect(screen.queryByText("Old server PR")).not.toBeInTheDocument());
+    expect(screen.getByText("New server PR")).toBeInTheDocument();
+  });
+
 });

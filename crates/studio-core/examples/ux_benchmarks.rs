@@ -273,6 +273,7 @@ async fn main() {
         attachments: Vec::new(),
         relations: Vec::new(),
         reviews: Vec::new(),
+        mergeability: None,
         created_at: "now".to_string(),
         updated_at: "now".to_string(),
         closed_at: None,

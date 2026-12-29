@@ -45,6 +45,17 @@ export interface WorkItemCommentIpc {
   createdAt: string;
 }
 
+export interface PullRequestBlockerIpc {
+  code: string;
+  message: string;
+  details?: unknown;
+}
+
+export interface PullRequestMergeabilityIpc {
+  mergeable: boolean;
+  blockers: PullRequestBlockerIpc[];
+}
+
 export interface WorkItemIpc {
   id: number;
   repoId: number;
@@ -64,6 +75,7 @@ export interface WorkItemIpc {
   attachments: WorkItemAttachmentIpc[];
   relations: WorkItemRelationIpc[];
   reviews: WorkItemReviewIpc[];
+  mergeability?: PullRequestMergeabilityIpc;
   createdAt: string;
   updatedAt: string;
   closedAt?: string;
@@ -223,6 +235,48 @@ export interface PullRequestsListResponse {
   offset: number;
 }
 
+export interface PullRequestCreateRequest {
+  connection: AuthConnectionRequest;
+  repoId: number;
+  title: string;
+  sourceBranch: string;
+  targetBranch: string;
+  body?: string;
+  labels?: string[];
+}
+
+export interface PullRequestDiffRequest {
+  connection: AuthConnectionRequest;
+  repoId: number;
+  number: number;
+  path?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface PullRequestFileDiffIpc {
+  path: string;
+  changeType: string;
+  binary: boolean;
+  oldSha256?: string;
+  oldSizeBytes: number;
+  newSha256?: string;
+  newSizeBytes: number;
+  diff: string;
+  binarySummary: string;
+  truncated: boolean;
+}
+
+export interface PullRequestDiffResponse {
+  repoId: number;
+  baseSha: string;
+  commitSha: string;
+  files: PullRequestFileDiffIpc[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
 export interface PullRequestDetailRequest {
   connection: AuthConnectionRequest;
   repoId: number;
@@ -328,10 +382,22 @@ export async function pullRequestsList(
   return invoke<PullRequestsListResponse>("pull_requests_list", { request });
 }
 
+export async function pullRequestCreate(
+  request: PullRequestCreateRequest,
+): Promise<WorkItemIpc> {
+  return invoke<WorkItemIpc>("pull_request_create", { request });
+}
+
 export async function pullRequestDetail(
   request: PullRequestDetailRequest,
 ): Promise<PullRequestDetailResponse> {
   return invoke<PullRequestDetailResponse>("pull_request_detail", { request });
+}
+
+export async function pullRequestDiff(
+  request: PullRequestDiffRequest,
+): Promise<PullRequestDiffResponse> {
+  return invoke<PullRequestDiffResponse>("pull_request_diff", { request });
 }
 
 export async function pullRequestReviewAdd(

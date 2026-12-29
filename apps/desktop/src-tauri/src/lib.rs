@@ -41,13 +41,14 @@ use studio_ipc::{
     NotificationStreamStateKind, NotificationsListRequest, NotificationsListResponse,
     NotificationsMarkReadRequest, NotificationsMarkReadResponse, NotificationsStreamStartRequest,
     NotificationsStreamStartResponse, NotificationsStreamStopResponse, PdmClientConfigSummary,
-    PingRequest, PingResponse, PullRequestDetailRequest, PullRequestDetailResponse,
-    PullRequestReleaseRequest, PullRequestReviewRequest, PullRequestsListRequest,
-    PullRequestsListResponse, SettingsLoadResponse, SettingsMigrateLegacyRequest,
-    SettingsMigrateLegacyResponse, SettingsSaveRequest, StudioEvent, StudioSettingsIpc,
-    ValidatePdmConfigRequest, WorkItemAttachmentIpc, WorkItemCommentAddRequest, WorkItemCommentIpc,
-    WorkItemCreateRequest, WorkItemDetailRequest, WorkItemDetailResponse, WorkItemIpc,
-    WorkItemLinkedPathsResponse, WorkItemLinkedPathsSetRequest, WorkItemPatchRequest,
+    PingRequest, PingResponse, PullRequestBlockerIpc, PullRequestCreateRequest,
+    PullRequestDetailRequest, PullRequestDetailResponse, PullRequestDiffRequest,
+    PullRequestMergeabilityIpc, PullRequestReleaseRequest, PullRequestReviewRequest,
+    PullRequestsListRequest, PullRequestsListResponse, SettingsLoadResponse,
+    SettingsMigrateLegacyRequest, SettingsMigrateLegacyResponse, SettingsSaveRequest, StudioEvent,
+    StudioSettingsIpc, ValidatePdmConfigRequest, WorkItemAttachmentIpc, WorkItemCommentAddRequest,
+    WorkItemCommentIpc, WorkItemCreateRequest, WorkItemDetailRequest, WorkItemDetailResponse,
+    WorkItemIpc, WorkItemLinkedPathsResponse, WorkItemLinkedPathsSetRequest, WorkItemPatchRequest,
     WorkItemRelationAddRequest, WorkItemRelationIpc, WorkItemRelationRemoveRequest,
     WorkItemRelationRemoveResponse, WorkItemReviewIpc, WorkItemsListRequest, WorkItemsListResponse,
     WorkspaceAppendRequest, WorkspaceChangeIpc, WorkspaceCheckinRequest, WorkspaceCheckinResponse,
@@ -1719,6 +1720,23 @@ fn map_work_item_comment(comment: WorkItemComment) -> WorkItemCommentIpc {
     }
 }
 
+fn map_pull_request_mergeability(
+    mergeability: studio_core::pdm::model::PullRequestMergeability,
+) -> PullRequestMergeabilityIpc {
+    PullRequestMergeabilityIpc {
+        mergeable: mergeability.mergeable,
+        blockers: mergeability
+            .blockers
+            .into_iter()
+            .map(|blocker| PullRequestBlockerIpc {
+                code: blocker.code,
+                message: blocker.message,
+                details: blocker.details,
+            })
+            .collect(),
+    }
+}
+
 fn map_work_item(work_item: WorkItem) -> WorkItemIpc {
     WorkItemIpc {
         id: work_item.id,
@@ -1751,6 +1769,7 @@ fn map_work_item(work_item: WorkItem) -> WorkItemIpc {
             .into_iter()
             .map(map_work_item_review)
             .collect(),
+        mergeability: work_item.mergeability.map(map_pull_request_mergeability),
         created_at: work_item.created_at,
         updated_at: work_item.updated_at,
         closed_at: work_item.closed_at,
@@ -2053,6 +2072,49 @@ async fn pull_requests_list_impl(
     })
 }
 
+async fn pull_request_create_impl(
+    auth_state: &AuthState,
+    cache_state: &CacheState,
+    request: PullRequestCreateRequest,
+) -> Result<WorkItemIpc, IpcError> {
+    let service = workflow_service(auth_state, cache_state, &request.connection)?;
+    let item = service
+        .create_pull_request(
+            request.repo_id,
+            studio_core::pdm::model::CreatePullRequestRequest {
+                title: request.title,
+                source_branch: request.source_branch,
+                target_branch: request.target_branch,
+                body: request.body,
+                labels: request.labels,
+            },
+        )
+        .await
+        .map_err(map_workflow_error)?;
+    Ok(map_work_item(item))
+}
+
+async fn pull_request_diff_impl(
+    auth_state: &AuthState,
+    cache_state: &CacheState,
+    request: PullRequestDiffRequest,
+) -> Result<BrowseDiffResponse, IpcError> {
+    let service = workflow_service(auth_state, cache_state, &request.connection)?;
+    let diff = service
+        .get_pull_request_diff(
+            request.repo_id,
+            request.number,
+            &studio_core::pdm::model::PullRequestDiffQuery {
+                path: request.path,
+                limit: request.limit,
+                offset: request.offset,
+            },
+        )
+        .await
+        .map_err(map_workflow_error)?;
+    Ok(map_diff_result(diff))
+}
+
 async fn pull_request_detail_impl(
     auth_state: &AuthState,
     cache_state: &CacheState,
@@ -2277,6 +2339,28 @@ async fn pull_requests_list(
     request: PullRequestsListRequest,
 ) -> Result<PullRequestsListResponse, IpcError> {
     pull_requests_list_impl(&auth_state, &cache_state, request).await
+}
+
+#[tauri::command]
+async fn pull_request_create(
+    app: tauri::AppHandle,
+    auth_state: tauri::State<'_, AuthState>,
+    cache_state: tauri::State<'_, CacheState>,
+    request: PullRequestCreateRequest,
+) -> Result<WorkItemIpc, IpcError> {
+    let repo_id = request.repo_id;
+    let item = pull_request_create_impl(&auth_state, &cache_state, request).await?;
+    emit_workflow_changed(&app, "pull_request", repo_id, item.number, "opened");
+    Ok(item)
+}
+
+#[tauri::command]
+async fn pull_request_diff(
+    auth_state: tauri::State<'_, AuthState>,
+    cache_state: tauri::State<'_, CacheState>,
+    request: PullRequestDiffRequest,
+) -> Result<BrowseDiffResponse, IpcError> {
+    pull_request_diff_impl(&auth_state, &cache_state, request).await
 }
 
 #[tauri::command]
@@ -2846,7 +2930,9 @@ pub fn run() {
             attachment_download,
             attachment_delete,
             pull_requests_list,
+            pull_request_create,
             pull_request_detail,
+            pull_request_diff,
             pull_request_review_add,
             pull_request_release,
             cad_config_get,
@@ -3565,6 +3651,100 @@ mod tests {
         .expect_err("forbidden");
         assert_eq!(forbidden.code, "forbidden");
         assert!(!forbidden.message.contains("notify-secret"));
+    }
+
+    #[tokio::test]
+    async fn pull_request_create_diff_and_mergeability_commands_map_pdm_contract() {
+        let (base_url, _handle) = start_server(|method, path| {
+            match (method, path) {
+                ("POST", "/api/v1/auth/login") => (
+                    200,
+                    r#"{"token":"pdp_sess_pr-secret","token_type":"Bearer","expires_at":"2099-01-01T00:00:00Z","user":{"id":1,"username":"alice","email":"alice@example.test","isInstanceAdmin":false,"createdAt":"now"}}"#.to_string(),
+                ),
+                ("POST", "/api/v1/repos/7/pull-requests") => (
+                    201,
+                    r#"{"id":201,"repo_id":7,"number":5,"kind":"pr","title":"Brake fix","body":"","state":"open","author_id":1,"source_branch":"feature/brake","target_branch":"main","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","labels":[],"fields":{},"linked_paths":[],"attachments":[],"relations":[],"reviews":[],"mergeability":{"mergeable":false,"blockers":[{"code":"merge_conflict","message":"Pull request has merge conflicts"}]},"created_at":"now","updated_at":"now"}"#.to_string(),
+                ),
+                ("GET", "/api/v1/repos/7/pull-requests/5/diff?limit=50&offset=0") => (
+                    200,
+                    r#"{"repo_id":7,"base_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","files":[{"path":"docs/spec.md","change_type":"modified","binary":false,"old_size_bytes":1,"new_size_bytes":2,"diff":"-a\n+b"},{"path":"parts/a.FCStd","change_type":"added","binary":true,"old_size_bytes":0,"new_size_bytes":10,"binary_summary":"binary file added"}],"total":2,"limit":50,"offset":0}"#.to_string(),
+                ),
+                _ => (
+                    404,
+                    r#"{"error":{"code":"not_found","message":"not found"}}"#.to_string(),
+                ),
+            }
+        });
+        let state = AuthState::with_store(InMemoryCredentialStore::new());
+        let connection = AuthConnectionRequest {
+            base_url,
+            allow_insecure_http: true,
+            request_timeout_ms: Some(2000),
+        };
+        let test_password: String = [0x74u8, 0x65, 0x73, 0x74]
+            .iter()
+            .map(|byte| char::from(*byte))
+            .collect();
+        auth_login_impl(
+            &state,
+            AuthLoginRequest {
+                connection: connection.clone(),
+                username: "alice".to_string(),
+                password: test_password,
+            },
+        )
+        .await
+        .expect("login");
+        let cache = ContentCache::with_root(std::env::temp_dir().join(format!(
+            "parametron-studio-desktop-pr-cache-{}",
+            std::process::id()
+        )))
+        .expect("cache");
+        let cache_state = CacheState::with_cache(cache);
+        let created = pull_request_create_impl(
+            &state,
+            &cache_state,
+            PullRequestCreateRequest {
+                connection: connection.clone(),
+                repo_id: 7,
+                title: "Brake fix".to_string(),
+                source_branch: "feature/brake".to_string(),
+                target_branch: "main".to_string(),
+                body: None,
+                labels: None,
+            },
+        )
+        .await
+        .expect("create PR");
+        assert_eq!(created.number, 5);
+        let mergeability = created.mergeability.as_ref().expect("mergeability");
+        assert!(!mergeability.mergeable);
+        assert_eq!(mergeability.blockers.len(), 1);
+        assert_eq!(mergeability.blockers[0].code, "merge_conflict");
+        assert_eq!(
+            mergeability.blockers[0].message,
+            "Pull request has merge conflicts"
+        );
+        let diff = pull_request_diff_impl(
+            &state,
+            &cache_state,
+            PullRequestDiffRequest {
+                connection,
+                repo_id: 7,
+                number: 5,
+                path: None,
+                limit: Some(50),
+                offset: Some(0),
+            },
+        )
+        .await
+        .expect("diff");
+        assert_eq!(diff.total, 2);
+        assert_eq!(diff.files[0].diff, "-a\n+b");
+        assert!(diff.files[1].binary);
+        assert_eq!(diff.files[1].binary_summary, "binary file added");
+        assert!(diff.files[1].diff.is_empty());
+        assert!(!format!("{created:?} {diff:?}").contains("pr-secret"));
     }
 
     #[tokio::test]

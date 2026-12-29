@@ -1032,6 +1032,23 @@ pub struct WorkItemCommentIpc {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PullRequestBlockerIpc {
+    pub code: String,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestMergeabilityIpc {
+    pub mergeable: bool,
+    #[serde(default)]
+    pub blockers: Vec<PullRequestBlockerIpc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WorkItemIpc {
     pub id: i64,
     pub repo_id: i64,
@@ -1051,6 +1068,8 @@ pub struct WorkItemIpc {
     pub attachments: Vec<WorkItemAttachmentIpc>,
     pub relations: Vec<WorkItemRelationIpc>,
     pub reviews: Vec<WorkItemReviewIpc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mergeability: Option<PullRequestMergeabilityIpc>,
     pub created_at: String,
     pub updated_at: String,
     pub closed_at: Option<String>,
@@ -1274,6 +1293,34 @@ pub struct PullRequestsListResponse {
     pub total: usize,
     pub limit: usize,
     pub offset: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestCreateRequest {
+    pub connection: AuthConnectionRequest,
+    pub repo_id: i64,
+    pub title: String,
+    pub source_branch: String,
+    pub target_branch: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub labels: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestDiffRequest {
+    pub connection: AuthConnectionRequest,
+    pub repo_id: i64,
+    pub number: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1812,6 +1859,7 @@ mod tests {
             }],
             relations: vec![],
             reviews: vec![],
+            mergeability: None,
             created_at: "now".to_string(),
             updated_at: "now".to_string(),
             closed_at: None,

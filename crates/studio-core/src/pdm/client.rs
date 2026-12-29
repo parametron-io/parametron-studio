@@ -1490,6 +1490,23 @@ impl PdmClient {
             .await
     }
 
+    pub async fn get_pull_request_diff(
+        &self,
+        repo_id: i64,
+        number: i64,
+        query: &PullRequestDiffQuery,
+    ) -> Result<RepoDiffResult, PdmError> {
+        self.send_json(
+            Method::GET,
+            &format!("{}/pull-requests/{number}/diff", repo_path(repo_id)),
+            &query.pairs(),
+            None::<&()>,
+            RequestAuth::Bearer,
+            true,
+        )
+        .await
+    }
+
     pub async fn list_pull_request_reviews(
         &self,
         repo_id: i64,

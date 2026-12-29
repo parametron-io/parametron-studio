@@ -19,10 +19,10 @@ use crate::cache::{CacheDownloadOutcome, CacheError, ContentCache};
 use crate::error::PdmError;
 use crate::pdm::model::{
     AddCommentRequest, AddPullRequestReviewRequest, AddRelationRequest, CreateIssueRequest,
-    CreatePullRequestRequest, ObjectUploadTarget, PatchWorkItemRequest, ReleasePullRequestRequest,
-    SetLinkedPathsRequest, WorkItem, WorkItemAttachment, WorkItemAttachmentList,
-    WorkItemAttachmentRequest, WorkItemComment, WorkItemQuery, WorkItemRelation, WorkItemReview,
-    WorkItemsResponse,
+    CreatePullRequestRequest, ObjectUploadTarget, PatchWorkItemRequest, PullRequestDiffQuery,
+    ReleasePullRequestRequest, RepoDiffResult, SetLinkedPathsRequest, WorkItem, WorkItemAttachment,
+    WorkItemAttachmentList, WorkItemAttachmentRequest, WorkItemComment, WorkItemQuery,
+    WorkItemRelation, WorkItemReview, WorkItemsResponse,
 };
 use crate::pdm::PdmClient;
 
@@ -565,6 +565,20 @@ impl WorkflowService {
         let mut work_item = self.client.create_pull_request(repo_id, &request).await?;
         strip_work_item_urls(&mut work_item);
         Ok(work_item)
+    }
+
+    /// Changed files and text/binary-aware diff for one pull request at PDM's
+    /// merge-base comparison point.
+    pub async fn get_pull_request_diff(
+        &self,
+        repo_id: i64,
+        number: i64,
+        query: &PullRequestDiffQuery,
+    ) -> Result<RepoDiffResult, WorkflowError> {
+        Ok(self
+            .client
+            .get_pull_request_diff(repo_id, number, query)
+            .await?)
     }
 
     pub async fn get_pull_request(
@@ -1325,5 +1339,125 @@ mod tests {
         );
         assert_eq!(MAX_ATTACHMENT_BYTES, 25 * 1024 * 1024);
         assert!(ALLOWED_ATTACHMENT_CONTENT_TYPES.contains(&"application/step"));
+    }
+    #[tokio::test]
+    async fn pull_request_create_diff_and_mergeability_mapping() {
+        let server = FakeServer::start(|request| {
+            match (request.method.as_str(), request.path.as_str()) {
+                ("POST", "/api/v1/repos/7/pull-requests") => {
+                    let body: serde_json::Value =
+                        serde_json::from_str(&request.body).expect("create body");
+                    assert_eq!(body["title"], "Brake fix");
+                    assert_eq!(body["source_branch"], "feature/brake");
+                    assert_eq!(body["target_branch"], "main");
+                    assert_eq!(body["body"], "Description");
+                    FakeResponse::json(
+                        201,
+                        json!({
+                            "id": 201, "repo_id": 7, "number": 5, "kind": "pr", "title": "Brake fix",
+                            "source_branch": "feature/brake", "target_branch": "main", "state": "open",
+                            "head_sha": "a".repeat(40), "attachments": [], "relations": [], "reviews": [],
+                            "mergeability": {"mergeable": false, "blockers": [
+                                {"code": "merge_conflict", "message": "Pull request has merge conflicts"}
+                            ]},
+                            "created_at": "now", "updated_at": "now"
+                        }),
+                    )
+                }
+                ("GET", "/api/v1/repos/7/pull-requests/5/diff?limit=2&offset=1") => {
+                    FakeResponse::json(
+                        200,
+                        json!({
+                            "repo_id": 7,
+                            "commit_sha": "b".repeat(40),
+                            "base_sha": "c".repeat(40),
+                            "files": [
+                                {"path": "docs/spec.md", "change_type": "modified", "binary": false,
+                                 "old_size_bytes": 1, "new_size_bytes": 2, "diff": "-a\n+b"},
+                                {"path": "parts/a.FCStd", "change_type": "added", "binary": true,
+                                 "old_size_bytes": 0, "new_size_bytes": 10,
+                                 "binary_summary": "binary file added"}
+                            ],
+                            "total": 2, "limit": 2, "offset": 1
+                        }),
+                    )
+                }
+                ("GET", "/api/v1/repos/7/pull-requests/5") => FakeResponse::json(
+                    200,
+                    json!({
+                        "id": 201, "repo_id": 7, "number": 5, "kind": "pr", "title": "Brake fix",
+                        "source_branch": "feature/brake", "target_branch": "main", "state": "open",
+                        "head_sha": "a".repeat(40), "attachments": [], "relations": [], "reviews": [],
+                        "mergeability": {"mergeable": false, "blockers": [
+                            {"code": "changes_requested_blocked", "message": "Changes requested"},
+                            {"code": "merge_conflict", "message": "Pull request has merge conflicts",
+                             "details": {"conflicts": [{"path": "parts/a.FCStd", "kind": "binary"}]}}
+                        ]},
+                        "created_at": "now", "updated_at": "now"
+                    }),
+                ),
+                ("GET", "/api/v1/repos/7/pull-requests/5/reviews") => {
+                    FakeResponse::json(200, json!({"reviews": []}))
+                }
+                _ => FakeResponse::json(
+                    404,
+                    json!({"error": {"code": "not_found", "message": "not found"}}),
+                ),
+            }
+        });
+        let dir = TestDir::new("pr-create-diff");
+        let service = service(&server, &dir.path);
+        let created = service
+            .create_pull_request(
+                7,
+                CreatePullRequestRequest {
+                    title: "Brake fix".to_string(),
+                    source_branch: "feature/brake".to_string(),
+                    target_branch: "main".to_string(),
+                    body: Some("Description".to_string()),
+                    labels: None,
+                },
+            )
+            .await
+            .expect("create PR");
+        assert_eq!(created.number, 5);
+        let mergeability = created.mergeability.expect("create mergeability");
+        assert!(!mergeability.mergeable);
+        assert_eq!(mergeability.blockers[0].code, "merge_conflict");
+
+        let diff = service
+            .get_pull_request_diff(
+                7,
+                5,
+                &PullRequestDiffQuery {
+                    path: None,
+                    limit: Some(2),
+                    offset: Some(1),
+                },
+            )
+            .await
+            .expect("PR diff");
+        assert_eq!(diff.total, 2);
+        assert_eq!(diff.base_sha, "c".repeat(40));
+        assert_eq!(diff.commit_sha, "b".repeat(40));
+        assert!(!diff.files[0].binary);
+        assert_eq!(diff.files[0].diff, "-a\n+b");
+        assert!(diff.files[1].binary);
+        assert_eq!(diff.files[1].binary_summary, "binary file added");
+        assert!(diff.files[1].diff.is_empty());
+
+        let detail = service.get_pull_request(7, 5).await.expect("PR detail");
+        let detail_mergeability = detail
+            .pull_request
+            .mergeability
+            .expect("detail mergeability");
+        assert!(!detail_mergeability.mergeable);
+        let codes: Vec<_> = detail_mergeability
+            .blockers
+            .iter()
+            .map(|blocker| blocker.code.as_str())
+            .collect();
+        assert_eq!(codes, vec!["changes_requested_blocked", "merge_conflict"]);
+        assert!(detail_mergeability.blockers[1].details.is_some());
     }
 }
