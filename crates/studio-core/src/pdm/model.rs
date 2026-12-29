@@ -152,6 +152,77 @@ pub struct BootstrapTokenResult {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ProjectTeam {
+    #[serde(default)]
+    pub slug: String,
+    #[serde(default)]
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ProjectTeamsResponse {
+    #[serde(default)]
+    pub project_slug: String,
+    #[serde(default)]
+    pub teams: Vec<ProjectTeam>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct EffectiveApprovalPolicy {
+    #[serde(default)]
+    pub team: String,
+    #[serde(default)]
+    pub needed: i64,
+    #[serde(default)]
+    pub ask_again: bool,
+    #[serde(default)]
+    pub defaulted: bool,
+    #[serde(default)]
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UpdateApprovalSettingsRequest {
+    pub team: String,
+    pub needed: i64,
+    pub ask_again: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ApprovalSettingsPRSummary {
+    #[serde(default)]
+    pub number: i64,
+    #[serde(default)]
+    pub pull_request_number: i64,
+    #[serde(default)]
+    pub branch: String,
+    #[serde(default)]
+    pub pull_request_branch: String,
+    #[serde(default)]
+    pub target_branch: String,
+    #[serde(default)]
+    pub state: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub repo_id: i64,
+    #[serde(default)]
+    pub commit_sha: Option<String>,
+    #[serde(default)]
+    pub created: bool,
+    #[serde(default)]
+    pub updated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ApprovalSettingsUpdateResult {
+    #[serde(flatten)]
+    pub summary: ApprovalSettingsPRSummary,
+    #[serde(default)]
+    pub pull_request: Option<ApprovalSettingsPRSummary>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
     pub id: i64,

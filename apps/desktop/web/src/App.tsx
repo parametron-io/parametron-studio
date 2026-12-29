@@ -1058,6 +1058,7 @@ export function App() {
               connection={connection}
               authenticated={authenticated}
               online={online}
+              currentUsername={auth?.user?.username}
               project={route.project}
               onOpenRepository={(repository) =>
                 navigate({

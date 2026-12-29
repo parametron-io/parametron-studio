@@ -149,7 +149,11 @@ The default suite is hermetic with no external services:
   changes/Comment/direct Merge/Ask to review again actions with single-flight
   guards, PDM refusals/details, approval refresh, CAD conflict source/target
   choice passed to release, offline disabled actions, and session/server stale
-  action-response suppression.
+  action-response suppression; project Workflows page loading/forbidden/
+  offline states, three-field approval form, opened/updated `.parametron` PR
+  summaries, double-click/Enter single-flight, PDM refusal mapping with
+  preserved values, and session/server stale-response guards; typed project
+  teams/approval-settings IPC/PDM/Tauri contracts.
 - Notification Rust fake HTTP/SSE tests cover list filter/pagination forwarding,
   bounded unread counters/cap, mark-read ids/all validation, SSE handshake,
   heartbeat, event ordering, reconnect/backoff, duplicate notification
