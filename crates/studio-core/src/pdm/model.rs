@@ -1126,6 +1126,30 @@ pub struct AddPullRequestReviewRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct PullRequestReviewRequestRecord {
+    pub id: i64,
+    pub repo_id: i64,
+    #[serde(default)]
+    pub work_item_id: i64,
+    #[serde(default)]
+    pub pull_request_number: i64,
+    #[serde(default)]
+    pub requested_by: i64,
+    #[serde(default)]
+    pub requested_by_username: String,
+    #[serde(default)]
+    pub source_head: String,
+    #[serde(default)]
+    pub dismissed_review_ids: Vec<i64>,
+    #[serde(default)]
+    pub dismissed_count: i64,
+    #[serde(default)]
+    pub remaining_current_head_review_ids: Vec<i64>,
+    #[serde(default)]
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct ReviewsResponse {
     #[serde(default)]
     pub reviews: Vec<WorkItemReview>,

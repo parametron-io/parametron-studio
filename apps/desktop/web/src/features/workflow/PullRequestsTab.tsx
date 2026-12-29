@@ -10,9 +10,13 @@ import {
   pullRequestCreate,
   pullRequestDetail,
   pullRequestDiff,
+  pullRequestRelease,
+  pullRequestRequestReview,
+  pullRequestReviewAdd,
   pullRequestsList,
-  type PullRequestDiffResponse,
   type PullRequestDetailResponse,
+  type PullRequestDiffResponse,
+  type WorkItemReviewIpc,
   type WorkItemIpc,
 } from "../../lib/workflow";
 import { Button, Dialog, ErrorMessage, Input } from "../../ui";
@@ -20,6 +24,7 @@ import { Button, Dialog, ErrorMessage, Input } from "../../ui";
 interface PRErrorView {
   code: string;
   message: string;
+  details?: unknown;
 }
 
 type PRDialogField = "source" | "target" | "title";
@@ -37,9 +42,10 @@ function describePRError(error: unknown, fallback: string): PRErrorView {
   reportSessionError(error);
   const candidate =
     typeof error === "object" && error !== null
-      ? (error as { code?: unknown; message?: unknown })
+      ? (error as { code?: unknown; message?: unknown; details?: unknown })
       : null;
   const code = typeof candidate?.code === "string" ? candidate.code : "unknown";
+  const details = candidate?.details;
   let message = typeof candidate?.message === "string" && candidate.message ? candidate.message : fallback;
   if (typeof error === "string" && error) {
     message = error;
@@ -64,6 +70,53 @@ function describePRError(error: unknown, fallback: string): PRErrorView {
       break;
     case "work_item_not_found":
       message = "The pull request was not found.";
+      break;
+    case "self_review_not_allowed":
+      message = "Pull request authors cannot approve their own pull request.";
+      break;
+    case "invalid_review":
+      message = message || "Review status, commit, or body is not valid for this pull request.";
+      break;
+    case "invalid_commit":
+      message = "The review commit is not a valid commit on the source branch.";
+      break;
+    case "new_commit_required":
+      message = "A new source-branch commit is required before asking reviewers to look again.";
+      break;
+    case "approval_required":
+      message = message || "Pull request requires additional valid approvals before merging.";
+      break;
+    case "changes_requested_blocked":
+      message = "Changes requested by reviewers must be resolved before merging.";
+      break;
+    case "workflow_guard_failed":
+    case "workflow_transition_not_allowed":
+    case "workflow_action_failed":
+      message = message || "PDM workflow guard blocked this pull request action.";
+      break;
+    case "merge_in_progress":
+      message = message || "A merge is already in progress for this pull request.";
+      break;
+    case "merge_conflict":
+      message = message || "Pull request has merge conflicts. Choose which version to keep.";
+      break;
+    case "repository_read_only":
+      message = message || "Repository is read-only in its current lifecycle state.";
+      break;
+    case "repository_archived":
+      message = message || "Repository is archived and read-only.";
+      break;
+    case "branch_in_use":
+      message = message || "A branch check-in or merge is in progress. Try again.";
+      break;
+    case "stale_base":
+      message = message || "Branch state changed. Refresh the pull request and try again.";
+      break;
+    case "invalid_work_item_state":
+      message = message || "This action is not valid for the pull request's current state.";
+      break;
+    case "invalid_resolution":
+      message = "Choose whether the source or target version stays.";
       break;
     case "cad_application_not_configured":
       message = "FreeCAD is not configured. Set the FreeCAD executable in Settings.";
@@ -91,7 +144,7 @@ function describePRError(error: unknown, fallback: string): PRErrorView {
     default:
       break;
   }
-  return { code, message };
+  return details === undefined ? { code, message } : { code, message, details };
 }
 
 function isCadFile(path: string, binary: boolean): boolean {
@@ -104,6 +157,69 @@ function mergeabilityLabel(code: string): string {
     .filter(Boolean)
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join(" ");
+}
+
+interface MergeConflictEntry {
+  path: string;
+  kind: string;
+  reason: string;
+}
+
+function extractMergeConflicts(error: unknown): MergeConflictEntry[] {
+  if (typeof error !== "object" || error === null) return [];
+  const details = (error as { details?: unknown }).details;
+  if (typeof details !== "object" || details === null) return [];
+  const conflicts = (details as { conflicts?: unknown }).conflicts;
+  if (!Array.isArray(conflicts)) return [];
+  return conflicts
+    .filter(
+      (item): item is MergeConflictEntry =>
+        typeof item === "object" &&
+        item !== null &&
+        typeof (item as MergeConflictEntry).path === "string" &&
+        typeof (item as MergeConflictEntry).kind === "string" &&
+        typeof (item as MergeConflictEntry).reason === "string",
+    )
+    .map((item) => ({ path: item.path, kind: item.kind, reason: item.reason }));
+}
+
+function approvalBlockerNeedsApproval(mergeability: WorkItemIpc["mergeability"] | null): boolean {
+  if (!mergeability) return false;
+  const approvalBlockers = mergeability.blockers.filter((blocker) => blocker.code === "approval_required");
+  if (approvalBlockers.length === 0) return false;
+  return approvalBlockers.some((blocker) => {
+    if (typeof blocker.details === "object" && blocker.details !== null) {
+      const required = (blocker.details as { required?: unknown }).required;
+      if (typeof required === "number") return required > 0;
+    }
+    return true;
+  });
+}
+
+function blockerDetailSummary(details: unknown): string {
+  if (typeof details !== "object" || details === null) return "";
+  const value = details as { required?: unknown; valid?: unknown; missing?: unknown; staleApprovals?: unknown; ineligibleApprovals?: unknown };
+  const parts: string[] = [];
+  if (typeof value.required === "number") parts.push(`required ${value.required}`);
+  if (typeof value.valid === "number") parts.push(`valid ${value.valid}`);
+  if (typeof value.missing === "number") parts.push(`missing ${value.missing}`);
+  if (typeof value.staleApprovals === "number" && value.staleApprovals > 0) parts.push(`stale ${value.staleApprovals}`);
+  if (typeof value.ineligibleApprovals === "number" && value.ineligibleApprovals > 0) parts.push(`ineligible ${value.ineligibleApprovals}`);
+  return parts.join(" · ");
+}
+
+function PRErrorPanel({ error, label }: { error: PRErrorView; label?: string }) {
+  return (
+    <div className="workflow-error" role="alert" aria-label={label}>
+      <strong>{error.code}</strong>
+      <span>{error.message}</span>
+      {error.details !== undefined && error.details !== null && (
+        <pre className="workflow-details" aria-label="PDM error details">
+          {JSON.stringify(error.details, null, 2)}
+        </pre>
+      )}
+    </div>
+  );
 }
 
 export interface PullRequestsTabProps {
@@ -154,6 +270,12 @@ export function PullRequestsTab({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [cadBusyPath, setCadBusyPath] = useState<string | null>(null);
   const [cadError, setCadError] = useState<PRErrorView | null>(null);
+  const [reviewBody, setReviewBody] = useState("");
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionError, setActionError] = useState<PRErrorView | null>(null);
+  const [conflicts, setConflicts] = useState<MergeConflictEntry[]>([]);
+  const [conflictDialogOpen, setConflictDialogOpen] = useState(false);
+  const [conflictError, setConflictError] = useState<PRErrorView | null>(null);
 
   const mountedRef = useRef(true);
   const authRef = useRef(authenticated);
@@ -161,6 +283,7 @@ export function PullRequestsTab({
   const identityRef = useRef(identity);
   const connectionRef = useRef(connection);
   const createSubmittingRef = useRef(false);
+  const actionSubmittingRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -197,6 +320,11 @@ export function PullRequestsTab({
     setDiffError(null);
     setStatusMessage(null);
     setCadError(null);
+    setReviewBody("");
+    setActionError(null);
+    setConflictError(null);
+    setConflictDialogOpen(false);
+    setConflicts([]);
     setTargetBranch(repository?.defaultBranch ?? "main");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [repository?.id, identity, connection.baseUrl]);
@@ -371,6 +499,10 @@ export function PullRequestsTab({
     setDiffOffset(0);
     setDiffError(null);
     setCadError(null);
+    setActionError(null);
+    setConflictError(null);
+    setConflictDialogOpen(false);
+    setConflicts([]);
   };
 
   const openInFreecad = async (path: string) => {
@@ -389,6 +521,168 @@ export function PullRequestsTab({
       setCadError(describePRError(error, "FreeCAD could not open this file."));
     } finally {
       if (isCurrent(capturedIdentity, capturedBase)) setCadBusyPath(null);
+    }
+  };
+
+  const beginMutation = () => {
+    if (actionSubmittingRef.current || actionBusy || !authenticated || !online || !repository) {
+      return null;
+    }
+    const context = {
+      connection,
+      repoId: repository.id,
+      identity: identityRef.current,
+      baseUrl: connection.baseUrl,
+    };
+    actionSubmittingRef.current = true;
+    setActionBusy(true);
+    setActionError(null);
+    setConflictError(null);
+    setStatusMessage(null);
+    return context;
+  };
+
+  const finishMutation = (context: { identity: string; baseUrl: string } | null) => {
+    actionSubmittingRef.current = false;
+    if (context && isCurrent(context.identity, context.baseUrl)) {
+      setActionBusy(false);
+    }
+  };
+
+  const refreshDetailSilently = async (
+    context: {
+      connection: AuthConnectionRequest;
+      repoId: number;
+      identity: string;
+      baseUrl: string;
+      number: number;
+    },
+    pendingReview?: WorkItemReviewIpc,
+  ) => {
+    try {
+      const fresh = await pullRequestDetail({
+        connection: context.connection,
+        repoId: context.repoId,
+        number: context.number,
+      });
+      if (!isCurrent(context.identity, context.baseUrl)) return;
+      if (pendingReview && !fresh.reviews.some((item) => item.id === pendingReview.id)) {
+        setDetail({ ...fresh, reviews: [...fresh.reviews, pendingReview] });
+      } else {
+        setDetail(fresh);
+      }
+    } catch {
+      // The mutation succeeded; keep the current detail until the next refresh.
+    }
+  };
+
+  const submitReview = async (status: "approved" | "changes_requested" | "commented") => {
+    if (!selected) return;
+    const context = beginMutation();
+    if (!context) return;
+    const prNumber = selected.number;
+    const body = reviewBody.trim() ? reviewBody : undefined;
+    try {
+      const review = await pullRequestReviewAdd({
+        connection: context.connection,
+        repoId: context.repoId,
+        number: prNumber,
+        status,
+        body,
+        commitSha: undefined,
+      });
+      if (!isCurrent(context.identity, context.baseUrl)) return;
+      setDetail((previous) =>
+        previous ? { ...previous, reviews: [...previous.reviews, review] } : previous,
+      );
+      setReviewBody("");
+      setStatusMessage(
+        status === "approved"
+          ? "Approval recorded."
+          : status === "changes_requested"
+            ? "Changes requested."
+            : "Comment added.",
+      );
+      await refreshDetailSilently({ ...context, number: prNumber }, review);
+    } catch (error: unknown) {
+      if (!isCurrent(context.identity, context.baseUrl)) return;
+      setActionError(describePRError(error, "Review could not be submitted."));
+    } finally {
+      finishMutation(context);
+    }
+  };
+
+  const askToReviewAgain = async () => {
+    if (!selected) return;
+    const context = beginMutation();
+    if (!context) return;
+    const prNumber = selected.number;
+    try {
+      const marker = await pullRequestRequestReview({
+        connection: context.connection,
+        repoId: context.repoId,
+        number: prNumber,
+      });
+      if (!isCurrent(context.identity, context.baseUrl)) return;
+      setStatusMessage(
+        marker.dismissedCount > 0
+          ? `Asked reviewers to review again. Dismissed ${marker.dismissedCount} older change request(s).`
+          : "Asked reviewers to review again.",
+      );
+      setListRefresh((value) => value + 1);
+      await refreshDetailSilently({ ...context, number: prNumber });
+    } catch (error: unknown) {
+      if (!isCurrent(context.identity, context.baseUrl)) return;
+      setActionError(describePRError(error, "Review could not be requested again."));
+    } finally {
+      finishMutation(context);
+    }
+  };
+
+  const mergeIntoMain = async (resolution?: "source" | "target") => {
+    if (!selected) return;
+    const context = beginMutation();
+    if (!context) return;
+    const prNumber = selected.number;
+    try {
+      const released = await pullRequestRelease({
+        connection: context.connection,
+        repoId: context.repoId,
+        number: prNumber,
+        resolution,
+      });
+      if (!isCurrent(context.identity, context.baseUrl)) return;
+      setDetail((previous) =>
+        previous ? { ...previous, pullRequest: released } : previous,
+      );
+      setPullRequests((previous) =>
+        previous.map((item) => (item.number === released.number ? released : item)),
+      );
+      setConflictDialogOpen(false);
+      setConflicts([]);
+      setConflictError(null);
+      setStatusMessage(`Merged pull request #${released.number} into main.`);
+      setListRefresh((value) => value + 1);
+    } catch (error: unknown) {
+      if (!isCurrent(context.identity, context.baseUrl)) return;
+      const view = describePRError(error, "Pull request could not be merged.");
+      if (view.code === "merge_conflict") {
+        const conflictEntries = extractMergeConflicts(error);
+        if (conflictEntries.length > 0) {
+          setConflicts(conflictEntries);
+          setConflictDialogOpen(true);
+          setConflictError(resolution ? view : null);
+          if (!resolution) setActionError(null);
+          return;
+        }
+      }
+      if (conflictDialogOpen || resolution) {
+        setConflictError(view);
+      } else {
+        setActionError(view);
+      }
+    } finally {
+      finishMutation(context);
     }
   };
 
@@ -507,7 +801,12 @@ export function PullRequestsTab({
                           {mergeability.blockers.map((blocker, index) => (
                             <li key={`${blocker.code}:${index}`} data-blocker-code={blocker.code}>
                               <span className="workflow-badge">{blocker.code}</span>
-                              <span>{blocker.message || mergeabilityLabel(blocker.code)}</span>
+                              <span>
+                                {blocker.message || mergeabilityLabel(blocker.code)}
+                                {blockerDetailSummary(blocker.details) && (
+                                  <span className="workflow-muted"> · {blockerDetailSummary(blocker.details)}</span>
+                                )}
+                              </span>
                             </li>
                           ))}
                         </ul>
@@ -515,6 +814,83 @@ export function PullRequestsTab({
                         <p className="workflow-muted">PDM reports this pull request is not mergeable yet.</p>
                       )}
                     </>
+                  )}
+                </section>
+                {selected.state === "open" && (
+                  <section className="pr-actions" aria-label="Pull request review and merge">
+                    <h3>Review and merge</h3>
+                    {actionError && <PRErrorPanel error={actionError} />}
+                    <label className="workflow-field workflow-field-wide">
+                      <span>Review comment</span>
+                      <textarea
+                        aria-label="Review comment"
+                        rows={3}
+                        value={reviewBody}
+                        disabled={actionBusy}
+                        onChange={(event) => setReviewBody(event.target.value)}
+                        placeholder="Leave a review comment (optional for approve, useful for changes requested)"
+                      />
+                    </label>
+                    <div className="workflow-inline-form pr-action-buttons">
+                      {approvalBlockerNeedsApproval(mergeability) && (
+                        <Button
+                          disabled={actionBusy || !online}
+                          onClick={() => void submitReview("approved")}
+                        >
+                          Approve
+                        </Button>
+                      )}
+                      <Button
+                        variant="secondary"
+                        disabled={actionBusy || !online}
+                        onClick={() => void submitReview("changes_requested")}
+                      >
+                        Request changes
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        disabled={actionBusy || !online}
+                        onClick={() => void submitReview("commented")}
+                      >
+                        Comment
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        disabled={actionBusy || !online}
+                        onClick={() => void askToReviewAgain()}
+                      >
+                        Ask to review again
+                      </Button>
+                      {!approvalBlockerNeedsApproval(mergeability) && (
+                        <Button
+                          disabled={actionBusy || !online}
+                          onClick={() => void mergeIntoMain()}
+                        >
+                          Merge into main
+                        </Button>
+                      )}
+                    </div>
+                    <p className="workflow-muted">
+                      PDM decides permissions, approvals, and merge readiness; actions send your request and
+                      show PDM refusals without recalculating rules in Studio.
+                    </p>
+                  </section>
+                )}
+                <section className="pr-reviews" aria-label="Pull request reviews and comments">
+                  <h3>Reviews and comments</h3>
+                  {detail?.reviews.length === 0 ? (
+                    <p className="workflow-muted">No reviews or comments yet.</p>
+                  ) : (
+                    <ul className="workflow-comments" aria-label="Pull request reviews and comments">
+                      {detail?.reviews.map((review: WorkItemReviewIpc) => (
+                        <li key={review.id}>
+                          <span className="workflow-comment-meta">
+                            {review.reviewerUsername || `user #${review.reviewerId}`} · {review.status}
+                          </span>
+                          {review.body && <p>{review.body}</p>}
+                        </li>
+                      ))}
+                    </ul>
                   )}
                 </section>
                 <section className="pr-files" aria-label="Changed files">
@@ -591,6 +967,53 @@ export function PullRequestsTab({
             )}
           </div>
         </div>
+      )}
+
+      {conflictDialogOpen && (
+        <Dialog
+          open
+          title="Choose which version to keep"
+          onClose={() => {
+            if (!actionBusy) setConflictDialogOpen(false);
+          }}
+          footer={
+            <Button variant="secondary" disabled={actionBusy} onClick={() => setConflictDialogOpen(false)}>
+              Cancel
+            </Button>
+          }
+        >
+          <div className="pr-conflict-dialog">
+            <p>
+              Both branches changed the same file{conflicts.length === 1 ? "" : "s"}. Choose which version
+              stays when merging into <span className="workflow-mono">{selected?.targetBranch}</span>.
+            </p>
+            <ul className="pr-conflict-list" aria-label="Merge conflicts">
+              {conflicts.map((conflict) => (
+                <li key={`${conflict.path}:${conflict.kind}:${conflict.reason}`}>
+                  <span className="workflow-mono">{conflict.path || "(branch)"}</span>
+                  <span className="workflow-badge">{conflict.kind}</span>
+                  <span className="workflow-muted">{conflict.reason}</span>
+                </li>
+              ))}
+            </ul>
+            {conflictError && <PRErrorPanel error={conflictError} />}
+            <div className="pr-action-buttons">
+              <Button
+                disabled={actionBusy || !online}
+                onClick={() => void mergeIntoMain("source")}
+              >
+                Keep source version
+              </Button>
+              <Button
+                variant="secondary"
+                disabled={actionBusy || !online}
+                onClick={() => void mergeIntoMain("target")}
+              >
+                Keep target version
+              </Button>
+            </div>
+          </div>
+        </Dialog>
       )}
 
       {createOpen && (

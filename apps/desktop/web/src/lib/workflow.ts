@@ -288,6 +288,26 @@ export interface PullRequestDetailResponse {
   reviews: WorkItemReviewIpc[];
 }
 
+export interface PullRequestRequestReviewRequest {
+  connection: AuthConnectionRequest;
+  repoId: number;
+  number: number;
+}
+
+export interface PullRequestReviewRequestResultIpc {
+  id: number;
+  repoId: number;
+  workItemId: number;
+  pullRequestNumber: number;
+  requestedBy: number;
+  requestedByUsername?: string;
+  sourceHead: string;
+  dismissedReviewIds: number[];
+  dismissedCount: number;
+  remainingCurrentHeadReviewIds: number[];
+  createdAt: string;
+}
+
 export interface PullRequestReviewRequest {
   connection: AuthConnectionRequest;
   repoId: number;
@@ -398,6 +418,12 @@ export async function pullRequestDiff(
   request: PullRequestDiffRequest,
 ): Promise<PullRequestDiffResponse> {
   return invoke<PullRequestDiffResponse>("pull_request_diff", { request });
+}
+
+export async function pullRequestRequestReview(
+  request: PullRequestRequestReviewRequest,
+): Promise<PullRequestReviewRequestResultIpc> {
+  return invoke<PullRequestReviewRequestResultIpc>("pull_request_request_review", { request });
 }
 
 export async function pullRequestReviewAdd(

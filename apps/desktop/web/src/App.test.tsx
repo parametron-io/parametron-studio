@@ -66,6 +66,7 @@ vi.mock("./lib/workflow", () => ({
   pullRequestCreate: vi.fn(),
   pullRequestDetail: vi.fn(),
   pullRequestDiff: vi.fn(),
+  pullRequestRequestReview: vi.fn(),
   pullRequestRelease: vi.fn(),
   pullRequestReviewAdd: vi.fn(),
   pullRequestsList: vi.fn(),

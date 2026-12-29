@@ -144,7 +144,12 @@ The default suite is hermetic with no external services:
   command and dialog single-flight double-click/Enter guard with PDM error
   mapping; exact PDM mergeability blockers list with no review/merge actions;
   text diff vs binary CAD Open in FreeCAD-only; PR loading/empty/error, offline
-  preservation, and session/server stale-response guards.
+  preservation, and session/server stale-response guards; typed request-review
+  client/IPC/Tauri contract and marker mapping; PR Approve/Request
+  changes/Comment/direct Merge/Ask to review again actions with single-flight
+  guards, PDM refusals/details, approval refresh, CAD conflict source/target
+  choice passed to release, offline disabled actions, and session/server stale
+  action-response suppression.
 - Notification Rust fake HTTP/SSE tests cover list filter/pagination forwarding,
   bounded unread counters/cap, mark-read ids/all validation, SSE handshake,
   heartbeat, event ordering, reconnect/backoff, duplicate notification

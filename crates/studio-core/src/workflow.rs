@@ -20,9 +20,10 @@ use crate::error::PdmError;
 use crate::pdm::model::{
     AddCommentRequest, AddPullRequestReviewRequest, AddRelationRequest, CreateIssueRequest,
     CreatePullRequestRequest, ObjectUploadTarget, PatchWorkItemRequest, PullRequestDiffQuery,
-    ReleasePullRequestRequest, RepoDiffResult, SetLinkedPathsRequest, WorkItem, WorkItemAttachment,
-    WorkItemAttachmentList, WorkItemAttachmentRequest, WorkItemComment, WorkItemQuery,
-    WorkItemRelation, WorkItemReview, WorkItemsResponse,
+    PullRequestReviewRequestRecord, ReleasePullRequestRequest, RepoDiffResult,
+    SetLinkedPathsRequest, WorkItem, WorkItemAttachment, WorkItemAttachmentList,
+    WorkItemAttachmentRequest, WorkItemComment, WorkItemQuery, WorkItemRelation, WorkItemReview,
+    WorkItemsResponse,
 };
 use crate::pdm::PdmClient;
 
@@ -609,6 +610,20 @@ impl WorkflowService {
             .list_pull_request_reviews(repo_id, number)
             .await?
             .reviews)
+    }
+
+    /// Ask reviewers to review again after a new source-branch commit. PDM
+    /// dismisses only older outstanding changes-requested reviews and returns
+    /// `new_commit_required` when a current-head blocker still exists.
+    pub async fn request_pull_request_review(
+        &self,
+        repo_id: i64,
+        number: i64,
+    ) -> Result<PullRequestReviewRequestRecord, WorkflowError> {
+        Ok(self
+            .client
+            .request_pull_request_review(repo_id, number)
+            .await?)
     }
 
     pub async fn submit_review(
@@ -1459,5 +1474,42 @@ mod tests {
             .collect();
         assert_eq!(codes, vec!["changes_requested_blocked", "merge_conflict"]);
         assert!(detail_mergeability.blockers[1].details.is_some());
+    }
+    #[tokio::test]
+    async fn request_pull_request_review_uses_typed_contract() {
+        let server = FakeServer::start(|request| {
+            match (request.method.as_str(), request.path.as_str()) {
+                ("POST", "/api/v1/repos/7/pull-requests/5/request-review") => {
+                    assert_eq!(request.body.trim(), "{}");
+                    FakeResponse::json(
+                        200,
+                        json!({
+                            "id": 3, "repo_id": 7, "work_item_id": 201, "pull_request_number": 5,
+                            "requested_by": 1, "requested_by_username": "alice",
+                            "source_head": "c".repeat(40),
+                            "dismissed_review_ids": [9, 10], "dismissed_count": 2,
+                            "remaining_current_head_review_ids": [11], "created_at": "now"
+                        }),
+                    )
+                }
+                _ => FakeResponse::json(
+                    404,
+                    json!({"error": {"code": "not_found", "message": "not found"}}),
+                ),
+            }
+        });
+        let dir = TestDir::new("request-review");
+        let service = service(&server, &dir.path);
+        let marker = service
+            .request_pull_request_review(7, 5)
+            .await
+            .expect("request review");
+        assert_eq!(marker.id, 3);
+        assert_eq!(marker.pull_request_number, 5);
+        assert_eq!(marker.requested_by_username, "alice");
+        assert_eq!(marker.dismissed_review_ids, vec![9, 10]);
+        assert_eq!(marker.dismissed_count, 2);
+        assert_eq!(marker.remaining_current_head_review_ids, vec![11]);
+        assert_eq!(marker.source_head, "c".repeat(40));
     }
 }

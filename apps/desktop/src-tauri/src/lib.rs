@@ -43,12 +43,13 @@ use studio_ipc::{
     NotificationsStreamStartResponse, NotificationsStreamStopResponse, PdmClientConfigSummary,
     PingRequest, PingResponse, PullRequestBlockerIpc, PullRequestCreateRequest,
     PullRequestDetailRequest, PullRequestDetailResponse, PullRequestDiffRequest,
-    PullRequestMergeabilityIpc, PullRequestReleaseRequest, PullRequestReviewRequest,
-    PullRequestsListRequest, PullRequestsListResponse, SettingsLoadResponse,
-    SettingsMigrateLegacyRequest, SettingsMigrateLegacyResponse, SettingsSaveRequest, StudioEvent,
-    StudioSettingsIpc, ValidatePdmConfigRequest, WorkItemAttachmentIpc, WorkItemCommentAddRequest,
-    WorkItemCommentIpc, WorkItemCreateRequest, WorkItemDetailRequest, WorkItemDetailResponse,
-    WorkItemIpc, WorkItemLinkedPathsResponse, WorkItemLinkedPathsSetRequest, WorkItemPatchRequest,
+    PullRequestMergeabilityIpc, PullRequestReleaseRequest, PullRequestRequestReviewRequest,
+    PullRequestReviewRequest, PullRequestReviewRequestMarkerIpc, PullRequestsListRequest,
+    PullRequestsListResponse, SettingsLoadResponse, SettingsMigrateLegacyRequest,
+    SettingsMigrateLegacyResponse, SettingsSaveRequest, StudioEvent, StudioSettingsIpc,
+    ValidatePdmConfigRequest, WorkItemAttachmentIpc, WorkItemCommentAddRequest, WorkItemCommentIpc,
+    WorkItemCreateRequest, WorkItemDetailRequest, WorkItemDetailResponse, WorkItemIpc,
+    WorkItemLinkedPathsResponse, WorkItemLinkedPathsSetRequest, WorkItemPatchRequest,
     WorkItemRelationAddRequest, WorkItemRelationIpc, WorkItemRelationRemoveRequest,
     WorkItemRelationRemoveResponse, WorkItemReviewIpc, WorkItemsListRequest, WorkItemsListResponse,
     WorkspaceAppendRequest, WorkspaceChangeIpc, WorkspaceCheckinRequest, WorkspaceCheckinResponse,
@@ -2135,6 +2136,32 @@ async fn pull_request_detail_impl(
     })
 }
 
+async fn pull_request_request_review_impl(
+    auth_state: &AuthState,
+    cache_state: &CacheState,
+    request: PullRequestRequestReviewRequest,
+) -> Result<PullRequestReviewRequestMarkerIpc, IpcError> {
+    let service = workflow_service(auth_state, cache_state, &request.connection)?;
+    let marker = service
+        .request_pull_request_review(request.repo_id, request.number)
+        .await
+        .map_err(map_workflow_error)?;
+    Ok(PullRequestReviewRequestMarkerIpc {
+        id: marker.id,
+        repo_id: marker.repo_id,
+        work_item_id: marker.work_item_id,
+        pull_request_number: marker.pull_request_number,
+        requested_by: marker.requested_by,
+        requested_by_username: (!marker.requested_by_username.is_empty())
+            .then_some(marker.requested_by_username),
+        source_head: marker.source_head,
+        dismissed_review_ids: marker.dismissed_review_ids,
+        dismissed_count: marker.dismissed_count,
+        remaining_current_head_review_ids: marker.remaining_current_head_review_ids,
+        created_at: marker.created_at,
+    })
+}
+
 async fn pull_request_review_add_impl(
     auth_state: &AuthState,
     cache_state: &CacheState,
@@ -2370,6 +2397,20 @@ async fn pull_request_detail(
     request: PullRequestDetailRequest,
 ) -> Result<PullRequestDetailResponse, IpcError> {
     pull_request_detail_impl(&auth_state, &cache_state, request).await
+}
+
+#[tauri::command]
+async fn pull_request_request_review(
+    app: tauri::AppHandle,
+    auth_state: tauri::State<'_, AuthState>,
+    cache_state: tauri::State<'_, CacheState>,
+    request: PullRequestRequestReviewRequest,
+) -> Result<PullRequestReviewRequestMarkerIpc, IpcError> {
+    let repo_id = request.repo_id;
+    let number = request.number;
+    let marker = pull_request_request_review_impl(&auth_state, &cache_state, request).await?;
+    emit_workflow_changed(&app, "pull_request", repo_id, number, "review_requested");
+    Ok(marker)
 }
 
 #[tauri::command]
@@ -2933,6 +2974,7 @@ pub fn run() {
             pull_request_create,
             pull_request_detail,
             pull_request_diff,
+            pull_request_request_review,
             pull_request_review_add,
             pull_request_release,
             cad_config_get,
@@ -3665,6 +3707,10 @@ mod tests {
                     201,
                     r#"{"id":201,"repo_id":7,"number":5,"kind":"pr","title":"Brake fix","body":"","state":"open","author_id":1,"source_branch":"feature/brake","target_branch":"main","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","labels":[],"fields":{},"linked_paths":[],"attachments":[],"relations":[],"reviews":[],"mergeability":{"mergeable":false,"blockers":[{"code":"merge_conflict","message":"Pull request has merge conflicts"}]},"created_at":"now","updated_at":"now"}"#.to_string(),
                 ),
+                ("POST", "/api/v1/repos/7/pull-requests/5/request-review") => (
+                    200,
+                    r#"{"id":3,"repo_id":7,"work_item_id":201,"pull_request_number":5,"requested_by":1,"requested_by_username":"alice","source_head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","dismissed_review_ids":[9],"dismissed_count":1,"remaining_current_head_review_ids":[],"created_at":"now"}"#.to_string(),
+                ),
                 ("GET", "/api/v1/repos/7/pull-requests/5/diff?limit=50&offset=0") => (
                     200,
                     r#"{"repo_id":7,"base_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","files":[{"path":"docs/spec.md","change_type":"modified","binary":false,"old_size_bytes":1,"new_size_bytes":2,"diff":"-a\n+b"},{"path":"parts/a.FCStd","change_type":"added","binary":true,"old_size_bytes":0,"new_size_bytes":10,"binary_summary":"binary file added"}],"total":2,"limit":50,"offset":0}"#.to_string(),
@@ -3677,7 +3723,7 @@ mod tests {
         });
         let state = AuthState::with_store(InMemoryCredentialStore::new());
         let connection = AuthConnectionRequest {
-            base_url,
+            base_url: base_url.clone(),
             allow_insecure_http: true,
             request_timeout_ms: Some(2000),
         };
@@ -3745,6 +3791,27 @@ mod tests {
         assert_eq!(diff.files[1].binary_summary, "binary file added");
         assert!(diff.files[1].diff.is_empty());
         assert!(!format!("{created:?} {diff:?}").contains("pr-secret"));
+        let marker = pull_request_request_review_impl(
+            &state,
+            &cache_state,
+            PullRequestRequestReviewRequest {
+                connection: AuthConnectionRequest {
+                    base_url: base_url.clone(),
+                    allow_insecure_http: true,
+                    request_timeout_ms: Some(2000),
+                },
+                repo_id: 7,
+                number: 5,
+            },
+        )
+        .await
+        .expect("request review");
+        assert_eq!(marker.id, 3);
+        assert_eq!(marker.pull_request_number, 5);
+        assert_eq!(marker.requested_by_username.as_deref(), Some("alice"));
+        assert_eq!(marker.dismissed_review_ids, vec![9]);
+        assert_eq!(marker.dismissed_count, 1);
+        assert!(!format!("{marker:?}").contains("pr-secret"));
     }
 
     #[tokio::test]

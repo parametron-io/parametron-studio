@@ -14,6 +14,7 @@ import {
   pullRequestCreate,
   pullRequestDetail,
   pullRequestDiff,
+  pullRequestRequestReview,
   pullRequestRelease,
   pullRequestReviewAdd,
   pullRequestsList,
@@ -181,6 +182,10 @@ describe("typed workflow IPC wrappers", () => {
     });
     expect(mockedInvoke).toHaveBeenLastCalledWith("pull_request_review_add", {
       request: { connection, repoId: 7, number: 1, status: "approved", body: "lgtm" },
+    });
+    await pullRequestRequestReview({ connection, repoId: 7, number: 1 });
+    expect(mockedInvoke).toHaveBeenLastCalledWith("pull_request_request_review", {
+      request: { connection, repoId: 7, number: 1 },
     });
     await pullRequestRelease({ connection, repoId: 7, number: 1, resolution: "source" });
     expect(mockedInvoke).toHaveBeenLastCalledWith("pull_request_release", {
