@@ -58,6 +58,9 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   (checking/connected/offline/signed out/session expired/server problem),
   notifications unread badge, Settings
   (connection/work folder/FreeCAD/diagnostics), and profile Dialog (user, theme, sign out).
+  ProjectsPage lists visible projects with name/visibility and name filter,
+  explicit loading/empty/error/offline states, and a New project Dialog using
+  the typed `create_project` command; see ADR 0016.
   Existing browser, workspace, and work-item/PR features live as scoped tabs in
   `RepositoryPage` without repeating project/repository selectors. The shell provides
   semantic navigation with `aria-current`, back keyboard/mouse history, skip

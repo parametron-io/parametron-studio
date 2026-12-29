@@ -100,6 +100,16 @@ The default suite is hermetic with no external services:
   missing FreeCAD path field errors before persistence, clearing current
   platform FreeCAD while preserving other platforms, and Workspace default
   folder from saved settings.
+- Projects page/project creation hermetic tests: PDM client `create_project`
+  POST payload contract and typed Tauri `create_project` command success,
+  duplicate `project_exists`, and `forbidden` mapping; ProjectsPage
+  list/filter/archived/visibility, loading/empty/error/offline states,
+  identifier suggestion (Turkish letters, symbols-only, 64-char truncation),
+  manual identifier edit preservation, duplicate/field/permission errors with
+  preserved input values, double-click/Enter single-flight submit,
+  dropped-connection list refresh without resend (matching and non-matching
+  identifier), success navigation/back/list refresh, and late response
+  ignoring after session expiry with user/server change.
 - Notification Rust fake HTTP/SSE tests cover list filter/pagination forwarding,
   bounded unread counters/cap, mark-read ids/all validation, SSE handshake,
   heartbeat, event ordering, reconnect/backoff, duplicate notification

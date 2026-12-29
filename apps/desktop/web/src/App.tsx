@@ -1047,6 +1047,7 @@ export function App() {
             <ProjectsPage
               connection={connection}
               authenticated={authenticated}
+              online={online}
               authError={authError}
               onOpenProject={(project) => navigate({ name: "project", project })}
               onOpenSettings={() => navigate({ name: "settings" })}

@@ -279,6 +279,16 @@ pub struct BrowseProjectsResponse {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CreateProjectRequest {
+    pub connection: AuthConnectionRequest,
+    pub name: String,
+    pub slug: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visibility: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BrowseRepositoriesRequest {
     pub connection: AuthConnectionRequest,
     pub project: String,

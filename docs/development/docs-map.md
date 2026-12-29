@@ -44,6 +44,7 @@ design manifest live in `parametron-docs`:
 | Brand theme tokens, bundled fonts, UI catalogue and shared components | [ADR 0013](../decisions/0013-brand-theme-bundled-fonts-and-shared-ui-foundation.md) |
 | Top bar, project/repository navigation, scoped existing features, settings/profile | [ADR 0014](../decisions/0014-top-bar-and-project-repository-navigation-shell.md) |
 | First-run setup, saved settings, dedicated sign-in, session-return behavior | [ADR 0015](../decisions/0015-first-run-setup-settings-and-sign-in.md) |
+| Projects page states/filter and project creation workflow | [ADR 0016](../decisions/0016-projects-page-and-project-creation.md) |
 | Phase closure audit checklist and validation evidence | [Phase Closure Audit](phase-closure-audit.md) |
 | Future 3D/Office/PDF viewer and PR approval extension boundaries | [Future Viewer and Approval Boundaries](future-viewers-and-approvals.md) |
 

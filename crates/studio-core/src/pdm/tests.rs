@@ -639,3 +639,52 @@ async fn typed_lifecycle_locks_notifications_workitems_records_methods_round_tri
         Err(PdmError::UnexpectedStatus { status: 404, .. })
     ));
 }
+
+#[tokio::test]
+async fn create_project_posts_expected_payload_and_returns_created_project() {
+    let server = FakeServer::start(|request| {
+        if request.method == "POST" && request.path == "/api/v1/projects" {
+            return FakeResponse::json(
+                201,
+                json!({
+                    "id": 9,
+                    "slug": "packaging-line",
+                    "name": "Packaging line",
+                    "description": "",
+                    "ownerId": 1,
+                    "visibility": "private",
+                    "degradedPolicy": false,
+                    "createdAt": "now"
+                }),
+            );
+        }
+        FakeResponse::text(404, "not found")
+    });
+    let client = PdmClient::with_static_token(server.config(), Some("token")).expect("client");
+    let created = client
+        .create_project(&CreateProjectRequest {
+            slug: "packaging-line".to_string(),
+            name: "Packaging line".to_string(),
+            visibility: Some("private".to_string()),
+            storage_quota_bytes: None,
+        })
+        .await
+        .expect("create project");
+    assert_eq!(created.id, 9);
+    assert_eq!(created.slug, "packaging-line");
+    assert_eq!(created.name, "Packaging line");
+    assert_eq!(created.visibility, "private");
+    let requests = server.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].method, "POST");
+    assert_eq!(requests[0].path, "/api/v1/projects");
+    let body: serde_json::Value = serde_json::from_str(&requests[0].body).expect("json body");
+    assert_eq!(
+        body,
+        json!({
+            "slug": "packaging-line",
+            "name": "Packaging line",
+            "visibility": "private"
+        })
+    );
+}
