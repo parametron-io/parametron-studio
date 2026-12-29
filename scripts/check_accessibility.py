@@ -103,6 +103,7 @@ REQUIRED_MARKERS = [
     ("apps/desktop/web/src/lib/workingOn.ts", ["working-on", "connectionKey", "removeWorkingOn"]),
     ("apps/desktop/web/src/shell/CheckinDialog.tsx", ["catalogue.workspace.checkinMessageLabel", "ErrorMessage", "textarea"]),
     ("apps/desktop/web/src/lib/checkinMessage.ts", ["4096", "CHECKIN_MESSAGE_TAB_SPACES"]),
+    ("apps/desktop/web/src/features/workflow/PullRequestsTab.tsx", ["Before it can be merged", "Mergeability checklist", "New pull request", "Open in FreeCAD"]),
     ("apps/desktop/web/src/features/browser/BrowserWorkspace.tsx", ["EmptyState", "catalogue.project.noCommitsTitle", "isEmptyRepository"]),
     ("apps/desktop/web/src/ui/Select.tsx", ["ui-select", "ui-field-label", "aria-invalid"]),
     ("apps/desktop/web/src/lib/projectIdentifier.ts", ["TURKISH_ASCII_MAP", "PROJECT_IDENTIFIER_MAX_LENGTH"]),

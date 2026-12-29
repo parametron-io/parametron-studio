@@ -948,6 +948,22 @@ pub struct WorkItemAttachmentList {
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct PullRequestBlocker {
+    pub code: String,
+    pub message: String,
+    #[serde(default)]
+    pub details: Option<Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct PullRequestMergeability {
+    #[serde(default)]
+    pub mergeable: bool,
+    #[serde(default)]
+    pub blockers: Vec<PullRequestBlocker>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct WorkItem {
     pub id: i64,
     pub repo_id: i64,
@@ -981,6 +997,8 @@ pub struct WorkItem {
     pub relations: Vec<WorkItemRelation>,
     #[serde(default)]
     pub reviews: Vec<WorkItemReview>,
+    #[serde(default)]
+    pub mergeability: Option<PullRequestMergeability>,
     #[serde(default)]
     pub created_at: String,
     #[serde(default)]
@@ -1067,6 +1085,24 @@ pub struct LinkedPathsResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SetLinkedPathsRequest {
     pub paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PullRequestDiffQuery {
+    pub path: Option<String>,
+    pub limit: Option<u32>,
+    pub offset: Option<u32>,
+}
+
+impl PullRequestDiffQuery {
+    #[must_use]
+    pub fn pairs(&self) -> Vec<(&'static str, String)> {
+        let mut query = Vec::new();
+        push_opt(&mut query, "path", &self.path);
+        push_opt(&mut query, "limit", &self.limit);
+        push_opt(&mut query, "offset", &self.offset);
+        query
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

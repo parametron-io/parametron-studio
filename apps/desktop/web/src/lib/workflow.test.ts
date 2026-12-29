@@ -11,7 +11,9 @@ import {
   attachmentDownload,
   attachmentUpload,
   attachmentsList,
+  pullRequestCreate,
   pullRequestDetail,
+  pullRequestDiff,
   pullRequestRelease,
   pullRequestReviewAdd,
   pullRequestsList,
@@ -144,9 +146,31 @@ describe("typed workflow IPC wrappers", () => {
     expect(mockedInvoke).toHaveBeenLastCalledWith("pull_requests_list", {
       request: { connection, repoId: 7, state: "open" },
     });
+    await pullRequestCreate({
+      connection,
+      repoId: 7,
+      title: "Brake fix",
+      sourceBranch: "feature/brake",
+      targetBranch: "main",
+      body: "Details",
+    });
+    expect(mockedInvoke).toHaveBeenLastCalledWith("pull_request_create", {
+      request: {
+        connection,
+        repoId: 7,
+        title: "Brake fix",
+        sourceBranch: "feature/brake",
+        targetBranch: "main",
+        body: "Details",
+      },
+    });
     await pullRequestDetail({ connection, repoId: 7, number: 1 });
     expect(mockedInvoke).toHaveBeenLastCalledWith("pull_request_detail", {
       request: { connection, repoId: 7, number: 1 },
+    });
+    await pullRequestDiff({ connection, repoId: 7, number: 1, limit: 50, offset: 0 });
+    expect(mockedInvoke).toHaveBeenLastCalledWith("pull_request_diff", {
+      request: { connection, repoId: 7, number: 1, limit: 50, offset: 0 },
     });
     await pullRequestReviewAdd({
       connection,

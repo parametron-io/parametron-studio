@@ -140,7 +140,11 @@ The default suite is hermetic with no external services:
   success and clear missing-config/missing-executable/missing-file errors;
   FreeCAD fallback launch for non-fcstd tracked files with safe args; automatic
   local change refresh on window focus, visibility, and 1-second polling with
-  offline local-only refresh and session-expiry guard.
+  offline local-only refresh and session-expiry guard; PR creation typed
+  command and dialog single-flight double-click/Enter guard with PDM error
+  mapping; exact PDM mergeability blockers list with no review/merge actions;
+  text diff vs binary CAD Open in FreeCAD-only; PR loading/empty/error, offline
+  preservation, and session/server stale-response guards.
 - Notification Rust fake HTTP/SSE tests cover list filter/pagination forwarding,
   bounded unread counters/cap, mark-read ids/all validation, SSE handshake,
   heartbeat, event ordering, reconnect/backoff, duplicate notification

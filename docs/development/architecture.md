@@ -80,6 +80,10 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   (extension mapping first, FreeCAD fallback for other tracked files), while
   WorkspacePanel auto-refreshes local changes on focus/visibility and every
   two seconds; see ADR 0020.
+  PullRequestsTab provides PR list, New pull request dialog, PDM-computed
+  `mergeability.blockers` checklist, and changed-files diff from PDM #109/#110;
+  binary CAD files show only **Open in FreeCAD** with no 3D comparison or
+  Studio-side policy computation; see ADR 0021.
   Existing browser, workspace, and work-item/PR features live as scoped tabs in
   `RepositoryPage` without repeating project/repository selectors. The shell provides
   semantic navigation with `aria-current`, back keyboard/mouse history, skip

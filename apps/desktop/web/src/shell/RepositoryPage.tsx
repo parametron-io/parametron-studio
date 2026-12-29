@@ -100,6 +100,9 @@ export function RepositoryPage({
             key={`work-items-${repository.id}`}
             connection={connection}
             authenticated={authenticated}
+            online={online}
+            currentUsername={currentUsername}
+            defaultWorkspaceFolder={defaultWorkspaceFolder}
             scope={repositoryScope}
           />
         )}
