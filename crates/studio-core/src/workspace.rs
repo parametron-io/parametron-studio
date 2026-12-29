@@ -31,6 +31,8 @@ use crate::pdm::PdmClient;
 const METADATA_FILE: &str = ".parametron-workspace.json";
 const FILES_DIR: &str = "files";
 const METADATA_VERSION: u32 = 1;
+const LAYOUT_FILES_DIR: &str = "files";
+const LAYOUT_ROOT: &str = "root";
 const COPY_BUFFER_BYTES: usize = 64 * 1024;
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -217,6 +219,8 @@ pub struct WorkspaceMetadata {
     #[serde(default)]
     pub partial: bool,
     #[serde(default)]
+    pub files_layout: String,
+    #[serde(default)]
     pub lock_expires_at: Option<String>,
     #[serde(default)]
     pub conflicts: Vec<LockConflict>,
@@ -328,7 +332,11 @@ impl Workspace {
 
     #[must_use]
     pub fn files_root(&self) -> PathBuf {
-        self.root.join(FILES_DIR)
+        if self.metadata.files_layout == LAYOUT_ROOT {
+            self.root.clone()
+        } else {
+            self.root.join(FILES_DIR)
+        }
     }
 
     #[must_use]
@@ -373,8 +381,12 @@ impl Workspace {
         if metadata_path.exists() {
             return Err(WorkspaceError::WorkspaceExists);
         }
-        fs::create_dir_all(root.join(FILES_DIR))
-            .map_err(|error| io_error("create workspace", error))?;
+        if metadata.files_layout == LAYOUT_ROOT {
+            fs::create_dir_all(&root).map_err(|error| io_error("create workspace", error))?;
+        } else {
+            fs::create_dir_all(root.join(FILES_DIR))
+                .map_err(|error| io_error("create workspace", error))?;
+        }
         save_metadata(&root, &metadata)?;
         Ok(Self { root, metadata })
     }
@@ -399,7 +411,7 @@ impl Workspace {
     /// Detect local added/modified/deleted changes deterministically.
     pub fn detect_changes(&self) -> Result<Vec<WorkspaceChange>, WorkspaceError> {
         let files_root = self.files_root();
-        let local = scan_working_files(&files_root)?;
+        let local = scan_working_files(&files_root, self.metadata.files_layout == LAYOUT_ROOT)?;
         let mut changes = Vec::new();
         let mut remaining = local.clone();
         let mut records = self.metadata.files.clone();
@@ -507,13 +519,45 @@ impl WorkspaceService {
         request: CheckoutRequest,
         labels: WorkspaceLabels,
     ) -> Result<WorkspaceCheckoutOutcome, WorkspaceError> {
-        let root = validate_root(root.as_ref())?;
+        self.checkout_with_layout(root.as_ref(), repo_id, request, labels, LAYOUT_FILES_DIR)
+            .await
+    }
+
+    /// Check out a whole repository into `<workspace_folder>/<project>/<repo>`
+    /// with working files directly under that repository folder.
+    pub async fn checkout_repository(
+        &self,
+        workspace_folder: impl AsRef<Path>,
+        project_slug: &str,
+        repo_slug: &str,
+        repo_id: i64,
+        request: CheckoutRequest,
+        labels: WorkspaceLabels,
+    ) -> Result<WorkspaceCheckoutOutcome, WorkspaceError> {
+        validate_slug_component(project_slug)?;
+        validate_slug_component(repo_slug)?;
+        let folder = validate_root(workspace_folder.as_ref())?;
+        let root = folder.join(project_slug).join(repo_slug);
+        self.checkout_with_layout(&root, repo_id, request, labels, LAYOUT_ROOT)
+            .await
+    }
+
+    async fn checkout_with_layout(
+        &self,
+        root: &Path,
+        repo_id: i64,
+        request: CheckoutRequest,
+        labels: WorkspaceLabels,
+        layout: &str,
+    ) -> Result<WorkspaceCheckoutOutcome, WorkspaceError> {
+        let root = validate_root(root)?;
         ensure_cache_separation(&root, self.cache.root())?;
         if Workspace::metadata_exists(&root) {
             return Err(WorkspaceError::WorkspaceExists);
         }
         let result = self.client.checkout(repo_id, &request).await?;
-        let metadata = normalize_metadata(metadata_from_checkout_result(&result, labels, None));
+        let metadata =
+            normalize_metadata(metadata_from_checkout_result(&result, labels, None, layout));
         Workspace::initialize(&root, metadata.clone())?;
         let workspace = Workspace::load(&root)?;
         let mut local_conflicts = Vec::new();
@@ -559,7 +603,12 @@ impl WorkspaceService {
             project_slug: workspace.metadata.project_slug.clone(),
             repo_slug: workspace.metadata.repo_slug.clone(),
         };
-        let mut metadata = metadata_from_checkout_result(&result, labels, None);
+        let layout = if workspace.metadata.files_layout == LAYOUT_ROOT {
+            LAYOUT_ROOT
+        } else {
+            LAYOUT_FILES_DIR
+        };
+        let mut metadata = metadata_from_checkout_result(&result, labels, None, layout);
         metadata.pending_checkin = None;
         metadata.lock_expires_at = None;
         let metadata = normalize_metadata(metadata);
@@ -730,8 +779,22 @@ impl WorkspaceService {
                 }
             }
         }
+        let repo_scope = metadata.lock_scope == "repo";
+        if repo_scope {
+            metadata.lock_group_id.clear();
+            metadata.lock_expires_at = None;
+            for file in &mut metadata.files {
+                file.locked = false;
+                file.writable = false;
+                file.lock_id = None;
+                file.lock_group_id.clear();
+            }
+        }
         let metadata = normalize_metadata(metadata);
         workspace.update_metadata(metadata.clone())?;
+        if repo_scope {
+            set_tree_read_only(&workspace)?;
+        }
         Ok(WorkspaceCheckinOutcome {
             metadata,
             result,
@@ -837,6 +900,7 @@ impl WorkspaceService {
         }
         let metadata = normalize_metadata(metadata);
         workspace.update_metadata(metadata.clone())?;
+        set_tree_read_only(&workspace)?;
         Ok(WorkspaceReleaseOutcome { metadata, result })
     }
 
@@ -870,12 +934,14 @@ impl WorkspaceService {
             }
             let (local_sha, local_size) = hash_file(&target)?;
             if local_sha == expected_sha && local_size as u64 == expected_size {
+                set_file_writable(&target, file.writable)?;
                 return Ok(WorkspaceMaterializedFile {
                     status: MaterializeStatus::AlreadyMaterialized,
                     ..base
                 });
             }
             local_conflicts.push(file.path.clone());
+            set_file_writable(&target, file.writable)?;
             return Ok(WorkspaceMaterializedFile {
                 status: MaterializeStatus::PreservedModified,
                 ..base
@@ -897,6 +963,7 @@ impl WorkspaceService {
             &expected_sha,
             expected_size,
         )?;
+        set_file_writable(&target, file.writable)?;
         Ok(WorkspaceMaterializedFile {
             status: MaterializeStatus::Materialized,
             cache_hit: download.hit,
@@ -957,6 +1024,107 @@ fn validate_repo_path(path: &str) -> Result<(), WorkspaceError> {
     Ok(())
 }
 
+fn validate_slug_component(raw: &str) -> Result<(), WorkspaceError> {
+    if raw.is_empty()
+        || raw.len() > 64
+        || raw.starts_with('-')
+        || raw.ends_with('-')
+        || raw.contains("--")
+        || !raw
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+    {
+        return Err(WorkspaceError::InvalidWorkspacePath);
+    }
+    Ok(())
+}
+
+fn set_file_writable(path: &Path, writable: bool) -> Result<(), WorkspaceError> {
+    let metadata =
+        fs::symlink_metadata(path).map_err(|error| io_error("read file metadata", error))?;
+    if !metadata.is_file() || metadata.file_type().is_symlink() {
+        return Err(WorkspaceError::UnsafeWorkspacePath {
+            path: path.to_string_lossy().to_string(),
+        });
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut permissions = metadata.permissions();
+        let mode = permissions.mode();
+        let updated = if writable {
+            mode | 0o200
+        } else {
+            mode & !0o222
+        };
+        if updated != mode {
+            permissions.set_mode(updated);
+            fs::set_permissions(path, permissions)
+                .map_err(|error| io_error("set workspace file permissions", error))?;
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let mut permissions = metadata.permissions();
+        if permissions.readonly() == writable {
+            permissions.set_readonly(!writable);
+            fs::set_permissions(path, permissions)
+                .map_err(|error| io_error("set workspace file permissions", error))?;
+        }
+    }
+    Ok(())
+}
+
+fn set_tree_read_only(workspace: &Workspace) -> Result<(), WorkspaceError> {
+    let root = workspace.files_root();
+    let skip_metadata = workspace.metadata.files_layout == LAYOUT_ROOT;
+    if symlink_metadata_optional(&root)?.is_none() {
+        return Ok(());
+    }
+    set_tree_read_only_recursive(&root, &root, skip_metadata)
+}
+
+fn set_tree_read_only_recursive(
+    root: &Path,
+    directory: &Path,
+    skip_metadata: bool,
+) -> Result<(), WorkspaceError> {
+    let mut entries: Vec<_> = fs::read_dir(directory)
+        .map_err(|error| io_error("read workspace folder", error))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| io_error("read workspace folder", error))?;
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
+        let path = entry.path();
+        let file_type = entry
+            .file_type()
+            .map_err(|error| io_error("read file type", error))?;
+        if file_type.is_symlink() {
+            continue;
+        }
+        let relative = path
+            .strip_prefix(root)
+            .map_err(|_| WorkspaceError::UnsafeWorkspacePath {
+                path: path.to_string_lossy().to_string(),
+            })?
+            .to_string_lossy()
+            .replace('\\', "/");
+        if file_type.is_dir() {
+            set_tree_read_only_recursive(root, &path, skip_metadata)?;
+        } else if file_type.is_file() {
+            if skip_metadata
+                && (relative == METADATA_FILE
+                    || relative.starts_with(".tmp-workspace-")
+                    || relative.starts_with(".tmp-materialize-"))
+            {
+                continue;
+            }
+            set_file_writable(&path, false)?;
+        }
+    }
+    Ok(())
+}
+
 fn validate_idempotency_key(key: &str) -> Result<(), WorkspaceError> {
     let mut chars = key.chars();
     let Some(first) = chars.next() else {
@@ -976,6 +1144,10 @@ fn validate_metadata(metadata: &WorkspaceMetadata) -> Result<(), WorkspaceError>
         || metadata.repo_id <= 0
         || metadata.project_id <= 0
         || metadata.branch.trim().is_empty()
+        || !matches!(
+            metadata.files_layout.as_str(),
+            "" | LAYOUT_FILES_DIR | LAYOUT_ROOT
+        )
     {
         return Err(WorkspaceError::InvalidMetadata);
     }
@@ -1010,8 +1182,12 @@ fn normalize_metadata(mut metadata: WorkspaceMetadata) -> WorkspaceMetadata {
 fn save_metadata(root: &Path, metadata: &WorkspaceMetadata) -> Result<(), WorkspaceError> {
     let metadata = normalize_metadata(metadata.clone());
     validate_metadata(&metadata)?;
-    fs::create_dir_all(root.join(FILES_DIR))
-        .map_err(|error| io_error("create workspace", error))?;
+    if metadata.files_layout == LAYOUT_ROOT {
+        fs::create_dir_all(root).map_err(|error| io_error("create workspace", error))?;
+    } else {
+        fs::create_dir_all(root.join(FILES_DIR))
+            .map_err(|error| io_error("create workspace", error))?;
+    }
     let encoded =
         serde_json::to_vec_pretty(&metadata).map_err(|_| WorkspaceError::InvalidMetadata)?;
     let target = Workspace::metadata_path(root);
@@ -1086,8 +1262,7 @@ fn ensure_cache_separation(root: &Path, cache_root: &Path) -> Result<(), Workspa
     {
         return Err(WorkspaceError::CacheWorkspaceOverlap);
     }
-    fs::create_dir_all(root.join(FILES_DIR))
-        .map_err(|error| io_error("create workspace", error))?;
+    fs::create_dir_all(root).map_err(|error| io_error("create workspace", error))?;
     let root = fs::canonicalize(root).map_err(|error| io_error("canonicalize workspace", error))?;
     if root == cache_root || root.starts_with(&cache_root) || cache_root.starts_with(&root) {
         return Err(WorkspaceError::CacheWorkspaceOverlap);
@@ -1124,6 +1299,7 @@ fn metadata_from_checkout_result(
     result: &CheckoutResult,
     labels: WorkspaceLabels,
     pending_checkin: Option<PendingCheckin>,
+    files_layout: &str,
 ) -> WorkspaceMetadata {
     let files = result
         .files
@@ -1154,6 +1330,7 @@ fn metadata_from_checkout_result(
         lock_scope: result.lock_scope.clone(),
         lock_group_id: result.lock_group_id.clone(),
         partial: result.partial,
+        files_layout: files_layout.to_string(),
         lock_expires_at: None,
         conflicts: result.conflicts.clone(),
         excluded_paths: result.excluded_paths.clone(),
@@ -1170,6 +1347,7 @@ fn sorted_checkout_files(files: &[CheckoutFile]) -> Vec<&CheckoutFile> {
 
 fn scan_working_files(
     files_root: &Path,
+    skip_workspace_metadata: bool,
 ) -> Result<BTreeMap<String, (String, i64)>, WorkspaceError> {
     let mut files = BTreeMap::new();
     match symlink_metadata_optional(files_root)? {
@@ -1181,13 +1359,14 @@ fn scan_working_files(
         }
         Some(_) => {}
     }
-    scan_dir_recursive(files_root, files_root, &mut files)?;
+    scan_dir_recursive(files_root, files_root, skip_workspace_metadata, &mut files)?;
     Ok(files)
 }
 
 fn scan_dir_recursive(
     files_root: &Path,
     directory: &Path,
+    skip_workspace_metadata: bool,
     files: &mut BTreeMap<String, (String, i64)>,
 ) -> Result<(), WorkspaceError> {
     let mut entries: Vec<_> = fs::read_dir(directory)
@@ -1215,9 +1394,16 @@ fn scan_dir_recursive(
             .map(|component| component.as_os_str().to_string_lossy().to_string())
             .collect::<Vec<_>>()
             .join("/");
+        if skip_workspace_metadata
+            && (relative == METADATA_FILE
+                || relative.starts_with(".tmp-workspace-")
+                || relative.starts_with(".tmp-materialize-"))
+        {
+            continue;
+        }
         validate_repo_path(&relative)?;
         if file_type.is_dir() {
-            scan_dir_recursive(files_root, &path, files)?;
+            scan_dir_recursive(files_root, &path, skip_workspace_metadata, files)?;
         } else if file_type.is_file() {
             let (sha256, size_bytes) = hash_file(&path)?;
             files.insert(relative, (sha256, size_bytes));
@@ -1448,6 +1634,8 @@ mod tests {
             branch: Some("main".to_string()),
             paths: paths.iter().map(|path| path.to_string()).collect(),
             partial: Some(partial),
+            create_branch: None,
+            start_point: None,
         }
     }
 
@@ -1985,11 +2173,13 @@ mod tests {
             .expect_err("no changes");
         assert_eq!(no_changes.code(), "no_changes");
 
-        fs::write(
-            workspace_root.join("files/library/bolt.FCStd"),
-            b"local edit read-only",
-        )
-        .expect("edit");
+        let read_only_path = workspace_root.join("files/library/bolt.FCStd");
+        assert!(fs::metadata(&read_only_path)
+            .expect("metadata")
+            .permissions()
+            .readonly());
+        set_file_writable(&read_only_path, true).expect("simulate local override");
+        fs::write(&read_only_path, b"local edit read-only").expect("edit");
         let read_only = service
             .check_in(&workspace_root, WorkspaceCheckinOptions::default())
             .await
@@ -2278,6 +2468,7 @@ mod tests {
             lock_scope: "file".to_string(),
             lock_group_id: String::new(),
             partial: false,
+            files_layout: String::new(),
             lock_expires_at: None,
             conflicts: Vec::new(),
             excluded_paths: Vec::new(),
@@ -2343,6 +2534,7 @@ mod tests {
             lock_scope: "file".to_string(),
             lock_group_id: String::new(),
             partial: false,
+            files_layout: String::new(),
             lock_expires_at: None,
             conflicts: Vec::new(),
             excluded_paths: Vec::new(),
@@ -2407,6 +2599,8 @@ mod tests {
                     branch: None,
                     paths: vec![path],
                     partial: None,
+                    create_branch: None,
+                    start_point: None,
                 },
                 WorkspaceLabels::default(),
             )
@@ -2419,5 +2613,215 @@ mod tests {
                 .await
                 .expect("release");
         }
+    }
+    #[tokio::test]
+    async fn repository_checkout_uses_workspace_folder_project_repo_layout_permissions_and_clears_after_checkin_and_release(
+    ) {
+        let dir = TestDir::new("repo-layout");
+        let server = FakeServer::start(|request| {
+            match (request.method.as_str(), request.path.as_str()) {
+                ("POST", "/api/v1/repos/7/checkout") => {
+                    let body: serde_json::Value =
+                        serde_json::from_str(&request.body).expect("checkout json");
+                    assert_eq!(body["scope"], "repo");
+                    assert_eq!(body["branch"], "feature-x");
+                    assert_eq!(body["create_branch"], true);
+                    FakeResponse::json(
+                        200,
+                        json!({
+                            "repo_id": 7,
+                            "project_id": 3,
+                            "branch": "feature-x",
+                            "base_commit_sha": "base-repo",
+                            "lock_scope": "repo",
+                            "lock_group_id": "group-r",
+                            "files": [
+                                {
+                                    "path": "parts/a.FCStd",
+                                    "sha256": sha(b"binary-a"),
+                                    "size_bytes": 8,
+                                    "base_commit_sha": "base-repo",
+                                    "locked": true,
+                                    "writable": true,
+                                    "lock_id": 10,
+                                    "lock_group_id": "group-r",
+                                    "download_url": "/api/v1/objects/a?signature=secret"
+                                },
+                                {
+                                    "path": "library/bolt.FCStd",
+                                    "sha256": sha(b"bolt"),
+                                    "size_bytes": 4,
+                                    "base_commit_sha": "base-repo",
+                                    "locked": false,
+                                    "writable": false,
+                                    "download_url": "/api/v1/objects/bolt?signature=secret"
+                                }
+                            ],
+                            "partial": false,
+                            "conflicts": [],
+                            "excluded_paths": []
+                        }),
+                    )
+                }
+                ("GET", "/api/v1/objects/a?signature=secret") => {
+                    FakeResponse::text(200, "binary-a")
+                }
+                ("GET", "/api/v1/objects/bolt?signature=secret") => FakeResponse::text(200, "bolt"),
+                ("POST", "/api/v1/repos/7/objects") => {
+                    let body: serde_json::Value =
+                        serde_json::from_str(&request.body).expect("object json");
+                    let digest = body["sha256"].as_str().expect("sha").to_string();
+                    FakeResponse::json(
+                        200,
+                        json!({
+                            "sha256": digest,
+                            "size_bytes": body["size_bytes"],
+                            "upload_url": format!("/api/v1/objects/upload/{digest}?signature=secret"),
+                            "expires_at": "2099-01-01T00:00:00Z",
+                            "already_present": false
+                        }),
+                    )
+                }
+                ("PUT", path) if path.starts_with("/api/v1/objects/upload/") => {
+                    FakeResponse::text(200, "ok")
+                }
+                ("POST", "/api/v1/repos/7/checkin") => FakeResponse::json(
+                    200,
+                    json!({
+                        "repo_id": 7,
+                        "branch": "feature-x",
+                        "base_commit_sha": "base-repo",
+                        "commit_sha": "commit-repo-2",
+                        "request_hash": "hash",
+                        "idempotency_key": "repo-key",
+                        "changed_paths": ["parts/a.FCStd", "notes/new.txt"]
+                    }),
+                ),
+                ("DELETE", "/api/v1/repos/7/locks/group-r") => FakeResponse::json(
+                    200,
+                    json!({
+                        "repo_id": 7,
+                        "lock_group_id": "group-r",
+                        "released_paths": ["*"]
+                    }),
+                ),
+                _ => FakeResponse::json(
+                    404,
+                    json!({"error": {"code": "not_found", "message": "not found"}}),
+                ),
+            }
+        });
+        let service = service(&server, &dir.path);
+        let folder = dir.path.join("workspace-folder");
+        let outcome = service
+            .checkout_repository(
+                &folder,
+                "alpha",
+                "part",
+                7,
+                CheckoutRequest {
+                    scope: Some("repo".to_string()),
+                    branch: Some("feature-x".to_string()),
+                    paths: Vec::new(),
+                    partial: Some(false),
+                    create_branch: Some(true),
+                    start_point: None,
+                },
+                WorkspaceLabels {
+                    project_slug: Some("alpha".to_string()),
+                    repo_slug: Some("part".to_string()),
+                },
+            )
+            .await
+            .expect("repo checkout");
+        let repo_root = folder.join("alpha").join("part");
+        let writable_file = repo_root.join("parts/a.FCStd");
+        let read_only_file = repo_root.join("library/bolt.FCStd");
+        assert_eq!(
+            fs::read(&writable_file).expect("writable content"),
+            b"binary-a"
+        );
+        assert_eq!(
+            fs::read(&read_only_file).expect("readonly content"),
+            b"bolt"
+        );
+        assert!(!repo_root.join("files").exists());
+        assert!(Workspace::metadata_path(&repo_root).is_file());
+        assert!(!fs::metadata(&writable_file)
+            .expect("meta")
+            .permissions()
+            .readonly());
+        assert!(fs::metadata(&read_only_file)
+            .expect("meta")
+            .permissions()
+            .readonly());
+        assert_eq!(outcome.metadata.files_layout, LAYOUT_ROOT);
+        assert_eq!(outcome.metadata.lock_scope, "repo");
+        assert_eq!(outcome.metadata.lock_group_id, "group-r");
+        assert_eq!(outcome.metadata.project_slug.as_deref(), Some("alpha"));
+        assert_eq!(outcome.metadata.repo_slug.as_deref(), Some("part"));
+        let loaded = Workspace::load(&repo_root).expect("load repo workspace");
+        assert!(loaded.detect_changes().expect("changes").is_empty());
+
+        fs::write(&writable_file, b"updated-a").expect("edit writable file");
+        fs::create_dir_all(repo_root.join("notes")).expect("notes dir");
+        fs::write(repo_root.join("notes/new.txt"), b"new-note").expect("add new file");
+        let changes = Workspace::load(&repo_root)
+            .expect("reload")
+            .detect_changes()
+            .expect("changes");
+        assert_eq!(changes.len(), 2);
+        let checked_in = service
+            .check_in(&repo_root, WorkspaceCheckinOptions::default())
+            .await
+            .expect("checkin repo lock");
+        assert_eq!(checked_in.metadata.lock_group_id, "");
+        assert!(checked_in.metadata.lock_expires_at.is_none());
+        assert!(checked_in
+            .metadata
+            .files
+            .iter()
+            .all(|file| !file.locked && !file.writable && file.lock_id.is_none()));
+        assert!(fs::metadata(&writable_file)
+            .expect("meta")
+            .permissions()
+            .readonly());
+        assert!(fs::metadata(repo_root.join("notes/new.txt"))
+            .expect("meta")
+            .permissions()
+            .readonly());
+        assert!(fs::metadata(&read_only_file)
+            .expect("meta")
+            .permissions()
+            .readonly());
+
+        // Explicit release also returns checked-out files to read-only.
+        let folder2 = dir.path.join("workspace-folder-2");
+        service
+            .checkout_repository(
+                &folder2,
+                "alpha",
+                "part2",
+                7,
+                CheckoutRequest {
+                    scope: Some("repo".to_string()),
+                    branch: Some("feature-x".to_string()),
+                    paths: Vec::new(),
+                    partial: Some(false),
+                    create_branch: Some(true),
+                    start_point: None,
+                },
+                WorkspaceLabels::default(),
+            )
+            .await
+            .expect("second repo checkout");
+        let repo_root2 = folder2.join("alpha").join("part2");
+        let file2 = repo_root2.join("parts/a.FCStd");
+        assert!(!fs::metadata(&file2).expect("meta").permissions().readonly());
+        service
+            .release_locks(&repo_root2)
+            .await
+            .expect("release repo lock");
+        assert!(fs::metadata(&file2).expect("meta").permissions().readonly());
     }
 }

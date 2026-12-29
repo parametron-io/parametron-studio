@@ -875,6 +875,33 @@ impl PdmClient {
             .await
     }
 
+    pub async fn list_branches(&self, repo_id: i64) -> Result<BranchListResult, PdmError> {
+        self.send_json(
+            Method::GET,
+            &format!("{}/branches", repo_path(repo_id)),
+            &[],
+            None::<&()>,
+            RequestAuth::Bearer,
+            true,
+        )
+        .await
+    }
+
+    pub async fn list_repository_locks(
+        &self,
+        repo_id: i64,
+    ) -> Result<RepositoryLocksResponse, PdmError> {
+        self.send_json(
+            Method::GET,
+            &format!("{}/locks", repo_path(repo_id)),
+            &[],
+            None::<&()>,
+            RequestAuth::Bearer,
+            true,
+        )
+        .await
+    }
+
     pub async fn checkout_append(
         &self,
         repo_id: i64,

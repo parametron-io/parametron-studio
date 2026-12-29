@@ -356,7 +356,11 @@ web frontend, settings files, or logs. The desktop capability grants only
 executable), and `~/.parametron/studio/diagnostics-export.log` (redacted
 diagnostics export). First-run setup and sign-in screens are documented in
 [ADR 0015](../decisions/0015-first-run-setup-settings-and-sign-in.md).
-Workspace working trees/metadata live under user-selected workspace folders.
+Workspace working trees/metadata live under
+`<workspaceFolder>/<project>/<repo>` for repository-scope checkouts (files
+directly under that folder, `.parametron-workspace.json` metadata alongside);
+legacy file/dependency workspaces keep their `files/` subfolder. The local
+Working on list is non-secret `localStorage` data keyed by server+username.
 
 For PDM server setup and API workflows, see the
 [parametron-pdm Production Operations Runbook](https://github.com/parametron-io/parametron-pdm/blob/main/docs/development/production-operations-runbook.md)

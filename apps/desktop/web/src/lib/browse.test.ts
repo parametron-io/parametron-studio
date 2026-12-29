@@ -7,6 +7,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 import { invoke } from "@tauri-apps/api/core";
 
 import {
+  browseBranches,
   browseCommit,
   browseCommitChanges,
   browseCommitDiff,
@@ -111,6 +112,13 @@ describe("typed read-only browsing IPC wrappers", () => {
     });
     expect(mockedInvoke).toHaveBeenLastCalledWith("browse_compare", {
       request: { connection, repoId: 7, base: "aaa", head: "bbb", limit: 50, offset: 0 },
+    });
+  });
+
+  it("forwards repository branch listing requests", async () => {
+    await browseBranches({ connection, repoId: 7 });
+    expect(mockedInvoke).toHaveBeenLastCalledWith("browse_branches", {
+      request: { connection, repoId: 7 },
     });
   });
 
