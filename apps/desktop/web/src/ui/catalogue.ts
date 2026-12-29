@@ -194,7 +194,7 @@ export const catalogue = {
     localChanges: "Local changes",
     noLocalChanges: "No local changes detected.",
     refreshChanges: "Refresh changes",
-    openInCad: "Open in CAD",
+    openInFreecad: "Open in FreeCAD",
     cadSettings: "CAD settings",
     closeCadSettings: "Close CAD settings",
     saveCadSettings: "Save CAD settings",

@@ -136,7 +136,11 @@ The default suite is hermetic with no external services:
   core PDM message payload; automatic idempotency-key rotation after a PDM
   `failed` intent (`idempotency_conflict`) with read-only cleanup and local
   base update; error/offline preservation of local changes and dialog input;
-  offline workspace badge not showing Available.
+  offline workspace badge not showing Available; Open in FreeCAD action label,
+  success and clear missing-config/missing-executable/missing-file errors;
+  FreeCAD fallback launch for non-fcstd tracked files with safe args; automatic
+  local change refresh on window focus, visibility, and 1-second polling with
+  offline local-only refresh and session-expiry guard.
 - Notification Rust fake HTTP/SSE tests cover list filter/pagination forwarding,
   bounded unread counters/cap, mark-read ids/all validation, SSE handshake,
   heartbeat, event ordering, reconnect/backoff, duplicate notification

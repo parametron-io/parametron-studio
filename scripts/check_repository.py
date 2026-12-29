@@ -134,6 +134,7 @@ REQUIRED_FILES = (
     "docs/decisions/0017-repositories-page-and-repository-creation.md",
     "docs/decisions/0018-repository-checkout-workspace-and-lock-state.md",
     "docs/decisions/0019-workspace-changes-checkin-message-and-recovery.md",
+    "docs/decisions/0020-open-in-freecad-and-automatic-change-refresh.md",
     "docs/development/cad-application-launch.md",
     "docs/development/notifications.md",
     "docs/development/future-viewers-and-approvals.md",

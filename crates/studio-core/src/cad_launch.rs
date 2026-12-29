@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
-use crate::workspace::{Workspace, WorkspaceError};
+use crate::workspace::Workspace;
 
 const CONFIG_VERSION: u32 = 1;
 const CONFIG_DIR: &str = ".parametron";
@@ -394,6 +394,25 @@ impl CadLaunchConfig {
         self.validate()
     }
 
+    fn resolve_freecad_application(
+        &self,
+        platform: &str,
+    ) -> Result<(String, String, CadCommandConfig), CadLaunchError> {
+        let index = find_freecad_application_index(&self.applications)
+            .ok_or(CadLaunchError::CadApplicationNotConfigured)?;
+        let application = &self.applications[index];
+        let command = application
+            .platforms
+            .get(platform)
+            .or_else(|| application.platforms.get("default"))
+            .ok_or(CadLaunchError::CadApplicationNotConfigured)?;
+        Ok((
+            application.id.clone(),
+            application.name.clone(),
+            command.clone(),
+        ))
+    }
+
     fn resolve_application(
         &self,
         repo_path: &str,
@@ -501,11 +520,54 @@ impl CadLaunchService {
         workspace_root: impl AsRef<Path>,
         repo_path: &str,
     ) -> Result<CadLaunchOutcome, CadLaunchError> {
+        self.launch_workspace_file_with_selection(
+            workspace_root.as_ref(),
+            repo_path,
+            |config, path, platform| {
+                config
+                    .resolve_application(path, platform)
+                    .map(|(application, command)| {
+                        (
+                            application.id.clone(),
+                            application.name.clone(),
+                            command.clone(),
+                        )
+                    })
+            },
+        )
+    }
+
+    /// Launch a checked-out workspace file in the configured FreeCAD command
+    /// regardless of file extension. Uses the same safe launch boundary as
+    /// extension-mapped CAD applications.
+    pub fn launch_workspace_file_in_freecad(
+        &self,
+        workspace_root: impl AsRef<Path>,
+        repo_path: &str,
+    ) -> Result<CadLaunchOutcome, CadLaunchError> {
+        self.launch_workspace_file_with_selection(
+            workspace_root.as_ref(),
+            repo_path,
+            |config, _path, platform| config.resolve_freecad_application(platform),
+        )
+    }
+
+    fn launch_workspace_file_with_selection<F>(
+        &self,
+        workspace_root: &Path,
+        repo_path: &str,
+        select: F,
+    ) -> Result<CadLaunchOutcome, CadLaunchError>
+    where
+        F: FnOnce(
+            &CadLaunchConfig,
+            &str,
+            &str,
+        ) -> Result<(String, String, CadCommandConfig), CadLaunchError>,
+    {
         self.config.validate()?;
-        let workspace = Workspace::load(workspace_root.as_ref()).map_err(|error| match error {
-            WorkspaceError::WorkspaceNotFound => CadLaunchError::WorkspaceFileNotCheckedOut,
-            _ => CadLaunchError::WorkspaceFileNotCheckedOut,
-        })?;
+        let workspace = Workspace::load(workspace_root)
+            .map_err(|_| CadLaunchError::WorkspaceFileNotCheckedOut)?;
         let tracked = workspace
             .metadata()
             .files
@@ -529,8 +591,8 @@ impl CadLaunchService {
         if !canonical_target.starts_with(&files_root) {
             return Err(CadLaunchError::WorkspaceFileNotCheckedOut);
         }
-        let (application, command_config) =
-            self.config.resolve_application(repo_path, &self.platform)?;
+        let (application_id, application_name, command_config) =
+            select(&self.config, repo_path, &self.platform)?;
 
         let program = resolve_executable(&command_config.command, self.environment.as_deref())?;
         let file_argument = canonical_target
@@ -576,8 +638,8 @@ impl CadLaunchService {
             kind => CadLaunchError::LaunchFailed { kind },
         })?;
         Ok(CadLaunchOutcome {
-            application_id: application.id.clone(),
-            application_name: application.name.clone(),
+            application_id,
+            application_name,
             file_path: repo_path.to_string(),
             program: program.to_string_lossy().to_string(),
             args,
@@ -1516,5 +1578,83 @@ mod tests {
         let appended =
             build_arguments(&["--flag".to_string()], "/tmp/ws/files/a.FCStd").expect("append");
         assert_eq!(appended, vec!["--flag", "/tmp/ws/files/a.FCStd"]);
+    }
+    #[cfg(unix)]
+    #[test]
+    fn freecad_launch_uses_configured_freecad_for_any_extension_and_reports_clear_errors() {
+        let dir = TestDir::new("freecad-fallback");
+        let output = dir.path.join("freecad-launch.txt");
+        let script = fake_launcher(&dir.path, &output);
+        let workspace_root = workspace_with_file(&dir.path, "parts/bracket.step", b"step-data");
+        let config = config_for(
+            "fcstd",
+            &script,
+            vec!["--single-instance".to_string(), "{file}".to_string()],
+        );
+        let service =
+            CadLaunchService::for_test_environment(config, std::env::consts::OS, Vec::new());
+        let mapped = service
+            .launch_workspace_file(&workspace_root, "parts/bracket.step")
+            .expect_err("extension mapping is intentionally fcstd-only");
+        assert_eq!(mapped.code(), "cad_application_not_configured");
+        let outcome = service
+            .launch_workspace_file_in_freecad(&workspace_root, "parts/bracket.step")
+            .expect("freecad fallback launch");
+        assert_eq!(outcome.application_id, "freecad");
+        assert_eq!(outcome.application_name, "FreeCAD");
+        assert_eq!(outcome.file_path, "parts/bracket.step");
+        assert_eq!(outcome.args[0], "--single-instance");
+        assert_eq!(
+            outcome.args[1],
+            workspace_root
+                .join("files/parts/bracket.step")
+                .canonicalize()
+                .expect("canonical")
+                .to_string_lossy()
+        );
+        assert!(outcome.pid > 0);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !output.exists() {
+            assert!(Instant::now() < deadline, "fake launcher did not run");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let captured = fs::read_to_string(&output).expect("launch output");
+        assert!(captured.contains(&format!("ARG={}", outcome.args[1])));
+
+        let missing_binary = CadLaunchService::for_test_environment(
+            config_for(
+                "fcstd",
+                Path::new("/nonexistent/freecad"),
+                vec!["{file}".to_string()],
+            ),
+            std::env::consts::OS,
+            Vec::new(),
+        );
+        assert_eq!(
+            missing_binary
+                .launch_workspace_file_in_freecad(&workspace_root, "parts/bracket.step")
+                .expect_err("missing executable")
+                .code(),
+            "cad_application_not_found"
+        );
+        let unconfigured = CadLaunchService::for_test_environment(
+            CadLaunchConfig::default(),
+            std::env::consts::OS,
+            Vec::new(),
+        );
+        assert_eq!(
+            unconfigured
+                .launch_workspace_file_in_freecad(&workspace_root, "parts/bracket.step")
+                .expect_err("not configured")
+                .code(),
+            "cad_application_not_configured"
+        );
+        assert_eq!(
+            service
+                .launch_workspace_file_in_freecad(&workspace_root, "parts/missing.FCStd")
+                .expect_err("missing tracked file")
+                .code(),
+            "workspace_file_not_checked_out"
+        );
     }
 }

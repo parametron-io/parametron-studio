@@ -2595,9 +2595,14 @@ fn cad_open_workspace_file_impl(
     let path = state.path()?;
     let config = CadLaunchConfig::load(path).map_err(map_cad_error)?;
     let workspace_root = resolve_workspace_root(&request.workspace_root)?;
-    let outcome = CadLaunchService::new(config)
-        .launch_workspace_file(workspace_root, &request.path)
-        .map_err(map_cad_error)?;
+    let service = CadLaunchService::new(config);
+    let outcome = match service.launch_workspace_file(&workspace_root, &request.path) {
+        Ok(outcome) => outcome,
+        Err(CadLaunchError::CadApplicationNotConfigured) => service
+            .launch_workspace_file_in_freecad(&workspace_root, &request.path)
+            .map_err(map_cad_error)?,
+        Err(error) => return Err(map_cad_error(error)),
+    };
     Ok(CadOpenWorkspaceFileResponse {
         application_id: outcome.application_id,
         application_name: outcome.application_name,

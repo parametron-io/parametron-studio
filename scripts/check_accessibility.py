@@ -99,7 +99,7 @@ REQUIRED_MARKERS = [
     ("apps/desktop/web/src/shell/NewProjectDialog.tsx", ["catalogue.projects", "suggestProjectIdentifier", "createProject", "refreshProjects"]),
     ("apps/desktop/web/src/lib/repositories.ts", ["create_repository", "CreateRepositoryRequest"]),
     ("apps/desktop/web/src/shell/RepoCheckoutDialog.tsx", ["catalogue.workspace", "workspaceCheckoutRepository", "catalogue.workspace.existingBranch"]),
-    ("apps/desktop/web/src/features/workspace/WorkspacePanel.tsx", ["catalogue.workspace.workingOnTitle", "catalogue.workspace.offlineNotice", "workspaceLocks", "workspace-lock-banner"]),
+    ("apps/desktop/web/src/features/workspace/WorkspacePanel.tsx", ["catalogue.workspace.workingOnTitle", "catalogue.workspace.offlineNotice", "workspaceLocks", "workspace-lock-banner", "catalogue.workspace.openInFreecad", "WORKSPACE_REFRESH_INTERVAL_MS"]),
     ("apps/desktop/web/src/lib/workingOn.ts", ["working-on", "connectionKey", "removeWorkingOn"]),
     ("apps/desktop/web/src/shell/CheckinDialog.tsx", ["catalogue.workspace.checkinMessageLabel", "ErrorMessage", "textarea"]),
     ("apps/desktop/web/src/lib/checkinMessage.ts", ["4096", "CHECKIN_MESSAGE_TAB_SPACES"]),

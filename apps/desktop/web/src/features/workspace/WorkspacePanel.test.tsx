@@ -492,11 +492,11 @@ describe("WorkspacePanel repository checkout and locks", () => {
     expect(window.localStorage.getItem(WORKING_ON_STORAGE_KEY)).toBeNull();
   });
 
-  it("shows repository mismatch errors, opens files in CAD, and manages CAD settings", async () => {
+  it("opens workspace files in FreeCAD and manages CAD settings", async () => {
     mockedLoad.mockResolvedValue(loadedResponse);
     renderPanel();
     expect(await screen.findByText("Checked out repository")).toBeInTheDocument();
-    fireEvent.click(screen.getAllByRole("button", { name: "Open in CAD" })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Open in FreeCAD" })[0]);
     await waitFor(() =>
       expect(mockedCadOpen).toHaveBeenCalledWith({ workspaceRoot: workspacePath, path: "parts/a.FCStd" }),
     );
@@ -618,6 +618,124 @@ describe("WorkspacePanel repository checkout and locks", () => {
     expect(await screen.findByText(/You are offline\. Local work is preserved/)).toBeInTheDocument();
     expect(screen.getByText("Offline")).toBeInTheDocument();
     expect(screen.queryByText("Available")).not.toBeInTheDocument();
+  });
+
+  it("auto-refreshes local changes on window focus without manual refresh", async () => {
+    mockedLoad.mockResolvedValue(loadedResponse);
+    renderPanel();
+    expect(await screen.findByText("Checked out repository")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Local changes" })).not.toBeInTheDocument();
+    mockedLoad.mockResolvedValue({
+      ...loadedResponse,
+      changes: [
+        { action: "modify", path: "parts/a.FCStd", sha256: "c".repeat(64), sizeBytes: 10, writable: true },
+      ],
+    });
+    const callsBeforeFocus = mockedLoad.mock.calls.length;
+    fireEvent.focus(window);
+    await waitFor(() => expect(mockedLoad.mock.calls.length).toBeGreaterThan(callsBeforeFocus));
+    const changeList = await screen.findByRole("list", { name: "Local changes" });
+    expect(within(changeList).getByText("parts/a.FCStd")).toBeInTheDocument();
+  });
+
+  it("auto-refreshes local changes on the polling interval when a file is saved", async () => {
+    vi.useFakeTimers();
+    try {
+      mockedLoad.mockResolvedValue(loadedResponse);
+      renderPanel();
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(screen.getByText("Checked out repository")).toBeInTheDocument();
+      mockedLoad.mockResolvedValue({
+        ...loadedResponse,
+        changes: [
+          { action: "add", path: "notes/saved.txt", sha256: "e".repeat(64), sizeBytes: 5, writable: true },
+        ],
+      });
+      const callsBeforeTimer = mockedLoad.mock.calls.length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(mockedLoad.mock.calls.length).toBeGreaterThan(callsBeforeTimer);
+      expect(screen.getByText("notes/saved.txt")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps offline local refresh working while server actions stay paused", async () => {
+    mockedLoad.mockResolvedValue({
+      ...loadedResponse,
+      changes: [],
+    });
+    renderPanel({ online: false });
+    expect(await screen.findByText("Offline · checked out")).toBeInTheDocument();
+    expect(mockedLocks).not.toHaveBeenCalled();
+    expect(screen.queryByRole("list", { name: "Local changes" })).not.toBeInTheDocument();
+    mockedLoad.mockResolvedValue({
+      ...loadedResponse,
+      changes: [
+        { action: "add", path: "notes/offline-save.txt", sha256: "f".repeat(64), sizeBytes: 5, writable: true },
+      ],
+    });
+    fireEvent.focus(window);
+    const changeList = await screen.findByRole("list", { name: "Local changes" });
+    expect(within(changeList).getByText("notes/offline-save.txt")).toBeInTheDocument();
+    expect(mockedLocks).not.toHaveBeenCalled();
+    expect(mockedCheckout).not.toHaveBeenCalled();
+    expect(mockedHeartbeat).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Check in" })).toBeDisabled();
+    expect(screen.getByText("Offline · checked out")).toBeInTheDocument();
+  });
+
+  it("ignores auto-refresh after session expiry and shows clear FreeCAD errors", async () => {
+    mockedLoad.mockResolvedValue(loadedResponse);
+    const rendered = renderPanel();
+    expect(await screen.findByText("Checked out repository")).toBeInTheDocument();
+    rendered.rerender(
+      <WorkspacePanel connection={connection} authenticated={false} currentUsername="alice" repositoryScope={repositoryScope} defaultWorkspaceFolder={folder} />,
+    );
+    const callsBeforeFocus = mockedLoad.mock.calls.length;
+    fireEvent.focus(window);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mockedLoad.mock.calls.length).toBe(callsBeforeFocus);
+    rendered.unmount();
+
+    renderPanel();
+    expect(await screen.findByText("Checked out repository")).toBeInTheDocument();
+    mockedCadOpen.mockRejectedValueOnce({
+      code: "cad_application_not_configured",
+      message: "no CAD application configured",
+    });
+    fireEvent.click(screen.getAllByRole("button", { name: "Open in FreeCAD" })[0]);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "FreeCAD is not configured. Set the FreeCAD executable in Settings.",
+    );
+    mockedCadOpen.mockRejectedValueOnce({
+      code: "freecad_not_found",
+      message: "missing",
+    });
+    fireEvent.click(screen.getAllByRole("button", { name: "Open in FreeCAD" })[0]);
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "FreeCAD was not found at the configured path. Choose the FreeCAD executable again in Settings.",
+      ),
+    );
+    mockedCadOpen.mockRejectedValueOnce({
+      code: "workspace_file_not_checked_out",
+      message: "missing file",
+    });
+    fireEvent.click(screen.getAllByRole("button", { name: "Open in FreeCAD" })[0]);
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "This file is not available in the local workspace and cannot be opened.",
+      ),
+    );
   });
 
 });

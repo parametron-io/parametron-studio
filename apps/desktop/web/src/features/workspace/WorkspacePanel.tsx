@@ -33,6 +33,7 @@ import "./workspace.css";
 
 const DEFAULT_WORKSPACE_ROOT = "~/Parametron";
 export const WORKSPACE_HEARTBEAT_INTERVAL_MS = 60_000;
+export const WORKSPACE_REFRESH_INTERVAL_MS = 1_000;
 
 interface WorkspaceErrorView {
   code: string;
@@ -97,13 +98,19 @@ function describeWorkspaceError(error: unknown, fallback: string): WorkspaceErro
       message = "Your PDM session is not valid. Sign in again to continue.";
       break;
     case "cad_application_not_configured":
-      message = "No CAD application is configured for this file extension and OS. Update CAD settings.";
+      message = "FreeCAD is not configured. Set the FreeCAD executable in Settings.";
+      break;
+    case "freecad_not_found":
+      message = "FreeCAD was not found at the configured path. Choose the FreeCAD executable again in Settings.";
       break;
     case "cad_application_not_found":
-      message = "The configured CAD application executable was not found.";
+      message = "The configured FreeCAD executable was not found. Check the FreeCAD location in Settings.";
       break;
     case "cad_application_not_executable":
-      message = "The configured CAD application is not executable.";
+      message = "The configured FreeCAD executable cannot be run. Check the FreeCAD location in Settings.";
+      break;
+    case "workspace_file_not_checked_out":
+      message = "This file is not available in the local workspace and cannot be opened.";
       break;
     case "cad_config_invalid":
     case "invalid_cad_command":
@@ -111,7 +118,7 @@ function describeWorkspaceError(error: unknown, fallback: string): WorkspaceErro
       message = "The CAD launch configuration is invalid.";
       break;
     case "cad_launch_failed":
-      message = "The local CAD application could not be launched.";
+      message = "FreeCAD could not be opened.";
       break;
     case "cad_config_io_failed":
     case "cad_config_home_unavailable":
@@ -195,6 +202,7 @@ export function WorkspacePanel({
   const workspacePathRef = useRef(workspacePath);
   const loadRequestIdRef = useRef(0);
   const heartbeatInFlightRef = useRef(false);
+  const busyRef = useRef(busy);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -218,6 +226,9 @@ export function WorkspacePanel({
   useLayoutEffect(() => {
     workspacePathRef.current = workspacePath;
   }, [workspacePath]);
+  useLayoutEffect(() => {
+    busyRef.current = busy;
+  }, [busy]);
 
   useEffect(() => {
     setCheckoutOpen(false);
@@ -300,11 +311,6 @@ export function WorkspacePanel({
       return;
     }
     void loadLocks(connection, identityRef.current);
-    const onFocus = () => {
-      if (onlineRef.current) void loadLocks(connectionRef.current, identityRef.current);
-    };
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authenticated, online, repoId, connection, repositoryScope]);
 
@@ -352,6 +358,38 @@ export function WorkspacePanel({
     }, WORKSPACE_HEARTBEAT_INTERVAL_MS);
     return () => window.clearInterval(timer);
   }, [authenticated, online, connection, snapshot?.exists, snapshot?.metadata?.lockGroupId, workspacePath]);
+
+  useEffect(() => {
+    if (!authenticated || !repositoryScope || !workspacePath) return;
+    const refreshFromDisk = () => {
+      if (!authenticatedRef.current || busyRef.current) return;
+      void refreshLocalWorkspace(
+        workspacePathRef.current,
+        identityRef.current,
+        connectionRef.current.baseUrl,
+      );
+    };
+    const onFocusOrVisible = () => {
+      refreshFromDisk();
+      if (onlineRef.current) {
+        void loadLocks(connectionRef.current, identityRef.current);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") onFocusOrVisible();
+    };
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onVisibility);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "hidden") refreshFromDisk();
+    }, WORKSPACE_REFRESH_INTERVAL_MS);
+    return () => {
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authenticated, repositoryScope, workspacePath]);
 
   const metadata: WorkspaceMetadataIpc | null = snapshot?.exists ? (snapshot.metadata ?? null) : null;
   const changes = snapshot?.exists ? snapshot.changes : [];
@@ -832,7 +870,7 @@ export function WorkspacePanel({
                         disabled={busy || cadBusyPath === file.path}
                         onClick={() => void openInCad(file.path)}
                       >
-                        {catalogue.workspace.openInCad}
+                        {catalogue.workspace.openInFreecad}
                       </button>
                     </li>
                   ))}
