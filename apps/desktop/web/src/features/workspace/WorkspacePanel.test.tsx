@@ -213,7 +213,7 @@ describe("WorkspacePanel checkout, check-in, and lock workflows", () => {
     vi.mocked(workspaceCleanupMetadata).mockResolvedValue({ removed: true });
   });
 
-  it("checks out repository paths with the selected scope and persists workspace folder", async () => {
+  it("checks out repository paths with the selected scope", async () => {
     render(<WorkspacePanel connection={connection} authenticated />);
     await screen.findByRole("option", { name: "part" });
     fireEvent.change(screen.getByLabelText("Workspace folder"), { target: { value: root } });
@@ -241,7 +241,20 @@ describe("WorkspacePanel checkout, check-in, and lock workflows", () => {
     expect(screen.getByText("parts/a.FCStd")).toBeInTheDocument();
     expect(screen.getAllByText("library/bolt.FCStd").length).toBeGreaterThan(0);
     expect(screen.getByText("read-only")).toBeInTheDocument();
-    expect(window.localStorage.getItem("parametron-studio:workspace-root")).toBe(root);
+  });
+
+  it("uses the default workspace folder provided by settings", () => {
+    render(
+      <WorkspacePanel
+        connection={connection}
+        authenticated
+        defaultWorkspaceFolder="/tmp/parametron-settings-folder"
+      />,
+    );
+    expect(screen.getByLabelText("Workspace folder")).toHaveValue(
+      "/tmp/parametron-settings-folder",
+    );
+    expect(window.localStorage.getItem("parametron-studio:workspace-root")).toBeNull();
   });
 
   it("supports append, check-in, heartbeat, transfer, release, and metadata cleanup", async () => {

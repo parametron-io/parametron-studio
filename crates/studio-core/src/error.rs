@@ -12,6 +12,7 @@ use crate::config::ConfigError;
 pub enum TransportErrorKind {
     Timeout,
     Connect,
+    Certificate,
     Redirect,
     Protocol,
     Other,
@@ -23,6 +24,7 @@ impl TransportErrorKind {
         match self {
             Self::Timeout => "request_timeout",
             Self::Connect => "connect_failed",
+            Self::Certificate => "certificate_error",
             Self::Redirect => "redirect_rejected",
             Self::Protocol => "transport_protocol_error",
             Self::Other => "transport_error",

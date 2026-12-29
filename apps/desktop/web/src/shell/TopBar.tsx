@@ -26,6 +26,7 @@ const STATUS_LABELS: Record<ServerStatus, string> = {
   offline: catalogue.server.offline,
   signed_out: catalogue.server.signedOut,
   session_expired: catalogue.server.sessionExpired,
+  server_problem: catalogue.server.serverProblem,
 };
 
 function initials(username: string): string {

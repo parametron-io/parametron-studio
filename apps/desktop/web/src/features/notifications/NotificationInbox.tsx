@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { describeNotificationError, type NotificationErrorView } from "../../lib/notificationErrors";
+import { reportSessionError } from "../../lib/requestStatus";
 import { showToast } from "../../lib/toast";
 import type { AuthConnectionRequest, NotificationStreamStateKind } from "../../lib/ipc";
 import { onStudioEvent } from "../../lib/ipc";
@@ -135,6 +136,7 @@ export function NotificationInbox({
         if (!active) {
           return;
         }
+        reportSessionError(listError);
         setNotifications([]);
         setLoading(false);
         setError(describeNotificationError(listError, "Notifications could not be loaded."));
@@ -225,6 +227,7 @@ export function NotificationInbox({
       );
       onUnreadCountChange?.(Math.max(0, unreadCount - 1), unreadCountCapped);
     } catch (markError: unknown) {
+      reportSessionError(markError);
       setError(describeNotificationError(markError, "Notification could not be marked read."));
     } finally {
       setBusyId(null);
@@ -241,6 +244,7 @@ export function NotificationInbox({
       );
       onUnreadCountChange?.(0, false);
     } catch (markError: unknown) {
+      reportSessionError(markError);
       setError(describeNotificationError(markError, "Notifications could not be marked read."));
     } finally {
       setMarkingAll(false);

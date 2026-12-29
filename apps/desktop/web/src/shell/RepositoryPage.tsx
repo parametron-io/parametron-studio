@@ -14,6 +14,7 @@ export interface RepositoryPageProps {
   project: BrowseProject;
   repository: BrowseRepository;
   section: RepositorySection;
+  defaultWorkspaceFolder?: string;
   onSectionChange: (section: RepositorySection) => void;
 }
 
@@ -23,6 +24,7 @@ export function RepositoryPage({
   project,
   repository,
   section,
+  defaultWorkspaceFolder,
   onSectionChange,
 }: RepositoryPageProps) {
   const browserScope = useMemo(() => ({ project, repository }), [project, repository]);
@@ -84,6 +86,7 @@ export function RepositoryPage({
             connection={connection}
             authenticated={authenticated}
             repositoryScope={repositoryScope}
+            defaultWorkspaceFolder={defaultWorkspaceFolder}
           />
         )}
         {section === "work_items" && (

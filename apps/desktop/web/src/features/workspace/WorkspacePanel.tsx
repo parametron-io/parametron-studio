@@ -10,7 +10,7 @@ import {
 import { cadConfigGet, cadConfigSave, cadOpenWorkspaceFile } from "../../lib/cad";
 import { reportFrontendError } from "../../lib/diagnostics";
 import type { AuthConnectionRequest } from "../../lib/ipc";
-import { reportNetworkError } from "../../lib/requestStatus";
+import { reportNetworkError, reportSessionError } from "../../lib/requestStatus";
 import {
   workspaceAppend,
   workspaceCheckin,
@@ -28,20 +28,11 @@ import {
 import { catalogue } from "../../ui";
 import "./workspace.css";
 
-const WORKSPACE_ROOT_STORAGE_KEY = "parametron-studio:workspace-root";
-const DEFAULT_WORKSPACE_ROOT = "~/ParametronWorkspace";
+const DEFAULT_WORKSPACE_ROOT = "~/Parametron";
 
 interface WorkspaceErrorView {
   code: string;
   message: string;
-}
-
-function loadWorkspaceRoot(): string {
-  try {
-    return window.localStorage.getItem(WORKSPACE_ROOT_STORAGE_KEY) || DEFAULT_WORKSPACE_ROOT;
-  } catch {
-    return DEFAULT_WORKSPACE_ROOT;
-  }
 }
 
 function parsePaths(raw: string): string[] {
@@ -54,6 +45,7 @@ function parsePaths(raw: string): string[] {
 function describeWorkspaceError(error: unknown, fallback: string): WorkspaceErrorView {
   reportFrontendError("workspace", error);
   reportNetworkError(error);
+  reportSessionError(error);
   let code = "unknown";
   let message = error instanceof Error ? error.message : fallback;
   if (typeof error === "object" && error !== null) {
@@ -166,10 +158,18 @@ export interface WorkspacePanelProps {
     projectSlug: string;
     repository: BrowseRepository;
   };
+  defaultWorkspaceFolder?: string;
 }
 
-export function WorkspacePanel({ connection, authenticated, repositoryScope }: WorkspacePanelProps) {
-  const [workspaceRoot, setWorkspaceRoot] = useState<string>(() => loadWorkspaceRoot());
+export function WorkspacePanel({
+  connection,
+  authenticated,
+  repositoryScope,
+  defaultWorkspaceFolder,
+}: WorkspacePanelProps) {
+  const [workspaceRoot, setWorkspaceRoot] = useState<string>(
+    defaultWorkspaceFolder || DEFAULT_WORKSPACE_ROOT,
+  );
   const [loadedWorkspaceRoot, setLoadedWorkspaceRoot] = useState("");
   const loadRequestIdRef = useRef(0);
   const [projects, setProjects] = useState<BrowseProject[]>([]);
@@ -198,14 +198,6 @@ export function WorkspacePanel({ connection, authenticated, repositoryScope }: W
   const [cadConfigBusy, setCadConfigBusy] = useState(false);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(WORKSPACE_ROOT_STORAGE_KEY, workspaceRoot);
-    } catch {
-      // Workspace folder selection is non-secret and best-effort.
-    }
-  }, [workspaceRoot]);
-
-  useEffect(() => {
     if (!authenticated || !connection.baseUrl || repositoryScope) {
       setProjects([]);
       return;
@@ -223,7 +215,8 @@ export function WorkspacePanel({ connection, authenticated, repositoryScope }: W
             : (response.projects[0]?.slug ?? ""),
         );
       })
-      .catch(() => {
+      .catch((error: unknown) => {
+        reportSessionError(error);
         if (active) {
           setProjects([]);
         }
@@ -260,7 +253,8 @@ export function WorkspacePanel({ connection, authenticated, repositoryScope }: W
           return chosen;
         });
       })
-      .catch(() => {
+      .catch((error: unknown) => {
+        reportSessionError(error);
         if (active) {
           setRepositories([]);
         }
@@ -311,6 +305,7 @@ export function WorkspacePanel({ connection, authenticated, repositoryScope }: W
       if (requestId !== loadRequestIdRef.current) {
         return;
       }
+      reportSessionError(loadError);
       setError(describeWorkspaceError(loadError, "Workspace metadata could not be loaded."));
     }
   };
@@ -325,6 +320,7 @@ export function WorkspacePanel({ connection, authenticated, repositoryScope }: W
     try {
       await action();
     } catch (actionError: unknown) {
+      reportSessionError(actionError);
       setError(describeWorkspaceError(actionError, "Workspace operation failed."));
     } finally {
       setBusy(false);

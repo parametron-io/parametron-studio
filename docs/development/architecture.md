@@ -55,8 +55,9 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   `EmptyState`/`ErrorMessage` primitives. The top-bar shell provides a
   Projects / project / repository breadcrumb, back button + keyboard/mouse/
   `popstate` history navigation, reserved search slot, PDM connection status
-  (connected/offline/session expired), notifications unread badge, Settings
-  (connection/login/diagnostics), and profile Dialog (user, theme, sign out).
+  (checking/connected/offline/signed out/session expired/server problem),
+  notifications unread badge, Settings
+  (connection/work folder/FreeCAD/diagnostics), and profile Dialog (user, theme, sign out).
   Existing browser, workspace, and work-item/PR features live as scoped tabs in
   `RepositoryPage` without repeating project/repository selectors. The shell provides
   semantic navigation with `aria-current`, back keyboard/mouse history, skip

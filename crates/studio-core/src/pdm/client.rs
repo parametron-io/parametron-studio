@@ -1619,9 +1619,34 @@ fn repo_path(repo_id: i64) -> String {
     format!("/api/v1/repos/{repo_id}")
 }
 
+fn certificate_error_text(text: &str) -> bool {
+    let lowered = text.to_ascii_lowercase();
+    lowered.contains("certificate")
+        || lowered.contains("unknownissuer")
+        || lowered.contains("certnotvalid")
+        || lowered.contains("invalid peer certificate")
+        || lowered.contains("handshake failure")
+}
+
+fn is_certificate_error(error: &reqwest::Error) -> bool {
+    if certificate_error_text(&error.to_string()) {
+        return true;
+    }
+    let mut source = std::error::Error::source(error);
+    while let Some(current) = source {
+        if certificate_error_text(&current.to_string()) {
+            return true;
+        }
+        source = current.source();
+    }
+    false
+}
+
 fn reqwest_error_kind(error: &reqwest::Error) -> TransportErrorKind {
     if error.is_timeout() {
         TransportErrorKind::Timeout
+    } else if is_certificate_error(error) {
+        TransportErrorKind::Certificate
     } else if error.is_connect() {
         TransportErrorKind::Connect
     } else if error.is_redirect() {
@@ -1639,5 +1664,21 @@ fn map_reqwest_error(error: reqwest::Error) -> PdmError {
         kind,
         status: error.status().map(|status| status.as_u16()),
         retryable: kind.retryable(),
+    }
+}
+
+#[cfg(test)]
+mod certificate_classification_tests {
+    use super::certificate_error_text;
+
+    #[test]
+    fn recognizes_certificate_failures_without_matching_plain_connect_errors() {
+        assert!(certificate_error_text(
+            "invalid peer certificate: UnknownIssuer"
+        ));
+        assert!(certificate_error_text("certificate verify failed"));
+        assert!(!certificate_error_text(
+            "tcp connect error: Connection refused"
+        ));
     }
 }

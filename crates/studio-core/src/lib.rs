@@ -13,9 +13,11 @@ pub mod config;
 pub mod credentials;
 pub mod diagnostics;
 pub mod error;
+pub mod freecad_discovery;
 pub mod notifications;
 pub mod pdm;
 pub mod session;
+pub mod settings;
 pub mod workflow;
 pub mod workspace;
 
@@ -30,9 +32,10 @@ pub use cache::{
     DEFAULT_CACHE_MAX_BYTES, DEFAULT_TEMP_MAX_AGE,
 };
 pub use cad_launch::{
-    cad_config_path_in_home, default_cad_config_path, CadApplicationConfig, CadCommandConfig,
-    CadLaunchConfig, CadLaunchError, CadLaunchOutcome, CadLaunchService,
-    ALLOWED_CHILD_ENVIRONMENT_KEYS,
+    cad_config_path_in_home, current_cad_platform, default_cad_config_path,
+    remove_freecad_executable, save_freecad_executable, validate_freecad_executable_input,
+    CadApplicationConfig, CadCommandConfig, CadLaunchConfig, CadLaunchError, CadLaunchOutcome,
+    CadLaunchService, ALLOWED_CHILD_ENVIRONMENT_KEYS,
 };
 pub use config::{ConfigError, PdmClientConfig, PdmClientConfigBuilder};
 pub use credentials::{
@@ -44,6 +47,9 @@ pub use diagnostics::{
     DiagnosticEntry, DiagnosticsError, DiagnosticsExport, DiagnosticsLog,
 };
 pub use error::{ApiErrorBody, ApiErrorEnvelope, PdmError, TransportErrorKind};
+pub use freecad_discovery::{
+    discover_freecad_executable, search_freecad_executable, FreecadSearch,
+};
 pub use notifications::{
     NotificationError, NotificationList, NotificationService, NotificationStreamEvent,
     NotificationStreamOptions, UnreadCount, DEFAULT_NOTIFICATION_RECONNECT_BASE_DELAY,
@@ -53,6 +59,12 @@ pub use pdm::PdmClient;
 pub use session::{
     credential_store_key, AuthApiToken, AuthError, AuthManager, AuthStatus, AuthStatusReason,
     AuthTokenKind,
+};
+pub use settings::{
+    corrupt_backup_path, default_settings_path, home_directory, resolve_workspace_folder,
+    settings_path_in_home, validate_workspace_folder, LegacySettings, SettingsError, SettingsLoad,
+    SettingsMigration, StudioSettings, DEFAULT_SERVER_URL, DEFAULT_WORKSPACE_FOLDER,
+    SETTINGS_VERSION,
 };
 pub use workflow::{
     AttachmentDownloadView, AttachmentUploadOutcome, PullRequestDetail, WorkItemDetail,

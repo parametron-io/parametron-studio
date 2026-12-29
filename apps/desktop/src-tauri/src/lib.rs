@@ -8,13 +8,15 @@ use studio_core::pdm::model::{
     WorkItemQuery, WorkItemRelation, WorkItemReview,
 };
 use studio_core::{
-    default_diagnostics_export_path, AuthError, AuthManager, AuthStatus, AuthStatusReason,
-    AuthTokenKind, BrowseError, BrowseService, CacheConfig, CadApplicationConfig, CadCommandConfig,
-    CadLaunchConfig, CadLaunchError, CadLaunchService, ContentCache, CredentialStore,
-    DiagnosticEntry, DiagnosticsLog, MaterializeStatus, NotificationError, NotificationService,
+    current_cad_platform, default_diagnostics_export_path, discover_freecad_executable,
+    home_directory, settings_path_in_home, validate_freecad_executable_input, AuthError,
+    AuthManager, AuthStatus, AuthStatusReason, AuthTokenKind, BrowseError, BrowseService,
+    CacheConfig, CadApplicationConfig, CadCommandConfig, CadLaunchConfig, CadLaunchError,
+    CadLaunchService, ContentCache, CredentialStore, DiagnosticEntry, DiagnosticsLog,
+    LegacySettings, MaterializeStatus, NotificationError, NotificationService,
     NotificationStreamEvent, NotificationStreamOptions, OsKeychainCredentialStore, PdmClientConfig,
-    WorkflowError, WorkflowService, Workspace, WorkspaceCheckinOptions, WorkspaceError,
-    WorkspaceLabels, WorkspaceMetadata, WorkspaceService,
+    SettingsError, SettingsLoad, StudioSettings, WorkflowError, WorkflowService, Workspace,
+    WorkspaceCheckinOptions, WorkspaceError, WorkspaceLabels, WorkspaceMetadata, WorkspaceService,
 };
 use studio_ipc::{
     AttachmentDeleteRequest, AttachmentDownloadRequest, AttachmentDownloadResponse,
@@ -31,13 +33,15 @@ use studio_ipc::{
     BrowseTreeResponse, CadApplicationConfigIpc, CadCommandConfigIpc, CadConfigSaveRequest,
     CadLaunchConfigIpc, CadOpenWorkspaceFileRequest, CadOpenWorkspaceFileResponse,
     DiagnosticsEntriesResponse, DiagnosticsEntryIpc, DiagnosticsExportRequest,
-    DiagnosticsExportResponse, DiagnosticsRecordRequest, DiagnosticsRecordResponse, IpcError,
-    NotificationIpc, NotificationStreamStateKind, NotificationsListRequest,
-    NotificationsListResponse, NotificationsMarkReadRequest, NotificationsMarkReadResponse,
-    NotificationsStreamStartRequest, NotificationsStreamStartResponse,
-    NotificationsStreamStopResponse, PdmClientConfigSummary, PingRequest, PingResponse,
-    PullRequestDetailRequest, PullRequestDetailResponse, PullRequestReleaseRequest,
-    PullRequestReviewRequest, PullRequestsListRequest, PullRequestsListResponse, StudioEvent,
+    DiagnosticsExportResponse, DiagnosticsRecordRequest, DiagnosticsRecordResponse,
+    FreecadDiscoverResponse, IpcError, NotificationIpc, NotificationStreamStateKind,
+    NotificationsListRequest, NotificationsListResponse, NotificationsMarkReadRequest,
+    NotificationsMarkReadResponse, NotificationsStreamStartRequest,
+    NotificationsStreamStartResponse, NotificationsStreamStopResponse, PdmClientConfigSummary,
+    PingRequest, PingResponse, PullRequestDetailRequest, PullRequestDetailResponse,
+    PullRequestReleaseRequest, PullRequestReviewRequest, PullRequestsListRequest,
+    PullRequestsListResponse, SettingsLoadResponse, SettingsMigrateLegacyRequest,
+    SettingsMigrateLegacyResponse, SettingsSaveRequest, StudioEvent, StudioSettingsIpc,
     ValidatePdmConfigRequest, WorkItemAttachmentIpc, WorkItemCommentAddRequest, WorkItemCommentIpc,
     WorkItemCreateRequest, WorkItemDetailRequest, WorkItemDetailResponse, WorkItemIpc,
     WorkItemLinkedPathsResponse, WorkItemLinkedPathsSetRequest, WorkItemPatchRequest,
@@ -2155,6 +2159,172 @@ impl CadConfigState {
     }
 }
 
+/// Tauri-managed non-secret Studio settings state.
+#[derive(Clone)]
+pub(crate) struct SettingsState {
+    path: Option<std::path::PathBuf>,
+    home: Option<std::path::PathBuf>,
+}
+
+impl SettingsState {
+    fn open_default() -> Self {
+        let home = home_directory().ok();
+        let path = home.as_ref().map(settings_path_in_home);
+        Self { path, home }
+    }
+
+    #[cfg(test)]
+    fn at(path: std::path::PathBuf, home: std::path::PathBuf) -> Self {
+        Self {
+            path: Some(path),
+            home: Some(home),
+        }
+    }
+
+    fn path(&self) -> Result<&std::path::Path, IpcError> {
+        self.path.as_deref().ok_or_else(|| {
+            IpcError::new(
+                "settings_home_unavailable",
+                "home directory is unavailable for Studio settings",
+            )
+        })
+    }
+
+    fn home(&self) -> Result<&std::path::Path, IpcError> {
+        self.home.as_deref().ok_or_else(|| {
+            IpcError::new(
+                "settings_home_unavailable",
+                "home directory is unavailable for Studio settings",
+            )
+        })
+    }
+}
+
+fn map_settings_error(error: SettingsError) -> IpcError {
+    IpcError::new(error.code(), error.to_string())
+}
+
+fn map_settings_ipc(settings: &StudioSettings) -> StudioSettingsIpc {
+    StudioSettingsIpc {
+        version: settings.version,
+        server_url: settings.server_url.clone(),
+        allow_insecure_http: settings.allow_insecure_http,
+        workspace_folder: settings.workspace_folder.clone(),
+        setup_completed: settings.setup_completed,
+    }
+}
+
+fn map_settings_load(loaded: SettingsLoad) -> SettingsLoadResponse {
+    SettingsLoadResponse {
+        settings: map_settings_ipc(&loaded.settings),
+        damaged: loaded.damaged,
+        backup_path: loaded.backup_path,
+        warning: loaded.warning,
+    }
+}
+
+fn settings_load_impl(state: &SettingsState) -> Result<SettingsLoadResponse, IpcError> {
+    let path = state.path()?;
+    let loaded = StudioSettings::load(path).map_err(map_settings_error)?;
+    Ok(map_settings_load(loaded))
+}
+
+fn settings_save_impl(
+    state: &SettingsState,
+    cad_state: &CadConfigState,
+    request: SettingsSaveRequest,
+) -> Result<StudioSettingsIpc, IpcError> {
+    let path = state.path()?;
+    let home = state.home()?;
+    let settings = StudioSettings {
+        version: studio_core::SETTINGS_VERSION,
+        server_url: request.server_url,
+        allow_insecure_http: request.allow_insecure_http,
+        workspace_folder: request.workspace_folder,
+        setup_completed: request.setup_completed,
+    };
+    // Prepare and validate the CAD update in memory before writing settings
+    // so an invalid FreeCAD path never leaves a partially saved configuration.
+    let cad_update = match request.freecad_path.as_deref() {
+        Some(raw) => {
+            let trimmed = raw.trim();
+            let cad_path = cad_state.path()?;
+            let mut config = CadLaunchConfig::load(cad_path).map_err(map_cad_error)?;
+            let platform = current_cad_platform();
+            if trimmed.is_empty() {
+                config
+                    .remove_freecad_executable(platform)
+                    .map_err(map_cad_error)?;
+            } else {
+                validate_freecad_executable_input(trimmed).map_err(map_cad_error)?;
+                config
+                    .set_freecad_executable(trimmed, platform)
+                    .map_err(map_cad_error)?;
+            }
+            Some((cad_path.to_path_buf(), config))
+        }
+        None => None,
+    };
+    settings.validate(home).map_err(map_settings_error)?;
+    let saved = settings.save(path, home).map_err(map_settings_error)?;
+    if let Some((cad_path, config)) = cad_update {
+        config.save(&cad_path).map_err(map_cad_error)?;
+    }
+    Ok(map_settings_ipc(&saved))
+}
+
+fn settings_migrate_legacy_impl(
+    state: &SettingsState,
+    request: SettingsMigrateLegacyRequest,
+) -> Result<SettingsMigrateLegacyResponse, IpcError> {
+    let path = state.path()?;
+    let home = state.home()?;
+    let legacy = LegacySettings {
+        server_url: request.server_url,
+        allow_insecure_http: request.allow_insecure_http,
+        workspace_folder: request.workspace_folder,
+    };
+    let migration =
+        StudioSettings::migrate_legacy(path, home, &legacy).map_err(map_settings_error)?;
+    Ok(SettingsMigrateLegacyResponse {
+        settings: map_settings_ipc(&migration.settings),
+        migrated: migration.migrated,
+    })
+}
+
+fn settings_discover_freecad_impl() -> FreecadDiscoverResponse {
+    FreecadDiscoverResponse {
+        path: discover_freecad_executable().map(|path| path.to_string_lossy().to_string()),
+    }
+}
+
+#[tauri::command]
+fn settings_load(state: tauri::State<'_, SettingsState>) -> Result<SettingsLoadResponse, IpcError> {
+    settings_load_impl(&state)
+}
+
+#[tauri::command]
+fn settings_save(
+    state: tauri::State<'_, SettingsState>,
+    cad_state: tauri::State<'_, CadConfigState>,
+    request: SettingsSaveRequest,
+) -> Result<StudioSettingsIpc, IpcError> {
+    settings_save_impl(&state, &cad_state, request)
+}
+
+#[tauri::command]
+fn settings_migrate_legacy(
+    state: tauri::State<'_, SettingsState>,
+    request: SettingsMigrateLegacyRequest,
+) -> Result<SettingsMigrateLegacyResponse, IpcError> {
+    settings_migrate_legacy_impl(&state, request)
+}
+
+#[tauri::command]
+fn settings_discover_freecad() -> FreecadDiscoverResponse {
+    settings_discover_freecad_impl()
+}
+
 fn map_cad_error(error: CadLaunchError) -> IpcError {
     IpcError::new(error.code(), error.to_string())
 }
@@ -2429,10 +2599,12 @@ pub fn run() {
     let diagnostics_state = DiagnosticsState::default();
     install_diagnostics_panic_hook(diagnostics_state.clone());
     if let Err(error) = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(diagnostics_state)
         .manage(AuthState::os_keychain())
         .manage(CacheState::open_default())
         .manage(NotificationState::default())
+        .manage(SettingsState::open_default())
         .manage(CadConfigState::open_default())
         .invoke_handler(tauri::generate_handler![
             ping,
@@ -2485,6 +2657,10 @@ pub fn run() {
             cad_config_get,
             cad_config_save,
             cad_open_workspace_file,
+            settings_load,
+            settings_save,
+            settings_migrate_legacy,
+            settings_discover_freecad,
             diagnostics_record,
             diagnostics_entries,
             diagnostics_export
@@ -3080,6 +3256,180 @@ mod tests {
         .expect_err("relative workspace");
         assert_eq!(relative.code, "workspace_path_must_be_absolute");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn settings_commands_save_migrate_damaged_and_preserve_freecad_apps() {
+        let root = std::env::temp_dir().join(format!(
+            "parametron-studio-desktop-settings-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let home = root.join("home");
+        std::fs::create_dir_all(&home).expect("home");
+        let settings_path = home.join(".parametron/studio/settings.json");
+        let settings_state = SettingsState::at(settings_path.clone(), home.clone());
+        let cad_state = CadConfigState::at(root.join("cad-apps.json"));
+
+        let initial = settings_load_impl(&settings_state).expect("initial load");
+        assert!(!initial.damaged);
+        assert!(!initial.settings.setup_completed);
+        assert_eq!(initial.settings.workspace_folder, "~/Parametron");
+
+        let migrated = settings_migrate_legacy_impl(
+            &settings_state,
+            SettingsMigrateLegacyRequest {
+                server_url: Some("https://pdm.example.test".to_string()),
+                allow_insecure_http: false,
+                workspace_folder: Some("~/Parametron".to_string()),
+            },
+        )
+        .expect("migrate");
+        assert!(migrated.migrated);
+        assert!(migrated.settings.setup_completed);
+        assert_eq!(migrated.settings.server_url, "https://pdm.example.test");
+
+        let existing_cad = CadLaunchConfigIpc {
+            version: 1,
+            applications: vec![
+                CadApplicationConfigIpc {
+                    id: "freecad".to_string(),
+                    name: "FreeCAD".to_string(),
+                    extensions: vec!["fcstd".to_string()],
+                    platforms: std::collections::BTreeMap::from([
+                        (
+                            "linux".to_string(),
+                            CadCommandConfigIpc {
+                                command: "/usr/bin/freecad".to_string(),
+                                args: vec!["{file}".to_string()],
+                            },
+                        ),
+                        (
+                            "windows".to_string(),
+                            CadCommandConfigIpc {
+                                command: "C:/Old/FreeCAD.exe".to_string(),
+                                args: vec!["{file}".to_string()],
+                            },
+                        ),
+                    ]),
+                },
+                CadApplicationConfigIpc {
+                    id: "inkscape".to_string(),
+                    name: "Inkscape".to_string(),
+                    extensions: vec!["svg".to_string()],
+                    platforms: std::collections::BTreeMap::from([(
+                        "linux".to_string(),
+                        CadCommandConfigIpc {
+                            command: "/usr/bin/inkscape".to_string(),
+                            args: vec!["{file}".to_string()],
+                        },
+                    )]),
+                },
+            ],
+        };
+        cad_config_save_impl(
+            &cad_state,
+            CadConfigSaveRequest {
+                config: existing_cad,
+            },
+        )
+        .expect("seed cad apps");
+        let freecad_stub = root.join("freecad");
+        std::fs::write(&freecad_stub, b"stub").expect("freecad stub");
+        let freecad_stub_path = freecad_stub.to_string_lossy().to_string();
+        let saved = settings_save_impl(
+            &settings_state,
+            &cad_state,
+            SettingsSaveRequest {
+                server_url: "https://pdm.example.test".to_string(),
+                allow_insecure_http: false,
+                workspace_folder: "~/Parametron".to_string(),
+                setup_completed: true,
+                freecad_path: Some(freecad_stub_path.clone()),
+            },
+        )
+        .expect("save settings");
+        assert_eq!(saved.server_url, "https://pdm.example.test");
+        let cad = cad_config_get_impl(&cad_state).expect("cad config");
+        let freecad = cad
+            .applications
+            .iter()
+            .find(|application| application.id == "freecad")
+            .expect("freecad");
+        assert_eq!(
+            freecad.platforms["linux"].command,
+            freecad_stub_path.as_str()
+        );
+        assert_eq!(freecad.platforms["windows"].command, "C:/Old/FreeCAD.exe");
+        assert!(cad
+            .applications
+            .iter()
+            .any(|application| application.id == "inkscape"));
+        let raw = std::fs::read_to_string(&settings_path).expect("settings raw");
+        assert!(raw.contains("\"version\": 1"));
+        assert!(!raw.contains("password"));
+        assert!(!raw.contains("token"));
+        assert!(!raw.contains("freecad_stub"));
+
+        // An invalid absolute FreeCAD path must not partially update settings.
+        let missing_freecad = root.join("missing-freecad");
+        let error = settings_save_impl(
+            &settings_state,
+            &cad_state,
+            SettingsSaveRequest {
+                server_url: "https://other.example.test".to_string(),
+                allow_insecure_http: false,
+                workspace_folder: "~/Parametron".to_string(),
+                setup_completed: true,
+                freecad_path: Some(missing_freecad.to_string_lossy().to_string()),
+            },
+        )
+        .expect_err("missing freecad");
+        assert_eq!(error.code, "freecad_not_found");
+        assert_eq!(
+            settings_load_impl(&settings_state)
+                .expect("reload")
+                .settings
+                .server_url,
+            "https://pdm.example.test"
+        );
+
+        // Clearing the FreeCAD field removes only this platform's command.
+        settings_save_impl(
+            &settings_state,
+            &cad_state,
+            SettingsSaveRequest {
+                server_url: "https://pdm.example.test".to_string(),
+                allow_insecure_http: false,
+                workspace_folder: "~/Parametron".to_string(),
+                setup_completed: true,
+                freecad_path: Some(String::new()),
+            },
+        )
+        .expect("clear freecad");
+        let cleared = cad_config_get_impl(&cad_state).expect("cleared cad config");
+        let cleared_freecad = cleared
+            .applications
+            .iter()
+            .find(|application| application.id == "freecad")
+            .expect("freecad remains for windows");
+        assert!(!cleared_freecad.platforms.contains_key("linux"));
+        assert_eq!(
+            cleared_freecad.platforms["windows"].command,
+            "C:/Old/FreeCAD.exe"
+        );
+        assert!(cleared
+            .applications
+            .iter()
+            .any(|application| application.id == "inkscape"));
+
+        std::fs::write(&settings_path, b"{damaged").expect("corrupt");
+        let damaged = settings_load_impl(&settings_state).expect("damaged load");
+        assert!(damaged.damaged);
+        assert!(damaged.backup_path.is_some());
+        assert!(!damaged.settings.setup_completed);
+        assert!(damaged.warning.expect("warning").contains("damaged"));
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

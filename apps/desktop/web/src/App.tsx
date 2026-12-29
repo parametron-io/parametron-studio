@@ -1,5 +1,5 @@
-/* eslint-disable react-hooks/set-state-in-effect -- auth/notification/history effects synchronize async IPC and browser state. */
-import { useEffect, useRef, useState, type FormEvent } from "react";
+/* eslint-disable react-hooks/set-state-in-effect -- auth/settings/notification/history effects synchronize async IPC and browser state. */
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import { ToastHost } from "./components/ToastHost";
 import { NotificationInbox } from "./features/notifications/NotificationInbox";
@@ -15,12 +15,23 @@ import {
 } from "./lib/notifications";
 import {
   STUDIO_NETWORK_ERROR_EVENT,
+  STUDIO_SESSION_ERROR_EVENT,
+  errorCodeOf,
+  isCertificateError,
   isInvalidCredentialsError,
   isNetworkError,
   isSessionError,
   statusFromError,
   type ServerStatus,
 } from "./lib/requestStatus";
+import {
+  clearLegacyLocalStorageSettings,
+  readLegacyLocalStorageSettings,
+  settingsLoad,
+  settingsMigrateLegacy,
+  settingsSave,
+  type StudioSettingsIpc,
+} from "./lib/settings";
 import { showToast } from "./lib/toast";
 import {
   authLogin,
@@ -32,11 +43,13 @@ import {
   type AuthStatusResponse,
   type NotificationStreamStateKind,
 } from "./lib/ipc";
+import { FirstRunScreen, type FirstRunValues } from "./shell/FirstRunScreen";
 import { ProfileDialog } from "./shell/ProfileDialog";
 import { ProjectPage } from "./shell/ProjectPage";
 import { ProjectsPage } from "./shell/ProjectsPage";
 import { RepositoryPage } from "./shell/RepositoryPage";
-import { SettingsView } from "./shell/SettingsView";
+import { SettingsView, type SettingsValues } from "./shell/SettingsView";
+import { SignInScreen } from "./shell/SignInScreen";
 import { TopBar } from "./shell/TopBar";
 import {
   routeFromHistoryState,
@@ -44,60 +57,32 @@ import {
   type RepositorySection,
 } from "./shell/route";
 import { useTheme } from "./theme/useTheme";
-import { catalogue } from "./ui";
+import { Button, EmptyState, catalogue } from "./ui";
 import "./styles/fonts.css";
 import "./styles/tokens.css";
 import "./ui/ui.css";
 import "./App.css";
 import "./shell/shell.css";
 
-const CONNECTION_STORAGE_KEY = "parametron-studio:connection";
-const DEFAULT_CONNECTION: AuthConnectionRequest = {
-  baseUrl: "http://127.0.0.1:8080",
-  allowInsecureHttp: false,
-  requestTimeoutMs: 15000,
-};
-
-function loadConnection(): AuthConnectionRequest {
-  try {
-    const raw = window.localStorage.getItem(CONNECTION_STORAGE_KEY);
-    if (!raw) {
-      return DEFAULT_CONNECTION;
-    }
-    const parsed = JSON.parse(raw) as Partial<AuthConnectionRequest>;
-    return {
-      baseUrl: typeof parsed.baseUrl === "string" ? parsed.baseUrl : DEFAULT_CONNECTION.baseUrl,
-      allowInsecureHttp: Boolean(parsed.allowInsecureHttp),
-      requestTimeoutMs:
-        typeof parsed.requestTimeoutMs === "number"
-          ? parsed.requestTimeoutMs
-          : DEFAULT_CONNECTION.requestTimeoutMs,
-    };
-  } catch {
-    return DEFAULT_CONNECTION;
-  }
-}
-
-function saveConnection(connection: AuthConnectionRequest) {
-  try {
-    window.localStorage.setItem(CONNECTION_STORAGE_KEY, JSON.stringify(connection));
-  } catch {
-    // Connection settings are non-secret and persistence is best-effort.
-  }
-}
+const REQUEST_TIMEOUT_MS = 15000;
 
 function connectionError(error: unknown): string {
   if (typeof error === "object" && error !== null) {
     const candidate = error as { code?: unknown; message?: unknown };
     const code = typeof candidate.code === "string" ? candidate.code : "";
     const message =
-      typeof candidate.message === "string" ? candidate.message : "PDM connection failed.";
+      typeof candidate.message === "string" && candidate.message
+        ? candidate.message
+        : "PDM connection failed.";
     if (code === "insecure_http_rejected") {
       return "HTTPS is required unless insecure HTTP is explicitly enabled for this connection.";
     }
     return message;
   }
-  return error instanceof Error ? error.message : String(error);
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return error == null ? "PDM connection failed." : String(error);
 }
 
 function statusFromAuth(status: AuthStatusResponse): ServerStatus {
@@ -110,17 +95,48 @@ function statusFromAuth(status: AuthStatusResponse): ServerStatus {
   return "signed_out";
 }
 
+function StartupScreen({
+  loading,
+  error,
+  onRetry,
+}: {
+  loading: boolean;
+  error: string | null;
+  onRetry?: () => void;
+}) {
+  return (
+    <main className="studio-auth-screen" id="studio-main">
+      <section className="studio-auth-card">
+        {loading ? (
+          <p className="studio-status" role="status">
+            {catalogue.startup.loading}
+          </p>
+        ) : (
+          <EmptyState
+            title={catalogue.startup.errorTitle}
+            description={error ?? undefined}
+            action={onRetry ? <Button onClick={onRetry}>{catalogue.startup.retry}</Button> : undefined}
+          />
+        )}
+      </section>
+    </main>
+  );
+}
+
 export function App() {
   const { preference: themePreference, setPreference: setThemePreference } = useTheme();
   const [route, setRoute] = useState<AppRoute>(() =>
     routeFromHistoryState(typeof window === "undefined" ? null : window.history.state),
   );
-  const [connection, setConnection] = useState<AuthConnectionRequest>(() => loadConnection());
-  const [draftConnection, setDraftConnection] = useState<AuthConnectionRequest>(() =>
-    loadConnection(),
-  );
+  const [settings, setSettings] = useState<StudioSettingsIpc | null>(null);
+  const [settingsLoading, setSettingsLoading] = useState(true);
+  const [settingsLoadError, setSettingsLoadError] = useState<string | null>(null);
+  const [startupWarning, setStartupWarning] = useState<string | null>(null);
+  const [settingsReloadNonce, setSettingsReloadNonce] = useState(0);
   const [auth, setAuth] = useState<AuthStatusResponse | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authErrorCode, setAuthErrorCode] = useState("");
+  const [authChecked, setAuthChecked] = useState(false);
   const [serverStatus, setServerStatus] = useState<ServerStatus>("checking");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -133,18 +149,43 @@ export function App() {
   const [streamState, setStreamState] = useState<NotificationStreamStateKind>("stopped");
   const [streamRetryInMs, setStreamRetryInMs] = useState<number | undefined>(undefined);
   const [streamHeartbeatCount, setStreamHeartbeatCount] = useState(0);
+  const [sessionExpiredNotice, setSessionExpiredNotice] = useState(false);
+  const [suspendedShellKey, setSuspendedShellKey] = useState<string | null>(null);
+  const [activeIdentity, setActiveIdentity] = useState("signed-out");
   const [online, setOnline] = useState(() =>
     typeof navigator === "undefined" ? true : navigator.onLine,
   );
   const mainHeadingRef = useRef<HTMLHeadingElement>(null);
   const seenNotificationIdsRef = useRef<Set<number>>(new Set());
+
+  const connection = useMemo<AuthConnectionRequest>(
+    () => ({
+      baseUrl: settings?.serverUrl ?? "",
+      allowInsecureHttp: Boolean(settings?.allowInsecureHttp),
+      requestTimeoutMs: REQUEST_TIMEOUT_MS,
+    }),
+    [settings?.allowInsecureHttp, settings?.serverUrl],
+  );
+  const settingsReady = Boolean(settings?.setupCompleted);
   const authenticated = Boolean(auth?.authenticated);
-  const navigationContext = `${connection.baseUrl}|${
+  const currentUserIdentity =
     auth?.authenticated && auth.user
       ? `user:${auth.user.id}:${auth.user.username}`
-      : "signed-out"
-  }`;
+      : null;
+  const authenticatedShellKey = currentUserIdentity
+    ? `${connection.baseUrl}|${currentUserIdentity}`
+    : null;
+  const shellKey = authenticated && authenticatedShellKey
+    ? authenticatedShellKey
+    : suspendedShellKey && suspendedShellKey.startsWith(`${connection.baseUrl}|`)
+      ? suspendedShellKey
+      : null;
+  const navigationContext = `${connection.baseUrl}|${activeIdentity}`;
   const contextRef = useRef(navigationContext);
+  const connectionRef = useRef(connection);
+  const shellKeyRef = useRef<string | null>(shellKey);
+  const sessionValidationRef = useRef<{ key: string; promise: Promise<void> } | null>(null);
+  const mountedRef = useRef(true);
   const routeFocusKey =
     route.name === "repository"
       ? `repository:${route.repository.id}`
@@ -153,14 +194,131 @@ export function App() {
         : route.name;
 
   useEffect(() => {
-    contextRef.current = navigationContext;
-    if (typeof window !== "undefined") {
-      window.history.replaceState(
-        { studioRoute: { name: "projects" }, studioContextKey: navigationContext },
-        "",
-      );
+    let active = true;
+    async function init() {
+      setSettingsLoading(true);
+      setSettingsLoadError(null);
+      try {
+        const loaded = await settingsLoad();
+        if (!active) {
+          return;
+        }
+        let next = loaded.settings;
+        let warning = loaded.damaged
+          ? loaded.warning || catalogue.setup.damagedTitle
+          : null;
+        if (!next.setupCompleted && !loaded.damaged) {
+          const legacy = readLegacyLocalStorageSettings();
+          if (legacy) {
+            try {
+              const migration = await settingsMigrateLegacy(legacy);
+              if (!active) {
+                return;
+              }
+              next = migration.settings;
+              if (migration.migrated) {
+                clearLegacyLocalStorageSettings();
+              }
+            } catch (migrationError: unknown) {
+              if (!active) {
+                return;
+              }
+              warning = connectionError(migrationError);
+              reportFrontendError("settings-migrate", migrationError);
+            }
+          }
+        } else if (next.setupCompleted) {
+          clearLegacyLocalStorageSettings();
+        }
+        if (!active) {
+          return;
+        }
+        setStartupWarning(warning);
+        setSettings(next);
+        setSettingsLoading(false);
+      } catch (error: unknown) {
+        if (!active) {
+          return;
+        }
+        setSettingsLoadError(connectionError(error));
+        setSettingsLoading(false);
+      }
     }
-    setRoute({ name: "projects" });
+    void init();
+    return () => {
+      active = false;
+    };
+  }, [settingsReloadNonce]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    connectionRef.current = connection;
+  }, [connection]);
+
+  useEffect(() => {
+    shellKeyRef.current = shellKey;
+  }, [shellKey]);
+
+  useEffect(() => {
+    if (authenticated && authenticatedShellKey && suspendedShellKey) {
+      setSuspendedShellKey(null);
+    }
+  }, [authenticated, authenticatedShellKey, suspendedShellKey]);
+
+  useEffect(() => {
+    if (auth?.authenticated && auth.user) {
+      const next = `user:${auth.user.id}:${auth.user.username}`;
+      setActiveIdentity((previous) => (previous === next ? previous : next));
+    }
+  }, [auth]);
+
+  useEffect(() => {
+    if (!authenticated) {
+      setProfileOpen(false);
+    }
+  }, [authenticated]);
+
+  useEffect(() => {
+    const previousContext = contextRef.current;
+    contextRef.current = navigationContext;
+    const separator = navigationContext.lastIndexOf("|");
+    const previousSeparator = previousContext.lastIndexOf("|");
+    const nextBase = separator >= 0 ? navigationContext.slice(0, separator) : navigationContext;
+    const previousBase =
+      previousSeparator >= 0 ? previousContext.slice(0, previousSeparator) : previousContext;
+    const nextIdentity = separator >= 0 ? navigationContext.slice(separator + 1) : "signed-out";
+    const previousIdentity =
+      previousSeparator >= 0 ? previousContext.slice(previousSeparator + 1) : "signed-out";
+    const shouldResetToProjects =
+      previousContext !== navigationContext &&
+      (previousBase !== nextBase ||
+        (previousIdentity.startsWith("user:") &&
+          nextIdentity.startsWith("user:") &&
+          previousIdentity !== nextIdentity) ||
+        (previousIdentity.startsWith("user:") && nextIdentity === "signed-out"));
+    if (typeof window !== "undefined") {
+      if (shouldResetToProjects) {
+        window.history.replaceState(
+          { studioRoute: { name: "projects" }, studioContextKey: navigationContext },
+          "",
+        );
+        setRoute({ name: "projects" });
+      } else if (previousContext !== navigationContext) {
+        window.history.replaceState(
+          {
+            studioRoute: routeFromHistoryState(window.history.state),
+            studioContextKey: navigationContext,
+          },
+          "",
+        );
+      }
+    }
   }, [navigationContext]);
 
   useEffect(() => {
@@ -214,90 +372,67 @@ export function App() {
 
   useEffect(() => {
     mainHeadingRef.current?.focus({ preventScroll: true });
-  }, [routeFocusKey]);
+  }, [routeFocusKey, settingsReady]);
 
-  useEffect(() => {
-    const onOnline = () => {
-      setOnline(true);
-      if (authenticated && connection.baseUrl.trim()) {
-        void authValidateSession(connection)
-          .then((validated) => {
-            setAuth(validated);
-            setServerStatus(statusFromAuth(validated));
-          })
-          .catch((error: unknown) => {
-            if (isInvalidCredentialsError(error)) {
-              return;
-            }
-            const mapped = statusFromError(error);
-            if (mapped) {
-              setServerStatus(mapped);
-            }
-          });
-      }
-    };
-    const onOffline = () => {
-      setOnline(false);
-      setServerStatus("offline");
-    };
-    window.addEventListener("online", onOnline);
-    window.addEventListener("offline", onOffline);
-    return () => {
-      window.removeEventListener("online", onOnline);
-      window.removeEventListener("offline", onOffline);
-    };
-  }, [authenticated, connection]);
-
-  useEffect(() => {
-    const onNetworkError = () => setServerStatus("offline");
-    window.addEventListener(STUDIO_NETWORK_ERROR_EVENT, onNetworkError);
-    return () => {
-      window.removeEventListener(STUDIO_NETWORK_ERROR_EVENT, onNetworkError);
-    };
+  const suspendShellForSessionExpiry = useCallback((baseUrl: string, preserveKey: string | null) => {
+    setAuth({ authenticated: false, baseUrl, reason: "unauthorized" });
+    setAuthChecked(true);
+    setAuthError(null);
+    setAuthErrorCode("");
+    setServerStatus("session_expired");
+    setSessionExpiredNotice(true);
+    if (preserveKey && preserveKey.startsWith(`${baseUrl}|`)) {
+      setSuspendedShellKey(preserveKey);
+      shellKeyRef.current = preserveKey;
+    }
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    async function run() {
-      if (!connection.baseUrl.trim()) {
-        setAuth(null);
-        setAuthError(null);
-        setServerStatus("signed_out");
-        return;
-      }
-      setServerStatus("checking");
-      let local: AuthStatusResponse;
+  const validateSessionNow = useCallback(async (): Promise<void> => {
+    if (!settingsReady) {
+      return;
+    }
+    const capturedConnection = connectionRef.current;
+    if (!capturedConnection.baseUrl.trim()) {
+      return;
+    }
+    const validationKey = `${capturedConnection.baseUrl}|${capturedConnection.allowInsecureHttp}`;
+    if (sessionValidationRef.current && sessionValidationRef.current.key === validationKey) {
+      return sessionValidationRef.current.promise;
+    }
+    const preserveKey = shellKeyRef.current;
+    const record = { key: validationKey, promise: Promise.resolve() };
+    const task = (async () => {
       try {
-        local = await authStatus(connection);
-      } catch (error: unknown) {
-        if (!active) {
-          return;
-        }
-        setAuth(null);
-        setAuthError(connectionError(error));
-        setServerStatus(statusFromError(error) ?? "signed_out");
-        reportFrontendError("auth-status", error);
-        return;
-      }
-      if (!active) {
-        return;
-      }
-      setAuth(local);
-      setAuthError(null);
-      if (!local.authenticated) {
-        setServerStatus(statusFromAuth(local));
-        return;
-      }
-      try {
-        const validated = await authValidateSession(connection);
-        if (!active) {
+        const validated = await authValidateSession(capturedConnection);
+        if (
+          !mountedRef.current ||
+          connectionRef.current.baseUrl !== capturedConnection.baseUrl ||
+          connectionRef.current.allowInsecureHttp !== capturedConnection.allowInsecureHttp
+        ) {
           return;
         }
         setAuth(validated);
         setAuthError(null);
+        setAuthErrorCode("");
         setServerStatus(statusFromAuth(validated));
+        if (validated.authenticated) {
+          setSessionExpiredNotice(false);
+        } else if (validated.reason && validated.reason !== "logged_out") {
+          setSessionExpiredNotice(true);
+          if (preserveKey && preserveKey.startsWith(`${capturedConnection.baseUrl}|`)) {
+            setSuspendedShellKey(preserveKey);
+          }
+        }
       } catch (error: unknown) {
-        if (!active) {
+        if (
+          !mountedRef.current ||
+          connectionRef.current.baseUrl !== capturedConnection.baseUrl ||
+          connectionRef.current.allowInsecureHttp !== capturedConnection.allowInsecureHttp
+        ) {
+          return;
+        }
+        if (isSessionError(error)) {
+          suspendShellForSessionExpiry(capturedConnection.baseUrl, preserveKey);
           return;
         }
         if (isInvalidCredentialsError(error)) {
@@ -308,63 +443,146 @@ export function App() {
         if (mapped) {
           setServerStatus(mapped);
         }
+        if (isCertificateError(error)) {
+          setAuthErrorCode(errorCodeOf(error));
+        }
         if (!isNetworkError(error)) {
           reportFrontendError("auth-validate", error);
         }
       }
+    })().finally(() => {
+      if (sessionValidationRef.current === record) {
+        sessionValidationRef.current = null;
+      }
+    });
+    record.promise = task;
+    sessionValidationRef.current = record;
+    return task;
+  }, [settingsReady, suspendShellForSessionExpiry]);
+
+  useEffect(() => {
+    const onOnline = () => {
+      setOnline(true);
+      if (settingsReady && authenticated && connection.baseUrl.trim()) {
+        void validateSessionNow();
+      }
+    };
+    const onOffline = () => {
+      setOnline(false);
+      if (settingsReady) {
+        setServerStatus("offline");
+      }
+    };
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, [authenticated, connection.baseUrl, settingsReady, validateSessionNow]);
+
+  useEffect(() => {
+    if (!settingsReady) {
+      return;
+    }
+    const onSessionError = () => {
+      void validateSessionNow();
+    };
+    window.addEventListener(STUDIO_SESSION_ERROR_EVENT, onSessionError);
+    return () => {
+      window.removeEventListener(STUDIO_SESSION_ERROR_EVENT, onSessionError);
+    };
+  }, [settingsReady, validateSessionNow]);
+
+  useEffect(() => {
+    const onNetworkError = () => {
+      if (settingsReady) {
+        setServerStatus("offline");
+      }
+    };
+    window.addEventListener(STUDIO_NETWORK_ERROR_EVENT, onNetworkError);
+    return () => {
+      window.removeEventListener(STUDIO_NETWORK_ERROR_EVENT, onNetworkError);
+    };
+  }, [settingsReady]);
+
+  useEffect(() => {
+    let active = true;
+    if (!settingsReady) {
+      setAuth(null);
+      setAuthChecked(false);
+      return;
+    }
+    setAuth(null);
+    setAuthChecked(false);
+    setServerStatus("checking");
+    async function run() {
+      let local: AuthStatusResponse;
+      try {
+        local = await authStatus(connection);
+      } catch (error: unknown) {
+        if (!active) {
+          return;
+        }
+        const code = errorCodeOf(error);
+        setAuth(null);
+        setAuthChecked(true);
+        setAuthError(connectionError(error));
+        setAuthErrorCode(code);
+        setServerStatus(statusFromError(error) ?? "signed_out");
+        reportFrontendError("auth-status", error);
+        return;
+      }
+      if (!active) {
+        return;
+      }
+      setAuth(local);
+      setAuthError(null);
+      setAuthErrorCode("");
+      setAuthChecked(true);
+      if (!local.authenticated) {
+        setServerStatus(statusFromAuth(local));
+        if (local.reason && local.reason !== "logged_out") {
+          setSessionExpiredNotice(true);
+        }
+        return;
+      }
+      await validateSessionNow();
     }
     void run();
     return () => {
       active = false;
     };
-  }, [connection]);
+  }, [connection, settingsReady, validateSessionNow]);
 
   useEffect(() => {
-    if (!authenticated || !connection.baseUrl.trim()) {
+    if (!settingsReady || !authenticated || !connection.baseUrl.trim()) {
       return;
     }
-    let active = true;
-    const check = async () => {
-      try {
-        const validated = await authValidateSession(connection);
-        if (!active) {
-          return;
-        }
-        setAuth(validated);
-        setAuthError(null);
-        setServerStatus(statusFromAuth(validated));
-      } catch (error: unknown) {
-        if (!active || isInvalidCredentialsError(error)) {
-          return;
-        }
-        const mapped = statusFromError(error);
-        if (mapped) {
-          setServerStatus(mapped);
-        }
-      }
-    };
     const interval = window.setInterval(() => {
-      void check();
+      void validateSessionNow();
     }, 60000);
     const onFocus = () => {
-      void check();
+      void validateSessionNow();
     };
     const onVisibility = () => {
       if (document.visibilityState === "visible") {
-        void check();
+        void validateSessionNow();
       }
     };
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      active = false;
       window.clearInterval(interval);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [authenticated, connection]);
+  }, [authenticated, connection.baseUrl, settingsReady, validateSessionNow]);
 
   useEffect(() => {
+    if (!settingsReady) {
+      return;
+    }
     let active = true;
     const refreshUnreadCount = () => {
       Promise.resolve(notificationsList({ connection, limit: 1 }))
@@ -379,7 +597,12 @@ export function App() {
           setUnreadCountCapped(response.unreadCountCapped);
         })
         .catch((error: unknown) => {
-          if (active && isNetworkError(error)) {
+          if (!active) {
+            return;
+          }
+          if (isSessionError(error)) {
+            void validateSessionNow();
+          } else if (isNetworkError(error)) {
             setServerStatus("offline");
           }
         });
@@ -393,12 +616,22 @@ export function App() {
           .then((status) => {
             if (active) {
               setAuth(status);
+              setAuthChecked(true);
+              if (!status.authenticated && status.reason && status.reason !== "logged_out") {
+                setSessionExpiredNotice(true);
+                setServerStatus("session_expired");
+                if (shellKeyRef.current) {
+                  setSuspendedShellKey(shellKeyRef.current);
+                }
+              }
             }
           })
           .catch((error: unknown) => {
             if (active) {
               setAuth(null);
+              setAuthChecked(true);
               setAuthError(connectionError(error));
+              setAuthErrorCode(errorCodeOf(error));
               reportFrontendError("auth-event", error);
             }
           });
@@ -415,6 +648,7 @@ export function App() {
               "The live notification stream was unauthorized.",
             ),
           );
+          void validateSessionNow();
         }
       } else if (event.kind === "notification-heartbeat") {
         setStreamHeartbeatCount((value) => value + 1);
@@ -436,11 +670,11 @@ export function App() {
         }
       });
     };
-  }, [connection]);
+  }, [connection, settingsReady, validateSessionNow]);
 
   useEffect(() => {
     let active = true;
-    if (!authenticated || !connection.baseUrl) {
+    if (!settingsReady || !authenticated || !connection.baseUrl) {
       setUnreadCount(0);
       setUnreadCountCapped(false);
       return;
@@ -458,17 +692,22 @@ export function App() {
         setUnreadCountCapped(response.unreadCountCapped);
       })
       .catch((error: unknown) => {
-        if (active && isNetworkError(error)) {
+        if (!active) {
+          return;
+        }
+        if (isSessionError(error)) {
+          void validateSessionNow();
+        } else if (isNetworkError(error)) {
           setServerStatus("offline");
         }
       });
     return () => {
       active = false;
     };
-  }, [authenticated, connection]);
+  }, [authenticated, connection, settingsReady, validateSessionNow]);
 
   useEffect(() => {
-    if (!authenticated || !connection.baseUrl.trim()) {
+    if (!settingsReady || !authenticated || !connection.baseUrl.trim()) {
       setStreamError(null);
       setStreamState("stopped");
       setStreamRetryInMs(undefined);
@@ -488,7 +727,9 @@ export function App() {
       setStreamError(
         describeNotificationError(error, "The live notification stream could not start."),
       );
-      if (isNetworkError(error)) {
+      if (isSessionError(error)) {
+        void validateSessionNow();
+      } else if (isNetworkError(error)) {
         setServerStatus("offline");
       }
     });
@@ -496,7 +737,7 @@ export function App() {
       active = false;
       void Promise.resolve(notificationsStreamStop()).catch(() => undefined);
     };
-  }, [authenticated, connection]);
+  }, [authenticated, connection, settingsReady, validateSessionNow]);
 
   const navigate = (next: AppRoute) => {
     if (typeof window !== "undefined") {
@@ -534,33 +775,91 @@ export function App() {
     }
   };
 
-  const applyConnection = (event: FormEvent) => {
-    event.preventDefault();
-    const normalized: AuthConnectionRequest = {
-      baseUrl: draftConnection.baseUrl.trim(),
-      allowInsecureHttp: Boolean(draftConnection.allowInsecureHttp),
-      requestTimeoutMs: draftConnection.requestTimeoutMs ?? DEFAULT_CONNECTION.requestTimeoutMs,
-    };
-    saveConnection(normalized);
-    setConnection(normalized);
-    setAuthError(null);
-    setStreamError(null);
+  const completeSetup = async (values: FirstRunValues) => {
+    const saved = await settingsSave({
+      ...values,
+      setupCompleted: true,
+    });
+    setSettings(saved);
+    setStartupWarning(null);
+    setAuth(null);
+    setAuthChecked(false);
     setServerStatus("checking");
-    showToast(catalogue.settings.connectionApplied, "success");
+    setAuthError(null);
+    setAuthErrorCode("");
+    setSessionExpiredNotice(false);
+  };
+
+  const saveSettingsValues = async (values: SettingsValues) => {
+    const previous = settings;
+    const saved = await settingsSave({
+      ...values,
+      setupCompleted: true,
+    });
+    setSettings(saved);
+    setStartupWarning(null);
+    setStreamError(null);
+    if (
+      !previous ||
+      previous.serverUrl !== saved.serverUrl ||
+      previous.allowInsecureHttp !== saved.allowInsecureHttp
+    ) {
+      setSuspendedShellKey(null);
+      shellKeyRef.current = null;
+      setActiveIdentity("signed-out");
+      setAuth(null);
+      setAuthChecked(false);
+      setServerStatus("checking");
+      setAuthError(null);
+      setAuthErrorCode("");
+      setSessionExpiredNotice(false);
+      setRoute({ name: "projects" });
+    }
+    showToast(catalogue.settings.settingsSaved, "success");
+  };
+
+  const saveSignInServer = async (serverUrl: string, allowInsecureHttp: boolean) => {
+    if (!settings) {
+      return;
+    }
+    const saved = await settingsSave({
+      serverUrl,
+      allowInsecureHttp,
+      workspaceFolder: settings.workspaceFolder,
+      setupCompleted: settings.setupCompleted,
+    });
+    setSettings(saved);
+    setSuspendedShellKey(null);
+    shellKeyRef.current = null;
+    setActiveIdentity("signed-out");
+    setAuth(null);
+    setAuthChecked(false);
+    setServerStatus("checking");
+    setAuthError(null);
+    setAuthErrorCode("");
+    setSessionExpiredNotice(false);
+    setPassword("");
+    setRoute({ name: "projects" });
   };
 
   const submitLogin = async (event: FormEvent) => {
     event.preventDefault();
     setAuthBusy(true);
     setAuthError(null);
+    setAuthErrorCode("");
     try {
       const status = await authLogin({ connection, username, password });
       setAuth(status);
+      setAuthChecked(true);
+      setSuspendedShellKey(null);
       setPassword("");
       setServerStatus("connected");
+      setSessionExpiredNotice(false);
       showToast(catalogue.settings.signedInSuccess, "success");
     } catch (error: unknown) {
+      const code = errorCodeOf(error);
       setAuthError(connectionError(error));
+      setAuthErrorCode(code);
       if (isNetworkError(error)) {
         setServerStatus("offline");
       } else if (isSessionError(error)) {
@@ -584,16 +883,24 @@ export function App() {
   const submitLogout = async () => {
     setAuthBusy(true);
     setAuthError(null);
+    setAuthErrorCode("");
     try {
       const status = await authLogout(connection);
       setAuth(status);
+      setAuthChecked(true);
+      setSuspendedShellKey(null);
+      shellKeyRef.current = null;
+      setActiveIdentity("signed-out");
       setPassword("");
       setProfileOpen(false);
       setServerStatus("signed_out");
       setStreamError(null);
+      setSessionExpiredNotice(false);
+      setRoute({ name: "projects" });
       showToast(catalogue.settings.signedOut, "info");
     } catch (error: unknown) {
       setAuthError(connectionError(error));
+      setAuthErrorCode(errorCodeOf(error));
       reportFrontendError("auth-logout", error);
     } finally {
       setAuthBusy(false);
@@ -616,6 +923,33 @@ export function App() {
     }
   };
 
+  if (settingsLoading) {
+    return <StartupScreen loading error={null} />;
+  }
+  if (!settings) {
+    return (
+      <StartupScreen
+        loading={false}
+        error={settingsLoadError}
+        onRetry={() => setSettingsReloadNonce((value) => value + 1)}
+      />
+    );
+  }
+  if (!settings.setupCompleted) {
+    return (
+      <FirstRunScreen
+        initialSettings={settings}
+        damagedWarning={startupWarning}
+        onSave={completeSetup}
+      />
+    );
+  }
+  if (!authChecked) {
+    return <StartupScreen loading error={null} />;
+  }
+
+  const showShell = Boolean(shellKey);
+  const signInVisible = !authenticated;
   const usernameValue = auth?.user?.username ?? "";
   const heading =
     route.name === "projects"
@@ -640,124 +974,153 @@ export function App() {
               ? `${route.project.name} / ${route.repository.slug}`
               : undefined;
 
-  return (
-    <div className="studio-shell">
-      <a className="studio-skip-link" href="#studio-main">
-        {catalogue.nav.skipToMain}
-      </a>
-      <TopBar
-        route={route}
-        serverStatus={serverStatus}
-        unreadCount={unreadCount}
-        unreadCountCapped={unreadCountCapped}
-        username={usernameValue}
-        authenticated={authenticated}
-        onBack={goBack}
-        onProjects={() => navigate({ name: "projects" })}
-        onProject={() => {
-          if (route.name === "repository") {
-            navigate({ name: "project", project: route.project });
-          }
-        }}
-        onNotifications={() => navigate({ name: "notifications" })}
-        onSettings={() => navigate({ name: "settings" })}
-        onProfile={() => setProfileOpen(true)}
-      />
-      <main className="studio-main" id="studio-main">
-        {!online && (
-          <div className="studio-offline-banner" role="status">
-            You are offline. PDM requests and live streams will retry when connectivity returns.
-          </div>
-        )}
-        <header className="studio-header">
-          <h1 ref={mainHeadingRef} tabIndex={-1}>
-            {heading}
-          </h1>
-          {lead && <p className="studio-lead">{lead}</p>}
-        </header>
+  const signInScreen = (
+    <SignInScreen
+      serverUrl={settings.serverUrl}
+      allowInsecureHttp={settings.allowInsecureHttp}
+      username={username}
+      password={password}
+      busy={authBusy}
+      errorCode={authErrorCode}
+      errorMessage={authError}
+      sessionExpiredNotice={sessionExpiredNotice}
+      overlay={showShell}
+      onUsernameChange={setUsername}
+      onPasswordChange={setPassword}
+      onSubmit={(event) => void submitLogin(event)}
+      onSaveServer={saveSignInServer}
+    />
+  );
 
-        {route.name === "projects" && (
-          <ProjectsPage
-            connection={connection}
-            authenticated={authenticated}
-            authError={authError}
-            onOpenProject={(project) => navigate({ name: "project", project })}
-            onOpenSettings={() => navigate({ name: "settings" })}
-          />
-        )}
-        {route.name === "project" && (
-          <ProjectPage
-            connection={connection}
-            authenticated={authenticated}
-            project={route.project}
-            onOpenRepository={(repository) =>
-              navigate({
-                name: "repository",
-                project: route.project,
-                repository,
-                section: "files",
-              })
+  if (!showShell) {
+    return (
+      <>
+        {signInScreen}
+        <ToastHost />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <div
+        key={shellKey ?? "no-shell"}
+        className="studio-shell"
+        aria-hidden={signInVisible || undefined}
+        {...(signInVisible ? { inert: true } : {})}
+      >
+        <a className="studio-skip-link" href="#studio-main">
+          {catalogue.nav.skipToMain}
+        </a>
+        <TopBar
+          route={route}
+          serverStatus={serverStatus}
+          unreadCount={unreadCount}
+          unreadCountCapped={unreadCountCapped}
+          username={usernameValue}
+          authenticated={authenticated}
+          onBack={goBack}
+          onProjects={() => navigate({ name: "projects" })}
+          onProject={() => {
+            if (route.name === "repository") {
+              navigate({ name: "project", project: route.project });
             }
-          />
-        )}
-        {route.name === "repository" && (
-          <RepositoryPage
-            connection={connection}
-            authenticated={authenticated}
-            project={route.project}
-            repository={route.repository}
-            section={route.section}
-            onSectionChange={replaceRepositorySection}
-          />
-        )}
-        {route.name === "notifications" && (
-          <section className="studio-page" aria-label={catalogue.notifications.title}>
-            <NotificationInbox
+          }}
+          onNotifications={() => navigate({ name: "notifications" })}
+          onSettings={() => navigate({ name: "settings" })}
+          onProfile={() => setProfileOpen(true)}
+        />
+        <main className="studio-main" id="studio-main">
+          {!online && (
+            <div className="studio-offline-banner" role="status">
+              You are offline. PDM requests and live streams will retry when connectivity returns.
+            </div>
+          )}
+          <header className="studio-header">
+            <h1 ref={mainHeadingRef} tabIndex={-1}>
+              {heading}
+            </h1>
+            {lead && <p className="studio-lead">{lead}</p>}
+          </header>
+
+          {route.name === "projects" && (
+            <ProjectsPage
               connection={connection}
               authenticated={authenticated}
-              unreadCount={unreadCount}
-              unreadCountCapped={unreadCountCapped}
-              streamState={streamState}
-              streamRetryInMs={streamRetryInMs}
-              streamHeartbeatCount={streamHeartbeatCount}
-              streamError={streamError}
-              onUnreadCountChange={(count, capped) => {
-                setUnreadCount(count);
-                setUnreadCountCapped(capped);
-              }}
+              authError={authError}
+              onOpenProject={(project) => navigate({ name: "project", project })}
+              onOpenSettings={() => navigate({ name: "settings" })}
             />
-          </section>
-        )}
-        {route.name === "settings" && (
-          <SettingsView
-            draftConnection={draftConnection}
-            onDraftConnectionChange={setDraftConnection}
-            onApplyConnection={applyConnection}
-            auth={auth}
-            authError={authError}
-            authBusy={authBusy}
-            username={username}
-            password={password}
-            onUsernameChange={setUsername}
-            onPasswordChange={setPassword}
-            onSignIn={(event) => void submitLogin(event)}
-            onSignOut={() => void submitLogout()}
-            diagnosticsBusy={diagnosticsBusy}
-            onExportDiagnostics={() => void exportDiagnostics()}
-          />
-        )}
-      </main>
-      <ProfileDialog
-        open={profileOpen}
-        onClose={() => setProfileOpen(false)}
-        auth={auth}
-        authBusy={authBusy}
-        onSignOut={() => void submitLogout()}
-        themePreference={themePreference}
-        onThemeChange={setThemePreference}
-      />
+          )}
+          {route.name === "project" && (
+            <ProjectPage
+              connection={connection}
+              authenticated={authenticated}
+              project={route.project}
+              onOpenRepository={(repository) =>
+                navigate({
+                  name: "repository",
+                  project: route.project,
+                  repository,
+                  section: "files",
+                })
+              }
+            />
+          )}
+          {route.name === "repository" && (
+            <RepositoryPage
+              connection={connection}
+              authenticated={authenticated}
+              project={route.project}
+              repository={route.repository}
+              section={route.section}
+              defaultWorkspaceFolder={settings.workspaceFolder}
+              onSectionChange={replaceRepositorySection}
+            />
+          )}
+          {route.name === "notifications" && (
+            <section className="studio-page" aria-label={catalogue.notifications.title}>
+              <NotificationInbox
+                connection={connection}
+                authenticated={authenticated}
+                unreadCount={unreadCount}
+                unreadCountCapped={unreadCountCapped}
+                streamState={streamState}
+                streamRetryInMs={streamRetryInMs}
+                streamHeartbeatCount={streamHeartbeatCount}
+                streamError={streamError}
+                onUnreadCountChange={(count, capped) => {
+                  setUnreadCount(count);
+                  setUnreadCountCapped(capped);
+                }}
+              />
+            </section>
+          )}
+          {route.name === "settings" && (
+            <SettingsView
+              settings={settings}
+              onSaveSettings={saveSettingsValues}
+              auth={auth}
+              authBusy={authBusy}
+              onSignOut={() => void submitLogout()}
+              diagnosticsBusy={diagnosticsBusy}
+              onExportDiagnostics={() => void exportDiagnostics()}
+            />
+          )}
+        </main>
+        <ProfileDialog
+          open={profileOpen}
+          onClose={() => setProfileOpen(false)}
+          auth={auth}
+          authBusy={authBusy}
+          onSignOut={() => void submitLogout()}
+          themePreference={themePreference}
+          onThemeChange={setThemePreference}
+        />
+      </div>
+      {signInVisible && signInScreen}
       <ToastHost />
-    </div>
+    </>
   );
 }
 
