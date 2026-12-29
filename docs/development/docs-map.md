@@ -51,6 +51,7 @@ design manifest live in `parametron-docs`:
 | Open in FreeCAD fallback and automatic local change refresh | [ADR 0020](../decisions/0020-open-in-freecad-and-automatic-change-refresh.md) |
 | Pull request creation, PDM mergeability checklist, and changed files diff | [ADR 0021](../decisions/0021-pull-request-creation-mergeability-and-diff.md) |
 | PR review actions, comments, request-review, and conflict resolution | [ADR 0022](../decisions/0022-pr-review-actions-comments-and-conflict-resolution.md) |
+| Minimal project Workflows approval settings page | [ADR 0023](../decisions/0023-project-workflows-approval-settings-page.md) |
 | Phase closure audit checklist and validation evidence | [Phase Closure Audit](phase-closure-audit.md) |
 | Future 3D/Office/PDF viewer and PR approval extension boundaries | [Future Viewer and Approval Boundaries](future-viewers-and-approvals.md) |
 

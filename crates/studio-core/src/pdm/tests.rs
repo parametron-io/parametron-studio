@@ -878,3 +878,88 @@ async fn list_branches_and_repository_locks_and_repo_checkout_use_typed_contract
     assert_eq!(body["paths"], json!([]));
     assert!(body.get("start_point").is_none());
 }
+
+#[tokio::test]
+async fn project_teams_and_approval_settings_use_typed_contracts() {
+    let server = FakeServer::start(|request| {
+        match (request.method.as_str(), request.path.as_str()) {
+            ("GET", "/api/v1/projects/alpha/teams") => FakeResponse::json(
+                200,
+                json!({
+                    "project_slug": "alpha",
+                    "teams": [
+                        {"slug": "managers", "name": "Managers"},
+                        {"slug": "mechanical", "name": "Mechanical Engineering"}
+                    ]
+                }),
+            ),
+            ("GET", "/api/v1/projects/alpha/settings/approval") => FakeResponse::json(
+                200,
+                json!({
+                    "team": "managers", "needed": 1, "ask_again": true,
+                    "defaulted": false
+                }),
+            ),
+            ("PUT", "/api/v1/projects/alpha/settings/approval") => {
+                let body: serde_json::Value =
+                    serde_json::from_str(&request.body).expect("settings body");
+                assert_eq!(body["team"], "managers");
+                assert_eq!(body["needed"], 2);
+                assert_eq!(body["ask_again"], false);
+                FakeResponse::json(
+                    200,
+                    json!({
+                        "number": 9, "pull_request_number": 9, "branch": "approval-settings",
+                        "pull_request_branch": "approval-settings", "target_branch": "main",
+                        "state": "open", "title": "Update approval policy settings", "repo_id": 3,
+                        "commit_sha": "abc", "created": true, "updated": false,
+                        "pull_request": {
+                            "number": 9, "pull_request_number": 9, "branch": "approval-settings",
+                            "pull_request_branch": "approval-settings", "target_branch": "main",
+                            "state": "open", "title": "Update approval policy settings", "repo_id": 3,
+                            "commit_sha": "abc", "created": true, "updated": false
+                        }
+                    }),
+                )
+            }
+            _ => FakeResponse::text(404, "not found"),
+        }
+    });
+    let client = PdmClient::with_static_token(server.config(), Some("token")).expect("client");
+    let teams = client.list_project_teams("alpha").await.expect("teams");
+    assert_eq!(teams.project_slug, "alpha");
+    assert_eq!(teams.teams.len(), 2);
+    assert_eq!(teams.teams[0].slug, "managers");
+    assert_eq!(teams.teams[0].name, "Managers");
+    let settings = client
+        .get_project_approval_settings("alpha")
+        .await
+        .expect("settings");
+    assert_eq!(settings.team, "managers");
+    assert_eq!(settings.needed, 1);
+    assert!(settings.ask_again);
+    assert!(!settings.defaulted);
+    assert_eq!(settings.reason, "");
+    let updated = client
+        .update_project_approval_settings(
+            "alpha",
+            &UpdateApprovalSettingsRequest {
+                team: "managers".to_string(),
+                needed: 2,
+                ask_again: false,
+            },
+        )
+        .await
+        .expect("update settings");
+    assert_eq!(updated.summary.number, 9);
+    assert_eq!(updated.summary.branch, "approval-settings");
+    assert!(updated.summary.created);
+    assert!(!updated.summary.updated);
+    assert_eq!(updated.pull_request.expect("nested summary").number, 9);
+    let requests = server.requests();
+    assert_eq!(requests[0].method, "GET");
+    assert_eq!(requests[0].path, "/api/v1/projects/alpha/teams");
+    assert_eq!(requests[1].path, "/api/v1/projects/alpha/settings/approval");
+    assert_eq!(requests[2].method, "PUT");
+    assert_eq!(requests[2].path, "/api/v1/projects/alpha/settings/approval");
+}

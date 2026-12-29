@@ -7,12 +7,14 @@ import { errorMessageOf } from "../lib/errors";
 import type { AuthConnectionRequest } from "../lib/ipc";
 import { isNetworkError, reportNetworkError, reportSessionError } from "../lib/requestStatus";
 import { Button, EmptyState, ErrorMessage, catalogue } from "../ui";
+import { ProjectWorkflowsPage } from "../features/project/ProjectWorkflowsPage";
 import { NewRepositoryDialog } from "./NewRepositoryDialog";
 
 export interface ProjectPageProps {
   connection: AuthConnectionRequest;
   authenticated: boolean;
   online?: boolean;
+  currentUsername?: string;
   project: BrowseProject;
   onOpenRepository: (repository: BrowseRepository) => void;
 }
@@ -30,9 +32,11 @@ export function ProjectPage({
   connection,
   authenticated,
   online = true,
+  currentUsername,
   project,
   onOpenRepository,
 }: ProjectPageProps) {
+  const [section, setSection] = useState<"repositories" | "workflows">("repositories");
   const [repositories, setRepositories] = useState<BrowseRepository[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,6 +51,10 @@ export function ProjectPage({
       mountedRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    setSection("repositories");
+  }, [project.slug]);
 
   useEffect(() => {
     if (!authenticated || !connection.baseUrl) {
@@ -137,6 +145,42 @@ export function ProjectPage({
 
   return (
     <section className="studio-page" aria-label={catalogue.project.repositoriesTitle}>
+      <div
+        className="studio-section-tabs"
+        role="tablist"
+        aria-label="Project sections"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === "repositories"}
+          className="studio-section-tab"
+          onClick={() => setSection("repositories")}
+        >
+          {catalogue.project.repositoriesTab}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === "workflows"}
+          className="studio-section-tab"
+          onClick={() => setSection("workflows")}
+        >
+          {catalogue.project.workflowsTab}
+        </button>
+      </div>
+      {section === "workflows" && (
+        <ProjectWorkflowsPage
+          connection={connection}
+          authenticated={authenticated}
+          online={online}
+          projectSlug={project.slug}
+          projectName={project.name}
+          currentUsername={currentUsername}
+        />
+      )}
+      {section === "repositories" && (
+        <>
       <div className="studio-repositories-header">
         <h2 className="studio-section-title">{catalogue.project.repositoriesTitle}</h2>
         {!loadedEmpty && !offline && (
@@ -233,6 +277,8 @@ export function ProjectPage({
           }}
           refreshRepositories={refreshRepositories}
         />
+      )}
+        </>
       )}
     </section>
   );

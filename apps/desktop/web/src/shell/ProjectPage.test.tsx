@@ -10,8 +10,14 @@ vi.mock("../lib/repositories", () => ({
 vi.mock("../lib/diagnostics", () => ({
   reportFrontendError: vi.fn(),
 }));
+vi.mock("../lib/projectSettings", () => ({
+  getApprovalSettings: vi.fn(),
+  listProjectTeams: vi.fn(),
+  updateApprovalSettings: vi.fn(),
+}));
 
 import { browseRepositories, type BrowseProject, type BrowseRepository } from "../lib/browse";
+import { getApprovalSettings, listProjectTeams } from "../lib/projectSettings";
 import { createRepository } from "../lib/repositories";
 import { ProjectPage } from "./ProjectPage";
 
@@ -91,6 +97,33 @@ describe("ProjectPage repositories", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockedBrowseRepositories.mockResolvedValue({ repositories: [frame] });
+    vi.mocked(listProjectTeams).mockResolvedValue({
+      projectSlug: "alpha",
+      teams: [
+        { slug: "managers", name: "Managers" },
+        { slug: "mechanical", name: "Mechanical Engineering" },
+      ],
+    });
+    vi.mocked(getApprovalSettings).mockResolvedValue({
+      team: "managers",
+      needed: 1,
+      askAgain: true,
+      defaulted: false,
+      reason: "",
+    });
+  });
+
+  it("opens the minimal Workflows tab under the project view", async () => {
+    renderPage({ currentUsername: "alice" });
+    await screen.findByRole("button", { name: "Open repository frame-assembly" });
+    fireEvent.click(screen.getByRole("tab", { name: "Workflows" }));
+    expect(await screen.findByLabelText("Who reviews")).toHaveValue("managers");
+    expect(screen.getByLabelText("Approvals needed")).toHaveValue("1");
+    expect(screen.getByLabelText("Ask again after a new check-in")).toBeChecked();
+    expect(screen.queryByRole("button", { name: "Open repository frame-assembly" })).not.toBeInTheDocument();
+    expect(listProjectTeams).toHaveBeenCalledWith({ connection, project: "alpha" });
+    fireEvent.click(screen.getByRole("tab", { name: "Repositories" }));
+    expect(await screen.findByRole("button", { name: "Open repository frame-assembly" })).toBeVisible();
   });
 
   it("lists identifiers, visibility and default branch, hiding config and archived repositories", async () => {

@@ -21,27 +21,30 @@ use studio_core::{
     WorkspaceCheckinOptions, WorkspaceError, WorkspaceLabels, WorkspaceMetadata, WorkspaceService,
 };
 use studio_ipc::{
-    AttachmentDeleteRequest, AttachmentDownloadRequest, AttachmentDownloadResponse,
-    AttachmentUploadRequest, AttachmentUploadResponse, AttachmentsListRequest,
-    AttachmentsListResponse, AuthApiTokenListResponse, AuthApiTokenSummary, AuthConnectionRequest,
-    AuthIssueApiTokenRequest, AuthLoginRequest, AuthRevokeApiTokenRequest,
-    AuthStatusReason as IpcAuthStatusReason, AuthStatusResponse, AuthTokenKindResponse,
-    AuthUserSummary, BrowseBranch, BrowseBranchesRequest, BrowseBranchesResponse,
-    BrowseChangedPath, BrowseCommit, BrowseCommitChangesRequest, BrowseCommitChangesResponse,
-    BrowseCommitDiffRequest, BrowseCommitListResponse, BrowseCommitRequest, BrowseCommitsRequest,
-    BrowseCompareRequest, BrowseDiffResponse, BrowseFileContentResponse, BrowseFileDiff,
-    BrowseFileMetadata, BrowseFileRequest, BrowseProject, BrowseProjectsRequest,
-    BrowseProjectsResponse, BrowseRepositoriesRequest, BrowseRepositoriesResponse,
-    BrowseRepository, BrowseTreeEntry, BrowseTreeRequest, BrowseTreeResponse,
-    CadApplicationConfigIpc, CadCommandConfigIpc, CadConfigSaveRequest, CadLaunchConfigIpc,
-    CadOpenWorkspaceFileRequest, CadOpenWorkspaceFileResponse, CreateProjectRequest,
-    CreateRepositoryRequest, DiagnosticsEntriesResponse, DiagnosticsEntryIpc,
-    DiagnosticsExportRequest, DiagnosticsExportResponse, DiagnosticsRecordRequest,
-    DiagnosticsRecordResponse, FreecadDiscoverResponse, IpcError, NotificationIpc,
+    ApprovalSettingsGetRequest, ApprovalSettingsPRSummaryIpc, AttachmentDeleteRequest,
+    AttachmentDownloadRequest, AttachmentDownloadResponse, AttachmentUploadRequest,
+    AttachmentUploadResponse, AttachmentsListRequest, AttachmentsListResponse,
+    AuthApiTokenListResponse, AuthApiTokenSummary, AuthConnectionRequest, AuthIssueApiTokenRequest,
+    AuthLoginRequest, AuthRevokeApiTokenRequest, AuthStatusReason as IpcAuthStatusReason,
+    AuthStatusResponse, AuthTokenKindResponse, AuthUserSummary, BrowseBranch,
+    BrowseBranchesRequest, BrowseBranchesResponse, BrowseChangedPath, BrowseCommit,
+    BrowseCommitChangesRequest, BrowseCommitChangesResponse, BrowseCommitDiffRequest,
+    BrowseCommitListResponse, BrowseCommitRequest, BrowseCommitsRequest, BrowseCompareRequest,
+    BrowseDiffResponse, BrowseFileContentResponse, BrowseFileDiff, BrowseFileMetadata,
+    BrowseFileRequest, BrowseProject, BrowseProjectsRequest, BrowseProjectsResponse,
+    BrowseRepositoriesRequest, BrowseRepositoriesResponse, BrowseRepository, BrowseTreeEntry,
+    BrowseTreeRequest, BrowseTreeResponse, CadApplicationConfigIpc, CadCommandConfigIpc,
+    CadConfigSaveRequest, CadLaunchConfigIpc, CadOpenWorkspaceFileRequest,
+    CadOpenWorkspaceFileResponse, CreateProjectRequest, CreateRepositoryRequest,
+    DiagnosticsEntriesResponse, DiagnosticsEntryIpc, DiagnosticsExportRequest,
+    DiagnosticsExportResponse, DiagnosticsRecordRequest, DiagnosticsRecordResponse,
+    EffectiveApprovalPolicyIpc, FreecadDiscoverResponse, IpcError, NotificationIpc,
     NotificationStreamStateKind, NotificationsListRequest, NotificationsListResponse,
     NotificationsMarkReadRequest, NotificationsMarkReadResponse, NotificationsStreamStartRequest,
     NotificationsStreamStartResponse, NotificationsStreamStopResponse, PdmClientConfigSummary,
-    PingRequest, PingResponse, PullRequestBlockerIpc, PullRequestCreateRequest,
+    PingRequest, PingResponse, ProjectApprovalSettingsUpdateRequest,
+    ProjectApprovalSettingsUpdateResponse, ProjectTeamIpc, ProjectTeamsRequest,
+    ProjectTeamsResponse, PullRequestBlockerIpc, PullRequestCreateRequest,
     PullRequestDetailRequest, PullRequestDetailResponse, PullRequestDiffRequest,
     PullRequestMergeabilityIpc, PullRequestReleaseRequest, PullRequestRequestReviewRequest,
     PullRequestReviewRequest, PullRequestReviewRequestMarkerIpc, PullRequestsListRequest,
@@ -600,6 +603,93 @@ fn map_diff_result(result: RepoDiffResult) -> BrowseDiffResponse {
     }
 }
 
+async fn project_teams_list_impl(
+    auth_state: &AuthState,
+    request: ProjectTeamsRequest,
+) -> Result<ProjectTeamsResponse, IpcError> {
+    let manager = manager_for(auth_state, &request.connection)?;
+    let result = manager
+        .client()
+        .list_project_teams(&request.project)
+        .await
+        .map_err(|error| map_browse_error(error.into()))?;
+    Ok(ProjectTeamsResponse {
+        project_slug: if result.project_slug.is_empty() {
+            request.project
+        } else {
+            result.project_slug
+        },
+        teams: result
+            .teams
+            .into_iter()
+            .map(|team| ProjectTeamIpc {
+                slug: team.slug,
+                name: team.name,
+            })
+            .collect(),
+    })
+}
+
+async fn approval_settings_get_impl(
+    auth_state: &AuthState,
+    request: ApprovalSettingsGetRequest,
+) -> Result<EffectiveApprovalPolicyIpc, IpcError> {
+    let manager = manager_for(auth_state, &request.connection)?;
+    let result = manager
+        .client()
+        .get_project_approval_settings(&request.project)
+        .await
+        .map_err(|error| map_browse_error(error.into()))?;
+    Ok(EffectiveApprovalPolicyIpc {
+        team: result.team,
+        needed: result.needed,
+        ask_again: result.ask_again,
+        defaulted: result.defaulted,
+        reason: result.reason,
+    })
+}
+
+fn map_approval_pr_summary(
+    summary: studio_core::pdm::model::ApprovalSettingsPRSummary,
+) -> ApprovalSettingsPRSummaryIpc {
+    ApprovalSettingsPRSummaryIpc {
+        number: summary.number,
+        pull_request_number: summary.pull_request_number,
+        branch: summary.branch,
+        pull_request_branch: summary.pull_request_branch,
+        target_branch: summary.target_branch,
+        state: summary.state,
+        title: summary.title,
+        repo_id: summary.repo_id,
+        commit_sha: summary.commit_sha,
+        created: summary.created,
+        updated: summary.updated,
+    }
+}
+
+async fn approval_settings_update_impl(
+    auth_state: &AuthState,
+    request: ProjectApprovalSettingsUpdateRequest,
+) -> Result<ProjectApprovalSettingsUpdateResponse, IpcError> {
+    let manager = manager_for(auth_state, &request.connection)?;
+    let result = manager
+        .client()
+        .update_project_approval_settings(
+            &request.project,
+            &studio_core::pdm::model::UpdateApprovalSettingsRequest {
+                team: request.team,
+                needed: request.needed,
+                ask_again: request.ask_again,
+            },
+        )
+        .await
+        .map_err(|error| map_browse_error(error.into()))?;
+    Ok(ProjectApprovalSettingsUpdateResponse {
+        summary: map_approval_pr_summary(result.summary),
+        pull_request: result.pull_request.map(map_approval_pr_summary),
+    })
+}
+
 async fn browse_projects_impl(
     auth_state: &AuthState,
     cache_state: &CacheState,
@@ -822,6 +912,30 @@ async fn browse_compare_impl(
         .await
         .map_err(map_browse_error)?;
     Ok(map_diff_result(diff))
+}
+
+#[tauri::command]
+async fn project_teams(
+    auth_state: tauri::State<'_, AuthState>,
+    request: ProjectTeamsRequest,
+) -> Result<ProjectTeamsResponse, IpcError> {
+    project_teams_list_impl(&auth_state, request).await
+}
+
+#[tauri::command]
+async fn project_approval_settings_get(
+    auth_state: tauri::State<'_, AuthState>,
+    request: ApprovalSettingsGetRequest,
+) -> Result<EffectiveApprovalPolicyIpc, IpcError> {
+    approval_settings_get_impl(&auth_state, request).await
+}
+
+#[tauri::command]
+async fn project_approval_settings_update(
+    auth_state: tauri::State<'_, AuthState>,
+    request: ProjectApprovalSettingsUpdateRequest,
+) -> Result<ProjectApprovalSettingsUpdateResponse, IpcError> {
+    approval_settings_update_impl(&auth_state, request).await
 }
 
 #[tauri::command]
@@ -2931,6 +3045,9 @@ pub fn run() {
             auth_issue_api_token,
             auth_list_api_tokens,
             auth_revoke_api_token,
+            project_teams,
+            project_approval_settings_get,
+            project_approval_settings_update,
             browse_projects,
             create_project,
             create_repository,
@@ -3693,6 +3810,93 @@ mod tests {
         .expect_err("forbidden");
         assert_eq!(forbidden.code, "forbidden");
         assert!(!forbidden.message.contains("notify-secret"));
+    }
+
+    #[tokio::test]
+    async fn project_workflow_settings_commands_map_contracts() {
+        let (base_url, _handle) = start_server(|method, path| {
+            match (method, path) {
+                ("POST", "/api/v1/auth/login") => (
+                    200,
+                    r#"{"token":"pdp_sess_settings-secret","token_type":"Bearer","expires_at":"2099-01-01T00:00:00Z","user":{"id":1,"username":"alice","email":"alice@example.test","isInstanceAdmin":false,"createdAt":"now"}}"#.to_string(),
+                ),
+                ("GET", "/api/v1/projects/alpha/teams") => (
+                    200,
+                    r#"{"project_slug":"alpha","teams":[{"slug":"managers","name":"Managers"},{"slug":"mechanical","name":"Mechanical Engineering"}]}"#.to_string(),
+                ),
+                ("GET", "/api/v1/projects/alpha/settings/approval") => (
+                    200,
+                    r#"{"team":"managers","needed":1,"ask_again":true,"defaulted":false}"#.to_string(),
+                ),
+                ("PUT", "/api/v1/projects/alpha/settings/approval") => (
+                    200,
+                    r#"{"number":9,"pull_request_number":9,"branch":"approval-settings","pull_request_branch":"approval-settings","target_branch":"main","state":"open","title":"Update approval policy settings","repo_id":3,"commit_sha":"abc","created":true,"updated":false,"pull_request":{"number":9,"pull_request_number":9,"branch":"approval-settings","pull_request_branch":"approval-settings","target_branch":"main","state":"open","title":"Update approval policy settings","repo_id":3,"commit_sha":"abc","created":true,"updated":false}}"#.to_string(),
+                ),
+                _ => (404, r#"{"error":{"code":"not_found","message":"not found"}}"#.to_string()),
+            }
+        });
+        let state = AuthState::with_store(InMemoryCredentialStore::new());
+        let connection = AuthConnectionRequest {
+            base_url,
+            allow_insecure_http: true,
+            request_timeout_ms: Some(2000),
+        };
+        let test_password: String = [0x74u8, 0x65, 0x73, 0x74]
+            .iter()
+            .map(|byte| char::from(*byte))
+            .collect();
+        auth_login_impl(
+            &state,
+            AuthLoginRequest {
+                connection: connection.clone(),
+                username: "alice".to_string(),
+                password: test_password,
+            },
+        )
+        .await
+        .expect("login");
+        let teams = project_teams_list_impl(
+            &state,
+            ProjectTeamsRequest {
+                connection: connection.clone(),
+                project: "alpha".to_string(),
+            },
+        )
+        .await
+        .expect("teams");
+        assert_eq!(teams.project_slug, "alpha");
+        assert_eq!(teams.teams.len(), 2);
+        assert_eq!(teams.teams[0].slug, "managers");
+        let settings = approval_settings_get_impl(
+            &state,
+            ApprovalSettingsGetRequest {
+                connection: connection.clone(),
+                project: "alpha".to_string(),
+            },
+        )
+        .await
+        .expect("settings");
+        assert_eq!(settings.team, "managers");
+        assert_eq!(settings.needed, 1);
+        assert!(settings.ask_again);
+        assert!(!settings.defaulted);
+        let updated = approval_settings_update_impl(
+            &state,
+            ProjectApprovalSettingsUpdateRequest {
+                connection,
+                project: "alpha".to_string(),
+                team: "managers".to_string(),
+                needed: 2,
+                ask_again: false,
+            },
+        )
+        .await
+        .expect("update settings");
+        assert_eq!(updated.summary.number, 9);
+        assert_eq!(updated.summary.branch, "approval-settings");
+        assert!(updated.summary.created);
+        assert_eq!(updated.pull_request.as_ref().expect("nested").number, 9);
+        assert!(!format!("{teams:?} {settings:?} {updated:?}").contains("settings-secret"));
     }
 
     #[tokio::test]

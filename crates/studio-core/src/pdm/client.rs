@@ -625,6 +625,48 @@ impl PdmClient {
             .await
     }
 
+    pub async fn list_project_teams(
+        &self,
+        project: &str,
+    ) -> Result<ProjectTeamsResponse, PdmError> {
+        self.send_json(
+            Method::GET,
+            &format!("{}/teams", project_path(project)),
+            &[],
+            None::<&()>,
+            RequestAuth::Bearer,
+            false,
+        )
+        .await
+    }
+
+    pub async fn get_project_approval_settings(
+        &self,
+        project: &str,
+    ) -> Result<EffectiveApprovalPolicy, PdmError> {
+        self.send_json(
+            Method::GET,
+            &format!("{}/settings/approval", project_path(project)),
+            &[],
+            None::<&()>,
+            RequestAuth::Bearer,
+            false,
+        )
+        .await
+    }
+
+    pub async fn update_project_approval_settings(
+        &self,
+        project: &str,
+        request: &UpdateApprovalSettingsRequest,
+    ) -> Result<ApprovalSettingsUpdateResult, PdmError> {
+        self.put_json(
+            &format!("{}/settings/approval", project_path(project)),
+            request,
+        )
+        .await
+    }
+
     pub async fn list_repositories(
         &self,
         project: &str,

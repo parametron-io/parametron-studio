@@ -299,6 +299,80 @@ pub struct CreateRepositoryRequest {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ProjectTeamsRequest {
+    pub connection: AuthConnectionRequest,
+    pub project: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectTeamIpc {
+    pub slug: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectTeamsResponse {
+    pub project_slug: String,
+    pub teams: Vec<ProjectTeamIpc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalSettingsGetRequest {
+    pub connection: AuthConnectionRequest,
+    pub project: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EffectiveApprovalPolicyIpc {
+    pub team: String,
+    pub needed: i64,
+    pub ask_again: bool,
+    pub defaulted: bool,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectApprovalSettingsUpdateRequest {
+    pub connection: AuthConnectionRequest,
+    pub project: String,
+    pub team: String,
+    pub needed: i64,
+    pub ask_again: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalSettingsPRSummaryIpc {
+    pub number: i64,
+    pub pull_request_number: i64,
+    pub branch: String,
+    pub pull_request_branch: String,
+    pub target_branch: String,
+    pub state: String,
+    pub title: String,
+    pub repo_id: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_sha: Option<String>,
+    pub created: bool,
+    pub updated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectApprovalSettingsUpdateResponse {
+    #[serde(flatten)]
+    pub summary: ApprovalSettingsPRSummaryIpc,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_request: Option<ApprovalSettingsPRSummaryIpc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BrowseRepositoriesRequest {
     pub connection: AuthConnectionRequest,
     pub project: String,

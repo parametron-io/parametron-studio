@@ -89,6 +89,11 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   explicitly which source/target version stays on conflicts, shows direct Merge
   when PDM approval blocker data requires 0 approvals, and applies single-flight,
   offline, session/user/server guards; see ADR 0022.
+  The project view adds a minimal Workflows tab exposing only Who reviews,
+  Approvals needed (0-3), and Ask again after a new check-in; saving sends the
+  typed PDM approval-settings PUT, which opens/updates a `.parametron` settings
+  PR and Studio displays the PR number/state/branch summary without reading or
+  writing YAML; see ADR 0023.
   Existing browser, workspace, and work-item/PR features live as scoped tabs in
   `RepositoryPage` without repeating project/repository selectors. The shell provides
   semantic navigation with `aria-current`, back keyboard/mouse history, skip
