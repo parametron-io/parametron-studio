@@ -1340,6 +1340,33 @@ pub struct PullRequestDetailResponse {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PullRequestRequestReviewRequest {
+    pub connection: AuthConnectionRequest,
+    pub repo_id: i64,
+    pub number: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestReviewRequestMarkerIpc {
+    pub id: i64,
+    pub repo_id: i64,
+    pub work_item_id: i64,
+    pub pull_request_number: i64,
+    pub requested_by: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_by_username: Option<String>,
+    pub source_head: String,
+    #[serde(default)]
+    pub dismissed_review_ids: Vec<i64>,
+    pub dismissed_count: i64,
+    #[serde(default)]
+    pub remaining_current_head_review_ids: Vec<i64>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PullRequestReviewRequest {
     pub connection: AuthConnectionRequest,
     pub repo_id: i64,

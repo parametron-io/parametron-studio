@@ -137,6 +137,7 @@ REQUIRED_FILES = (
     "docs/decisions/0019-workspace-changes-checkin-message-and-recovery.md",
     "docs/decisions/0020-open-in-freecad-and-automatic-change-refresh.md",
     "docs/decisions/0021-pull-request-creation-mergeability-and-diff.md",
+    "docs/decisions/0022-pr-review-actions-comments-and-conflict-resolution.md",
     "docs/development/cad-application-launch.md",
     "docs/development/notifications.md",
     "docs/development/future-viewers-and-approvals.md",

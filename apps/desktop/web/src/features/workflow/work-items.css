@@ -582,3 +582,50 @@
   color: var(--warn);
   font-size: 0.78rem;
 }
+
+.pr-actions .workflow-field-wide {
+  flex: 0 0 auto;
+}
+
+.pr-actions,
+.pr-reviews {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.pr-actions h3,
+.pr-reviews h3 {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.pr-action-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.pr-conflict-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.pr-conflict-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.78rem;
+}
+
+.pr-conflict-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}

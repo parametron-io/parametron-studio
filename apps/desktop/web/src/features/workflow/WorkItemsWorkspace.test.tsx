@@ -18,6 +18,9 @@ vi.mock("../../lib/workflow", () => ({
   pullRequestCreate: vi.fn(),
   pullRequestDetail: vi.fn(),
   pullRequestDiff: vi.fn(),
+  pullRequestRelease: vi.fn(),
+  pullRequestRequestReview: vi.fn(),
+  pullRequestReviewAdd: vi.fn(),
   pullRequestsList: vi.fn(),
   workItemCommentAdd: vi.fn(),
   workItemCreate: vi.fn(),
@@ -43,6 +46,9 @@ import {
   pullRequestCreate,
   pullRequestDetail,
   pullRequestDiff,
+  pullRequestRelease,
+  pullRequestRequestReview,
+  pullRequestReviewAdd,
   pullRequestsList,
   workItemCommentAdd,
   workItemCreate,
@@ -235,6 +241,30 @@ describe("WorkItemsWorkspace WorkItem, attachment, and pull-request flows", () =
       offset: 0,
     });
     vi.mocked(pullRequestCreate).mockResolvedValue(pullRequest());
+    vi.mocked(pullRequestRelease).mockResolvedValue(pullRequest({ state: "released" }));
+    vi.mocked(pullRequestRequestReview).mockResolvedValue({
+      id: 1,
+      repoId: 7,
+      workItemId: 201,
+      pullRequestNumber: 5,
+      requestedBy: 1,
+      requestedByUsername: "alice",
+      sourceHead: "c".repeat(40),
+      dismissedReviewIds: [9],
+      dismissedCount: 1,
+      remainingCurrentHeadReviewIds: [],
+      createdAt: "now",
+    });
+    vi.mocked(pullRequestReviewAdd).mockResolvedValue({
+      id: 9,
+      workItemId: 201,
+      reviewerId: 2,
+      reviewerUsername: "carol",
+      status: "approved",
+      commitSha: "c".repeat(40),
+      body: "Looks good",
+      createdAt: "now",
+    });
   });
 
   it("shows WorkItem detail, typed fields, comments, relations, links, and validation diagnostics", async () => {
@@ -443,7 +473,7 @@ describe("WorkItemsWorkspace WorkItem, attachment, and pull-request flows", () =
     expect(screen.getByRole("dialog", { name: "New pull request" })).toBeInTheDocument();
   });
 
-  it("renders PDM mergeability blockers directly with no review/merge actions", async () => {
+  it("renders PDM mergeability blockers directly and shows Approve instead of Merge when approval is required", async () => {
     const blocked = pullRequest({
       mergeability: {
         mergeable: false,
@@ -468,9 +498,11 @@ describe("WorkItemsWorkspace WorkItem, attachment, and pull-request flows", () =
     ]);
     expect(checklist).toHaveTextContent("Changes requested must be resolved first.");
     expect(checklist).toHaveTextContent("Pull request has merge conflicts.");
-    expect(screen.queryByRole("button", { name: /Approve/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Request changes/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Merge/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Request changes" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Comment" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ask to review again" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Merge into main" })).not.toBeInTheDocument();
     expect(screen.queryByText(/3D/i)).not.toBeInTheDocument();
   });
 
@@ -577,6 +609,8 @@ describe("WorkItemsWorkspace WorkItem, attachment, and pull-request flows", () =
     expect(await screen.findByText(/You are offline\. Pull requests and diffs are not refreshed/)).toBeInTheDocument();
     expect(vi.mocked(pullRequestsList).mock.calls.length).toBe(callsBeforeOffline);
     expect(screen.getByRole("button", { name: "New pull request" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Merge into main" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Ask to review again" })).toBeDisabled();
   });
 
   it("shows RBAC errors, empty states, and sign-in prompt", async () => {
@@ -664,6 +698,361 @@ describe("WorkItemsWorkspace WorkItem, attachment, and pull-request flows", () =
     resolveOld({ pullRequests: [oldPr], total: 1, limit: 50, offset: 0 });
     await waitFor(() => expect(screen.queryByText("Old server PR")).not.toBeInTheDocument());
     expect(screen.getByText("New server PR")).toBeInTheDocument();
+  });
+
+  it("submits Approve, Request changes, and Comment with single-flight double click and clear refusals", async () => {
+    vi.mocked(pullRequestDetail).mockResolvedValue({
+      pullRequest: pullRequest({
+        mergeability: {
+          mergeable: false,
+          blockers: [
+            {
+              code: "approval_required",
+              message: "pull request requires additional valid approvals",
+              details: { required: 1, valid: 0, missing: 1 },
+            },
+          ],
+        },
+      }),
+      reviews: [],
+    });
+    let resolveReview!: (value: Awaited<ReturnType<typeof pullRequestReviewAdd>>) => void;
+    const pendingReview = new Promise<Awaited<ReturnType<typeof pullRequestReviewAdd>>>((resolve) => {
+      resolveReview = resolve;
+    });
+    vi.mocked(pullRequestReviewAdd).mockReturnValueOnce(pendingReview);
+    render(
+      <WorkItemsWorkspace connection={connection} authenticated scope={{ projectSlug: "alpha", repository: repositories[0] }} />,
+    );
+    await screen.findByText("Bearing overheating");
+    fireEvent.click(screen.getByRole("tab", { name: "Pull requests" }));
+    expect(await screen.findByRole("button", { name: "Approve" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Merge into main" })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Review comment"), { target: { value: "Looks good" } });
+    const approve = screen.getByRole("button", { name: "Approve" });
+    fireEvent.click(approve);
+    fireEvent.click(approve);
+    expect(pullRequestReviewAdd).toHaveBeenCalledTimes(1);
+    expect(pullRequestReviewAdd).toHaveBeenCalledWith({
+      connection,
+      repoId: 7,
+      number: 5,
+      status: "approved",
+      body: "Looks good",
+      commitSha: undefined,
+    });
+    resolveReview({
+      id: 91,
+      workItemId: 201,
+      reviewerId: 2,
+      reviewerUsername: "carol",
+      status: "approved",
+      commitSha: "c".repeat(40),
+      body: "Looks good",
+      createdAt: "now",
+    });
+    expect(await screen.findByText("Approval recorded.")).toBeInTheDocument();
+    expect(await screen.findByText("Looks good")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Review comment"), { target: { value: "Please add a test" } });
+    vi.mocked(pullRequestReviewAdd).mockResolvedValueOnce({
+      id: 92,
+      workItemId: 201,
+      reviewerId: 2,
+      reviewerUsername: "carol",
+      status: "changes_requested",
+      commitSha: "c".repeat(40),
+      body: "Please add a test",
+      createdAt: "now",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Request changes" }));
+    await waitFor(() =>
+      expect(pullRequestReviewAdd).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: "changes_requested", body: "Please add a test" }),
+      ),
+    );
+
+    fireEvent.change(screen.getByLabelText("Review comment"), { target: { value: "Question about flange" } });
+    vi.mocked(pullRequestReviewAdd).mockResolvedValueOnce({
+      id: 93,
+      workItemId: 201,
+      reviewerId: 2,
+      reviewerUsername: "carol",
+      status: "commented",
+      commitSha: "c".repeat(40),
+      body: "Question about flange",
+      createdAt: "now",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Comment" }));
+    await waitFor(() =>
+      expect(pullRequestReviewAdd).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: "commented", body: "Question about flange" }),
+      ),
+    );
+    expect(await screen.findByText("Comment added.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Review comment")).toHaveValue("");
+
+    vi.mocked(pullRequestReviewAdd).mockRejectedValueOnce({
+      code: "self_review_not_allowed",
+      message: "pull request author cannot approve their own pull request",
+    });
+    fireEvent.change(screen.getByLabelText("Review comment"), { target: { value: "Self approval" } });
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Pull request authors cannot approve their own pull request.",
+    );
+    expect(screen.getByLabelText("Review comment")).toHaveValue("Self approval");
+  });
+
+  it("shows Merge into main directly when PDM reports zero approvals needed and guards double click", async () => {
+    vi.mocked(pullRequestDetail).mockResolvedValue({
+      pullRequest: pullRequest({
+        mergeability: { mergeable: true, blockers: [] },
+      }),
+      reviews: [],
+    });
+    let resolveRelease!: (value: WorkItemIpc) => void;
+    const pendingRelease = new Promise<WorkItemIpc>((resolve) => {
+      resolveRelease = resolve;
+    });
+    vi.mocked(pullRequestRelease).mockReturnValueOnce(pendingRelease);
+    render(
+      <WorkItemsWorkspace connection={connection} authenticated scope={{ projectSlug: "alpha", repository: repositories[0] }} />,
+    );
+    await screen.findByText("Bearing overheating");
+    fireEvent.click(screen.getByRole("tab", { name: "Pull requests" }));
+    const merge = await screen.findByRole("button", { name: "Merge into main" });
+    expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+    fireEvent.click(merge);
+    fireEvent.click(merge);
+    expect(pullRequestRelease).toHaveBeenCalledTimes(1);
+    expect(pullRequestRelease).toHaveBeenCalledWith({
+      connection,
+      repoId: 7,
+      number: 5,
+      resolution: undefined,
+    });
+    resolveRelease(pullRequest({ state: "released" }));
+    expect(await screen.findByText("Merged pull request #5 into main.")).toBeInTheDocument();
+  });
+
+  it("refreshes mergeability after approval and lets an approved unmerged PR ask to review again", async () => {
+    vi.mocked(pullRequestDetail)
+      .mockResolvedValueOnce({
+        pullRequest: pullRequest({
+          mergeability: {
+            mergeable: false,
+            blockers: [
+              { code: "approval_required", message: "pull request requires additional valid approvals", details: { required: 1, valid: 0 } },
+            ],
+          },
+        }),
+        reviews: [],
+      })
+      .mockResolvedValue({
+        pullRequest: pullRequest({
+          mergeability: { mergeable: true, blockers: [] },
+        }),
+        reviews: [],
+      });
+    let resolveRequest!: (value: Awaited<ReturnType<typeof pullRequestRequestReview>>) => void;
+    const pendingRequest = new Promise<Awaited<ReturnType<typeof pullRequestRequestReview>>>((resolve) => {
+      resolveRequest = resolve;
+    });
+    vi.mocked(pullRequestRequestReview).mockReturnValueOnce(pendingRequest);
+    render(
+      <WorkItemsWorkspace connection={connection} authenticated scope={{ projectSlug: "alpha", repository: repositories[0] }} />,
+    );
+    await screen.findByText("Bearing overheating");
+    fireEvent.click(screen.getByRole("tab", { name: "Pull requests" }));
+    expect(await screen.findByRole("button", { name: "Approve" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(await screen.findByRole("button", { name: "Merge into main" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+    const askAgain = screen.getByRole("button", { name: "Ask to review again" });
+    fireEvent.click(askAgain);
+    fireEvent.click(askAgain);
+    expect(pullRequestRequestReview).toHaveBeenCalledTimes(1);
+    expect(pullRequestRequestReview).toHaveBeenCalledWith({ connection, repoId: 7, number: 5 });
+    resolveRequest({
+      id: 2,
+      repoId: 7,
+      workItemId: 201,
+      pullRequestNumber: 5,
+      requestedBy: 1,
+      requestedByUsername: "alice",
+      sourceHead: "c".repeat(40),
+      dismissedReviewIds: [9],
+      dismissedCount: 1,
+      remainingCurrentHeadReviewIds: [],
+      createdAt: "now",
+    });
+    expect(
+      await screen.findByText("Asked reviewers to review again. Dismissed 1 older change request(s)."),
+    ).toBeInTheDocument();
+
+    vi.mocked(pullRequestRequestReview).mockRejectedValueOnce({
+      code: "new_commit_required",
+      message: "a new source-branch commit is required before requesting review again",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Ask to review again" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "A new source-branch commit is required before asking reviewers to look again.",
+    );
+  });
+
+  it("asks which version to keep on CAD merge conflict and sends resolution to release", async () => {
+    vi.mocked(pullRequestDetail).mockResolvedValue({
+      pullRequest: pullRequest({
+        mergeability: { mergeable: true, blockers: [] },
+      }),
+      reviews: [],
+    });
+    vi.mocked(pullRequestRelease).mockRejectedValueOnce({
+      code: "merge_conflict",
+      message: "pull request has merge conflicts; provide resolution source or target",
+      details: {
+        conflicts: [
+          { path: "parts/bracket.FCStd", kind: "binary", reason: "both_modified" },
+          { path: "docs/spec.md", kind: "text", reason: "both_modified" },
+        ],
+      },
+    });
+    vi.mocked(pullRequestRelease).mockResolvedValueOnce(pullRequest({ state: "released" }));
+    render(
+      <WorkItemsWorkspace connection={connection} authenticated scope={{ projectSlug: "alpha", repository: repositories[0] }} />,
+    );
+    await screen.findByText("Bearing overheating");
+    fireEvent.click(screen.getByRole("tab", { name: "Pull requests" }));
+    await screen.findByRole("button", { name: "Merge into main" });
+    fireEvent.click(screen.getByRole("button", { name: "Merge into main" }));
+    const dialog = await screen.findByRole("dialog", { name: "Choose which version to keep" });
+    expect(dialog).toHaveTextContent("parts/bracket.FCStd");
+    expect(dialog).toHaveTextContent("binary");
+    expect(pullRequestRelease).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Keep source version" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Keep target version" }));
+    await waitFor(() =>
+      expect(pullRequestRelease).toHaveBeenLastCalledWith({
+        connection,
+        repoId: 7,
+        number: 5,
+        resolution: "target",
+      }),
+    );
+    expect(await screen.findByText("Merged pull request #5 into main.")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Choose which version to keep" })).not.toBeInTheDocument();
+  });
+
+  it("shows PDM merge refusals and details clearly without recalculating rules", async () => {
+    vi.mocked(pullRequestDetail).mockResolvedValue({
+      pullRequest: pullRequest({
+        mergeability: { mergeable: true, blockers: [] },
+      }),
+      reviews: [],
+    });
+    vi.mocked(pullRequestRelease).mockRejectedValueOnce({
+      code: "workflow_guard_failed",
+      message: "workflow guard failed for pr.merged",
+      details: { workflow: "Standard machine", event: "pr.merged", rule: "checkout-empty", guard: "locks_empty" },
+    });
+    render(
+      <WorkItemsWorkspace connection={connection} authenticated scope={{ projectSlug: "alpha", repository: repositories[0] }} />,
+    );
+    await screen.findByText("Bearing overheating");
+    fireEvent.click(screen.getByRole("tab", { name: "Pull requests" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Merge into main" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("workflow_guard_failed");
+    expect(alert).toHaveTextContent("workflow guard failed for pr.merged");
+    expect(await screen.findByLabelText("PDM error details")).toHaveTextContent("checkout-empty");
+  });
+
+  it("ignores stale review/merge responses after session or server change", async () => {
+    vi.mocked(pullRequestDetail).mockResolvedValue({
+      pullRequest: pullRequest({
+        mergeability: { mergeable: false, blockers: [{ code: "approval_required", message: "needs approval", details: { required: 1 } }] },
+      }),
+      reviews: [],
+    });
+    let resolveReview!: (value: Awaited<ReturnType<typeof pullRequestReviewAdd>>) => void;
+    const pendingReview = new Promise<Awaited<ReturnType<typeof pullRequestReviewAdd>>>((resolve) => {
+      resolveReview = resolve;
+    });
+    vi.mocked(pullRequestReviewAdd).mockReturnValueOnce(pendingReview);
+    const rendered = render(
+      <WorkItemsWorkspace connection={connection} authenticated scope={{ projectSlug: "alpha", repository: repositories[0] }} />,
+    );
+    await screen.findByText("Bearing overheating");
+    fireEvent.click(screen.getByRole("tab", { name: "Pull requests" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    rendered.rerender(
+      <WorkItemsWorkspace connection={connection} authenticated={false} scope={{ projectSlug: "alpha", repository: repositories[0] }} />,
+    );
+    resolveReview({
+      id: 99,
+      workItemId: 201,
+      reviewerId: 2,
+      reviewerUsername: "carol",
+      status: "approved",
+      commitSha: "c".repeat(40),
+      body: "",
+      createdAt: "now",
+    });
+    expect(screen.getByText("Sign in to manage Work Items and pull requests")).toBeInTheDocument();
+    expect(screen.queryByText("Approval recorded.")).not.toBeInTheDocument();
+    rendered.unmount();
+
+    vi.mocked(pullRequestDetail).mockResolvedValue({
+      pullRequest: pullRequest({ mergeability: { mergeable: true, blockers: [] } }),
+      reviews: [],
+    });
+    let resolveRelease!: (value: WorkItemIpc) => void;
+    const pendingRelease = new Promise<WorkItemIpc>((resolve) => {
+      resolveRelease = resolve;
+    });
+    vi.mocked(pullRequestRelease).mockReturnValueOnce(pendingRelease);
+    const second = render(
+      <WorkItemsWorkspace connection={connection} authenticated scope={{ projectSlug: "alpha", repository: repositories[0] }} />,
+    );
+    await screen.findByText("Bearing overheating");
+    fireEvent.click(screen.getByRole("tab", { name: "Pull requests" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Merge into main" }));
+    second.rerender(
+      <WorkItemsWorkspace
+        connection={{ ...connection, baseUrl: "https://other.example.test" }}
+        authenticated
+        scope={{ projectSlug: "alpha", repository: repositories[0] }}
+      />,
+    );
+    resolveRelease(pullRequest({ state: "released" }));
+    await waitFor(() => expect(screen.queryByText("Merged pull request #5 into main.")).not.toBeInTheDocument());
+    second.unmount();
+  });
+
+  it("treats PDM approval blocker required 0 as direct merge without Approve", async () => {
+    vi.mocked(pullRequestDetail).mockResolvedValue({
+      pullRequest: pullRequest({
+        mergeability: {
+          mergeable: false,
+          blockers: [
+            {
+              code: "approval_required",
+              message: "approval details reported by PDM",
+              details: { required: 0, valid: 0, missing: 0 },
+            },
+          ],
+        },
+      }),
+      reviews: [],
+    });
+    render(
+      <WorkItemsWorkspace connection={connection} authenticated scope={{ projectSlug: "alpha", repository: repositories[0] }} />,
+    );
+    await screen.findByText("Bearing overheating");
+    fireEvent.click(screen.getByRole("tab", { name: "Pull requests" }));
+    expect(await screen.findByRole("button", { name: "Merge into main" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
   });
 
 });

@@ -84,6 +84,11 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   `mergeability.blockers` checklist, and changed-files diff from PDM #109/#110;
   binary CAD files show only **Open in FreeCAD** with no 3D comparison or
   Studio-side policy computation; see ADR 0021.
+  PR detail wires Approve, Request changes, Comment, Ask to review again, and
+  Merge into main through PDM review/request-review/release endpoints, asks
+  explicitly which source/target version stays on conflicts, shows direct Merge
+  when PDM approval blocker data requires 0 approvals, and applies single-flight,
+  offline, session/user/server guards; see ADR 0022.
   Existing browser, workspace, and work-item/PR features live as scoped tabs in
   `RepositoryPage` without repeating project/repository selectors. The shell provides
   semantic navigation with `aria-current`, back keyboard/mouse history, skip

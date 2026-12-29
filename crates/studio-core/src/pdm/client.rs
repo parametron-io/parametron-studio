@@ -1519,6 +1519,21 @@ impl PdmClient {
         .await
     }
 
+    pub async fn request_pull_request_review(
+        &self,
+        repo_id: i64,
+        number: i64,
+    ) -> Result<PullRequestReviewRequestRecord, PdmError> {
+        self.post_json(
+            &format!(
+                "{}/pull-requests/{number}/request-review",
+                repo_path(repo_id)
+            ),
+            &serde_json::json!({}),
+        )
+        .await
+    }
+
     pub async fn add_pull_request_review(
         &self,
         repo_id: i64,
