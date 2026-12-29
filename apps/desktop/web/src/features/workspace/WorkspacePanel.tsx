@@ -27,6 +27,7 @@ import {
   type WorkspaceRepositoryLockIpc,
 } from "../../lib/workspace";
 import { EmptyState, ErrorMessage, catalogue } from "../../ui";
+import { CheckinDialog, type CheckinDialogError } from "../../shell/CheckinDialog";
 import { RepoCheckoutDialog } from "../../shell/RepoCheckoutDialog";
 import "./workspace.css";
 
@@ -71,6 +72,15 @@ function describeWorkspaceError(error: unknown, fallback: string): WorkspaceErro
       break;
     case "no_changes":
       message = "No local changes were detected in this workspace.";
+      break;
+    case "invalid_message":
+      message = "Check-in message is invalid: use at most 4096 characters without control characters or Parametron-Intent lines.";
+      break;
+    case "idempotency_conflict":
+      message = "The previous check-in attempt failed. Retry to recover automatically with a new attempt.";
+      break;
+    case "request_hash_mismatch":
+      message = "A previous check-in attempt conflicts with these changes. Refresh the workspace and try again.";
       break;
     case "workspace_exists":
       message = "This repository is already checked out in this folder.";
@@ -163,6 +173,8 @@ export function WorkspacePanel({
     loadWorkingOn(connection.baseUrl, currentUsername),
   );
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [checkinOpen, setCheckinOpen] = useState(false);
+  const [checkinError, setCheckinError] = useState<CheckinDialogError | null>(null);
   const [branches, setBranches] = useState<BrowseBranch[]>([]);
   const [branchesLoading, setBranchesLoading] = useState(false);
   const [branchesError, setBranchesError] = useState<string | null>(null);
@@ -209,6 +221,8 @@ export function WorkspacePanel({
 
   useEffect(() => {
     setCheckoutOpen(false);
+    setCheckinOpen(false);
+    setCheckinError(null);
     setBranches([]);
     setBranchesError(null);
   }, [identity]);
@@ -438,9 +452,30 @@ export function WorkspacePanel({
     }
   };
 
-  const handleCheckin = () =>
-    runServerAction(async (capturedConnection, capturedRoot, capturedIdentity) => {
-      const response = await workspaceCheckin({ connection: capturedConnection, workspaceRoot: capturedRoot });
+  const openCheckin = () => {
+    if (!online || busy || !metadata?.lockGroupId) return;
+    setCheckinError(null);
+    setError(null);
+    setStatusMessage(null);
+    setCheckinOpen(true);
+  };
+
+  const handleCheckin = async (message: string | undefined) => {
+    if (!authenticated || !online || !repositoryScope) return;
+    const capturedConnection = connection;
+    const capturedRoot = loadedWorkspacePath || workspacePath;
+    const capturedIdentity = identityRef.current;
+    setBusy(true);
+    setError(null);
+    setStatusMessage(null);
+    setCheckinError(null);
+    try {
+      const request = {
+        connection: capturedConnection,
+        workspaceRoot: capturedRoot,
+        ...(message ? { message } : {}),
+      };
+      const response = await workspaceCheckin(request);
       if (!isCurrent(capturedIdentity, capturedConnection.baseUrl)) return;
       setSnapshot({ exists: true, metadata: response.metadata, changes: [] });
       if (!response.metadata.lockGroupId) {
@@ -449,9 +484,22 @@ export function WorkspacePanel({
       setStatusMessage(
         `Checked in commit ${response.result.commitSha} (${response.uploadedObjects} uploaded, ${response.skippedPresentObjects} already present).`,
       );
+      setCheckinOpen(false);
+      setCheckinError(null);
       void refreshLocalWorkspace(capturedRoot, capturedIdentity, capturedConnection.baseUrl);
       void loadLocks(capturedConnection, capturedIdentity);
-    });
+    } catch (checkinFailure: unknown) {
+      if (!isCurrent(capturedIdentity, capturedConnection.baseUrl)) return;
+      setCheckinError(
+        describeWorkspaceError(
+          checkinFailure,
+          "Check-in failed. Local changes and your message were preserved.",
+        ),
+      );
+    } finally {
+      if (isCurrent(capturedIdentity, capturedConnection.baseUrl)) setBusy(false);
+    }
+  };
 
   const handleHeartbeat = () =>
     runServerAction(async (capturedConnection, capturedRoot, capturedIdentity) => {
@@ -617,11 +665,15 @@ export function WorkspacePanel({
             </p>
           </div>
           <span className="workspace-badge">
-            {blockingLock
-              ? `${blockingLock.holder.username} ${catalogue.workspace.lockConflictWithHolder.split(".")[0]}`
-              : ownLock
-                ? catalogue.workspace.youHaveIt
-                : catalogue.workspace.available}
+            {!online
+              ? snapshot?.exists
+                ? catalogue.workspace.offlineCheckedOutBadge
+                : catalogue.workspace.offlineBadge
+              : blockingLock
+                ? `${blockingLock.holder.username} ${catalogue.workspace.hasIt}`
+                : ownLock
+                  ? catalogue.workspace.youHaveIt
+                  : catalogue.workspace.available}
           </span>
         </div>
         {blockingLock && (
@@ -825,14 +877,29 @@ export function WorkspacePanel({
                   type="button"
                   className="workspace-button"
                   disabled={busy || !online || !metadata.lockGroupId}
-                  onClick={() => void handleCheckin()}
+                  onClick={openCheckin}
                 >
-                  {busy ? catalogue.workspace.checkinRunning : catalogue.workspace.checkin}
+                  {catalogue.workspace.checkin}
                 </button>
               </div>
             </div>
           </div>
         </section>
+      )}
+
+      {checkinOpen && metadata && (
+        <CheckinDialog
+          branch={metadata.branch}
+          baseCommitSha={metadata.baseCommitSha}
+          changes={changes}
+          busy={busy}
+          online={online}
+          error={checkinError}
+          onClose={() => {
+            if (!busy) setCheckinOpen(false);
+          }}
+          onSubmit={handleCheckin}
+        />
       )}
 
       {checkoutOpen && (

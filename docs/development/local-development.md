@@ -361,6 +361,12 @@ Workspace working trees/metadata live under
 directly under that folder, `.parametron-workspace.json` metadata alongside);
 legacy file/dependency workspaces keep their `files/` subfolder. The local
 Working on list is non-secret `localStorage` data keyed by server+username.
+Change detection is base-relative and ignores CAD backups centrally
+(`.FCBak`, numbered `.FCStd1`/`.FCBak1`, `*~`, `~$*`, `.bak/.tmp/.swp`).
+Check-in messages are optional, expand tabs to four spaces, normalize CRLF to
+LF, and are capped at 4096 Unicode characters (PDM #103). When PDM reports a
+previously failed intent via `idempotency_conflict`, Studio rotates the pending
+key automatically and retries; local files/changes remain untouched on errors.
 
 For PDM server setup and API workflows, see the
 [parametron-pdm Production Operations Runbook](https://github.com/parametron-io/parametron-pdm/blob/main/docs/development/production-operations-runbook.md)

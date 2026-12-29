@@ -646,6 +646,8 @@ pub struct CheckinRequest {
     pub changes: Vec<CheckinChange>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub request_hash: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]

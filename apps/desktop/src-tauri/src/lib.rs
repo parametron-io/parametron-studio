@@ -1223,6 +1223,7 @@ async fn workspace_checkin_impl(
             root,
             WorkspaceCheckinOptions {
                 idempotency_key: request.idempotency_key,
+                message: request.message,
             },
         )
         .await

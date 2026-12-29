@@ -60,6 +60,7 @@ export interface WorkspaceCheckinRequest {
   connection: AuthConnectionRequest;
   workspaceRoot: string;
   idempotencyKey?: string;
+  message?: string;
 }
 
 export interface WorkspaceHeartbeatRequest {
