@@ -70,6 +70,11 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   maintains the local Working on list, shows active lock holders/expiry,
   renews locks in the background, pauses server actions offline, and returns
   files to read-only after repo-scope check-in/release; see ADR 0018.
+  Workspace change detection uses a centralized CAD-backup ignore helper
+  (`.FCBak`, numbered FreeCAD backups, `*~`, metadata/temp), the check-in
+  dialog normalizes optional messages (tabs -> four spaces, max 4096
+  characters) to match PDM #103, and failed PDM intents rotate the pending key
+  automatically without manual input; see ADR 0019.
   Existing browser, workspace, and work-item/PR features live as scoped tabs in
   `RepositoryPage` without repeating project/repository selectors. The shell provides
   semantic navigation with `aria-current`, back keyboard/mouse history, skip

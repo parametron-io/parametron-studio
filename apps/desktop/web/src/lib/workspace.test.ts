@@ -71,6 +71,10 @@ describe("typed workspace IPC wrappers", () => {
     expect(mockedInvoke).toHaveBeenLastCalledWith("workspace_checkin", {
       request: { connection, workspaceRoot: "/tmp/ws", idempotencyKey: "k1" },
     });
+    await workspaceCheckin({ connection, workspaceRoot: "/tmp/ws", message: "Fix    frame" });
+    expect(mockedInvoke).toHaveBeenLastCalledWith("workspace_checkin", {
+      request: { connection, workspaceRoot: "/tmp/ws", message: "Fix    frame" },
+    });
     await workspaceHeartbeat({ connection, workspaceRoot: "/tmp/ws" });
     expect(mockedInvoke).toHaveBeenLastCalledWith("workspace_heartbeat", {
       request: { connection, workspaceRoot: "/tmp/ws" },

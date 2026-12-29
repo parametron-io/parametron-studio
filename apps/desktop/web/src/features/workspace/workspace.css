@@ -335,3 +335,30 @@
   flex-direction: column;
   gap: 0.4rem;
 }
+
+.workspace-change-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  max-height: 9rem;
+  overflow: auto;
+  margin: 0;
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  background: var(--panel);
+  list-style: none;
+  font-size: 0.78rem;
+}
+
+.workspace-change-summary li {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.workspace-checkin-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.72rem;
+}

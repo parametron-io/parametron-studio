@@ -65,6 +65,7 @@ pub enum WorkspaceError {
     },
     InvalidTransferRequest,
     InvalidIdempotencyKey,
+    InvalidMessage,
     UploadTargetMismatch,
     Io {
         operation: &'static str,
@@ -93,6 +94,7 @@ impl WorkspaceError {
             Self::LockNotFound { .. } => "lock_not_found",
             Self::InvalidTransferRequest => "invalid_request",
             Self::InvalidIdempotencyKey => "invalid_idempotency_key",
+            Self::InvalidMessage => "invalid_message",
             Self::UploadTargetMismatch => "upload_target_mismatch",
             Self::Io { .. } => "workspace_io_failed",
         }
@@ -134,6 +136,9 @@ impl fmt::Display for WorkspaceError {
                 f.write_str("exactly one of user_id or username is required for lock transfer")
             }
             Self::InvalidIdempotencyKey => f.write_str("idempotency key is invalid"),
+            Self::InvalidMessage => {
+                f.write_str("check-in message is invalid or exceeds 4096 characters")
+            }
             Self::UploadTargetMismatch => {
                 f.write_str("upload target does not match the local object")
             }
@@ -289,6 +294,7 @@ pub struct WorkspaceCheckoutOutcome {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WorkspaceCheckinOptions {
     pub idempotency_key: Option<String>,
+    pub message: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -411,7 +417,7 @@ impl Workspace {
     /// Detect local added/modified/deleted changes deterministically.
     pub fn detect_changes(&self) -> Result<Vec<WorkspaceChange>, WorkspaceError> {
         let files_root = self.files_root();
-        let local = scan_working_files(&files_root, self.metadata.files_layout == LAYOUT_ROOT)?;
+        let local = scan_working_files(&files_root)?;
         let mut changes = Vec::new();
         let mut remaining = local.clone();
         let mut records = self.metadata.files.clone();
@@ -658,14 +664,22 @@ impl WorkspaceService {
         }
         let branch = workspace.metadata.branch.clone();
         let base_commit_sha = workspace.metadata.base_commit_sha.clone();
-        let fingerprint = checkin_fingerprint(&base_commit_sha, &changes);
-        let idempotency_key = match options.idempotency_key {
+        let message = options
+            .message
+            .as_deref()
+            .map(normalize_checkin_message)
+            .transpose()?
+            .flatten();
+        let fingerprint = checkin_fingerprint(&base_commit_sha, &changes, message.as_deref());
+        let mut pending_key_used = false;
+        let mut idempotency_key = match options.idempotency_key {
             Some(key) => {
                 validate_idempotency_key(&key)?;
                 key
             }
             None => match &workspace.metadata.pending_checkin {
                 Some(pending) if pending.fingerprint == fingerprint => {
+                    pending_key_used = true;
                     pending.idempotency_key.clone()
                 }
                 _ => generate_idempotency_key(),
@@ -678,7 +692,7 @@ impl WorkspaceService {
             branch: branch.clone(),
             fingerprint: fingerprint.clone(),
         });
-        workspace.update_metadata(pending_metadata)?;
+        workspace.update_metadata(pending_metadata.clone())?;
 
         let mut uploaded_objects = 0u64;
         let mut skipped_present_objects = 0u64;
@@ -731,19 +745,35 @@ impl WorkspaceService {
                 sha256,
             });
         }
-        let result = self
+        let build_request = |key: &str| CheckinRequest {
+            branch: Some(branch.clone()),
+            base_commit_sha: base_commit_sha.clone(),
+            idempotency_key: key.to_string(),
+            changes: checkin_changes.clone(),
+            request_hash: None,
+            message: message.clone(),
+        };
+        let result = match self
             .client
-            .checkin(
-                workspace.metadata.repo_id,
-                &CheckinRequest {
-                    branch: Some(branch),
-                    base_commit_sha,
-                    idempotency_key,
-                    changes: checkin_changes,
-                    request_hash: None,
-                },
-            )
-            .await?;
+            .checkin(workspace.metadata.repo_id, &build_request(&idempotency_key))
+            .await
+        {
+            Ok(result) => result,
+            Err(error) if pending_key_used && error.code() == "idempotency_conflict" => {
+                // PDM marks an interrupted attempt as failed and rejects reusing
+                // that key. Rotate automatically and persist the replacement key
+                // so a further drop still recovers without asking the user.
+                idempotency_key = generate_idempotency_key();
+                if let Some(pending) = pending_metadata.pending_checkin.as_mut() {
+                    pending.idempotency_key = idempotency_key.clone();
+                }
+                workspace.update_metadata(pending_metadata)?;
+                self.client
+                    .checkin(workspace.metadata.repo_id, &build_request(&idempotency_key))
+                    .await?
+            }
+            Err(error) => return Err(error.into()),
+        };
         let mut metadata = workspace.metadata.clone();
         metadata.base_commit_sha = result.commit_sha.clone();
         metadata.pending_checkin = None;
@@ -1024,6 +1054,39 @@ fn validate_repo_path(path: &str) -> Result<(), WorkspaceError> {
     Ok(())
 }
 
+/// Central workspace ignore helper used for change detection and read-only
+/// cleanup. Ignores Studio metadata/temp files and CAD backup files such as
+/// `.FCBak`, FreeCAD `.FCStd1`/`.FCBak1` numbered backups, `*~`, `~$*`, and
+/// generic `.bak`/`.tmp`/`.swp` backups.
+#[must_use]
+pub fn is_ignored_workspace_path(path: &str) -> bool {
+    let trimmed = path.trim_end_matches('/');
+    let name = trimmed.rsplit('/').next().unwrap_or(trimmed);
+    if name.is_empty() {
+        return false;
+    }
+    if name == METADATA_FILE
+        || name.starts_with(".tmp-workspace-")
+        || name.starts_with(".tmp-materialize-")
+    {
+        return true;
+    }
+    let lower = name.to_ascii_lowercase();
+    if lower.ends_with('~')
+        || lower.starts_with("~$")
+        || lower.ends_with(".fcbak")
+        || lower.contains(".fcstd.")
+        || lower.contains(".fcbak.")
+        || lower.ends_with(".bak")
+        || lower.ends_with(".tmp")
+        || lower.ends_with(".swp")
+    {
+        return true;
+    }
+    let stem = lower.trim_end_matches(|character: char| character.is_ascii_digit());
+    stem.len() < lower.len() && (stem.ends_with(".fcstd") || stem.ends_with(".fcbak"))
+}
+
 fn validate_slug_component(raw: &str) -> Result<(), WorkspaceError> {
     if raw.is_empty()
         || raw.len() > 64
@@ -1077,18 +1140,13 @@ fn set_file_writable(path: &Path, writable: bool) -> Result<(), WorkspaceError> 
 
 fn set_tree_read_only(workspace: &Workspace) -> Result<(), WorkspaceError> {
     let root = workspace.files_root();
-    let skip_metadata = workspace.metadata.files_layout == LAYOUT_ROOT;
     if symlink_metadata_optional(&root)?.is_none() {
         return Ok(());
     }
-    set_tree_read_only_recursive(&root, &root, skip_metadata)
+    set_tree_read_only_recursive(&root, &root)
 }
 
-fn set_tree_read_only_recursive(
-    root: &Path,
-    directory: &Path,
-    skip_metadata: bool,
-) -> Result<(), WorkspaceError> {
+fn set_tree_read_only_recursive(root: &Path, directory: &Path) -> Result<(), WorkspaceError> {
     let mut entries: Vec<_> = fs::read_dir(directory)
         .map_err(|error| io_error("read workspace folder", error))?
         .collect::<Result<Vec<_>, _>>()
@@ -1110,13 +1168,9 @@ fn set_tree_read_only_recursive(
             .to_string_lossy()
             .replace('\\', "/");
         if file_type.is_dir() {
-            set_tree_read_only_recursive(root, &path, skip_metadata)?;
+            set_tree_read_only_recursive(root, &path)?;
         } else if file_type.is_file() {
-            if skip_metadata
-                && (relative == METADATA_FILE
-                    || relative.starts_with(".tmp-workspace-")
-                    || relative.starts_with(".tmp-materialize-"))
-            {
+            if is_ignored_workspace_path(&relative) {
                 continue;
             }
             set_file_writable(&path, false)?;
@@ -1347,7 +1401,6 @@ fn sorted_checkout_files(files: &[CheckoutFile]) -> Vec<&CheckoutFile> {
 
 fn scan_working_files(
     files_root: &Path,
-    skip_workspace_metadata: bool,
 ) -> Result<BTreeMap<String, (String, i64)>, WorkspaceError> {
     let mut files = BTreeMap::new();
     match symlink_metadata_optional(files_root)? {
@@ -1359,14 +1412,13 @@ fn scan_working_files(
         }
         Some(_) => {}
     }
-    scan_dir_recursive(files_root, files_root, skip_workspace_metadata, &mut files)?;
+    scan_dir_recursive(files_root, files_root, &mut files)?;
     Ok(files)
 }
 
 fn scan_dir_recursive(
     files_root: &Path,
     directory: &Path,
-    skip_workspace_metadata: bool,
     files: &mut BTreeMap<String, (String, i64)>,
 ) -> Result<(), WorkspaceError> {
     let mut entries: Vec<_> = fs::read_dir(directory)
@@ -1394,16 +1446,12 @@ fn scan_dir_recursive(
             .map(|component| component.as_os_str().to_string_lossy().to_string())
             .collect::<Vec<_>>()
             .join("/");
-        if skip_workspace_metadata
-            && (relative == METADATA_FILE
-                || relative.starts_with(".tmp-workspace-")
-                || relative.starts_with(".tmp-materialize-"))
-        {
+        if is_ignored_workspace_path(&relative) {
             continue;
         }
         validate_repo_path(&relative)?;
         if file_type.is_dir() {
-            scan_dir_recursive(files_root, &path, skip_workspace_metadata, files)?;
+            scan_dir_recursive(files_root, &path, files)?;
         } else if file_type.is_file() {
             let (sha256, size_bytes) = hash_file(&path)?;
             files.insert(relative, (sha256, size_bytes));
@@ -1516,7 +1564,11 @@ fn hash_file(path: &Path) -> Result<(String, i64), WorkspaceError> {
     Ok((hex::encode(hasher.finalize()), total))
 }
 
-fn checkin_fingerprint(base_commit_sha: &str, changes: &[WorkspaceChange]) -> String {
+fn checkin_fingerprint(
+    base_commit_sha: &str,
+    changes: &[WorkspaceChange],
+    message: Option<&str>,
+) -> String {
     let mut hasher = Sha256::new();
     hasher.update(base_commit_sha.as_bytes());
     hasher.update([0]);
@@ -1528,7 +1580,29 @@ fn checkin_fingerprint(base_commit_sha: &str, changes: &[WorkspaceChange]) -> St
         hasher.update(change.sha256.as_deref().unwrap_or("").as_bytes());
         hasher.update([0]);
     }
+    hasher.update([1]);
+    hasher.update(message.unwrap_or("").as_bytes());
     hex::encode(hasher.finalize())
+}
+
+/// Maximum optional check-in message length in Unicode scalar values (PDM #103).
+pub const MAX_CHECKIN_MESSAGE_CHARS: usize = 4096;
+/// One UI tab expands to four spaces before the message is sent to PDM.
+pub const CHECKIN_MESSAGE_TAB_SPACES: &str = "    ";
+
+/// Normalize an optional check-in message: CRLF to LF, tabs to four spaces,
+/// blank to absent, and enforce PDM's 4096-character code point limit.
+pub fn normalize_checkin_message(raw: &str) -> Result<Option<String>, WorkspaceError> {
+    let normalized = raw
+        .replace("\r\n", "\n")
+        .replace('\t', CHECKIN_MESSAGE_TAB_SPACES);
+    if normalized.trim().is_empty() {
+        return Ok(None);
+    }
+    if normalized.chars().count() > MAX_CHECKIN_MESSAGE_CHARS {
+        return Err(WorkspaceError::InvalidMessage);
+    }
+    Ok(Some(normalized))
 }
 
 fn generate_idempotency_key() -> String {
@@ -2766,15 +2840,71 @@ mod tests {
         fs::write(&writable_file, b"updated-a").expect("edit writable file");
         fs::create_dir_all(repo_root.join("notes")).expect("notes dir");
         fs::write(repo_root.join("notes/new.txt"), b"new-note").expect("add new file");
+        fs::write(repo_root.join("parts/a.FCStd1"), b"numbered-backup").expect("numbered backup");
+        fs::write(repo_root.join("parts/a.FCStd.fcbak"), b"fcbak-backup").expect("fcbak backup");
+        fs::write(repo_root.join("parts/a.FCStd~"), b"tilde-backup").expect("tilde backup");
         let changes = Workspace::load(&repo_root)
             .expect("reload")
             .detect_changes()
             .expect("changes");
         assert_eq!(changes.len(), 2);
+        assert_eq!(
+            changes
+                .iter()
+                .find(|change| change.path == "parts/a.FCStd")
+                .expect("modified")
+                .action,
+            "modify"
+        );
+        assert_eq!(
+            changes
+                .iter()
+                .find(|change| change.path == "notes/new.txt")
+                .expect("new")
+                .action,
+            "add"
+        );
         let checked_in = service
-            .check_in(&repo_root, WorkspaceCheckinOptions::default())
+            .check_in(
+                &repo_root,
+                WorkspaceCheckinOptions {
+                    idempotency_key: None,
+                    message: Some("Update frame\tgeometry\r\nsecond line".to_string()),
+                },
+            )
             .await
             .expect("checkin repo lock");
+        let checkin_bodies: Vec<String> = server
+            .requests()
+            .into_iter()
+            .filter(|request| request.method == "POST" && request.path == "/api/v1/repos/7/checkin")
+            .map(|request| request.body)
+            .collect();
+        assert_eq!(checkin_bodies.len(), 1);
+        let body: serde_json::Value =
+            serde_json::from_str(&checkin_bodies[0]).expect("checkin json");
+        assert_eq!(body["message"], "Update frame    geometry\nsecond line");
+        assert_eq!(checked_in.metadata.base_commit_sha, "commit-repo-2");
+        assert_eq!(
+            checked_in
+                .metadata
+                .files
+                .iter()
+                .find(|file| file.path == "parts/a.FCStd")
+                .expect("file")
+                .base_commit_sha,
+            "commit-repo-2"
+        );
+        assert_eq!(
+            checked_in
+                .metadata
+                .files
+                .iter()
+                .find(|file| file.path == "notes/new.txt")
+                .expect("new file")
+                .base_commit_sha,
+            "commit-repo-2"
+        );
         assert_eq!(checked_in.metadata.lock_group_id, "");
         assert!(checked_in.metadata.lock_expires_at.is_none());
         assert!(checked_in
@@ -2823,5 +2953,193 @@ mod tests {
             .await
             .expect("release repo lock");
         assert!(fs::metadata(&file2).expect("meta").permissions().readonly());
+    }
+    #[test]
+    fn central_ignore_helper_excludes_cad_backups_and_normalizes_checkin_messages() {
+        for ignored in [
+            "parts/a.FCStd1",
+            "parts/a.FCStd2",
+            "parts/a.FCStd.FCStd",
+            "parts/a.fcbak",
+            "parts/a.FCStd~",
+            "~$assembly.FCStd",
+            "parts/a.bak",
+            "parts/a.tmp",
+            "parts/a.swp",
+            ".parametron-workspace.json",
+            ".tmp-workspace-1",
+        ] {
+            assert!(
+                is_ignored_workspace_path(ignored),
+                "expected ignored: {ignored}"
+            );
+        }
+        for kept in [
+            "parts/a.FCStd",
+            "parts/a.FCStdTemplate",
+            "notes/readme.md",
+            "parts/a.svg",
+        ] {
+            assert!(!is_ignored_workspace_path(kept), "expected kept: {kept}");
+        }
+        assert_eq!(
+            normalize_checkin_message("a\tb\r\nc").expect("normalize"),
+            Some("a    b\nc".to_string())
+        );
+        assert_eq!(normalize_checkin_message("  \n\t ").expect("blank"), None);
+        assert!(normalize_checkin_message(&"a".repeat(MAX_CHECKIN_MESSAGE_CHARS)).is_ok());
+        assert_eq!(
+            normalize_checkin_message(&"a".repeat(MAX_CHECKIN_MESSAGE_CHARS + 1))
+                .expect_err("too long")
+                .code(),
+            "invalid_message"
+        );
+    }
+
+    #[tokio::test]
+    async fn failed_previous_checkin_intent_rotates_idempotency_key_and_recovers_without_manual_key(
+    ) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let dir = TestDir::new("checkin-recovery");
+        let checkin_keys = Arc::new(Mutex::new(Vec::<String>::new()));
+        let checkin_keys_for_server = Arc::clone(&checkin_keys);
+        let checkin_calls = Arc::new(AtomicUsize::new(0));
+        let checkin_calls_for_server = Arc::clone(&checkin_calls);
+        let server = FakeServer::start(move |request| {
+            match (request.method.as_str(), request.path.as_str()) {
+                ("POST", "/api/v1/repos/7/checkout") => FakeResponse::json(
+                    200,
+                    json!({
+                        "repo_id": 7,
+                        "project_id": 3,
+                        "branch": "main",
+                        "base_commit_sha": "base-1",
+                        "lock_scope": "repo",
+                        "lock_group_id": "group-r",
+                        "files": [{
+                            "path": "parts/a.FCStd",
+                            "sha256": sha(b"old"),
+                            "size_bytes": 3,
+                            "base_commit_sha": "base-1",
+                            "locked": true,
+                            "writable": true,
+                            "lock_id": 10,
+                            "lock_group_id": "group-r",
+                            "download_url": "/api/v1/objects/a?signature=secret"
+                        }],
+                        "partial": false,
+                        "conflicts": [],
+                        "excluded_paths": []
+                    }),
+                ),
+                ("GET", "/api/v1/objects/a?signature=secret") => FakeResponse::text(200, "old"),
+                ("POST", "/api/v1/repos/7/objects") => {
+                    let body: serde_json::Value =
+                        serde_json::from_str(&request.body).expect("object json");
+                    let digest = body["sha256"].as_str().expect("sha").to_string();
+                    FakeResponse::json(
+                        200,
+                        json!({
+                            "sha256": digest,
+                            "size_bytes": body["size_bytes"],
+                            "upload_url": format!("/api/v1/objects/upload/{digest}?signature=secret"),
+                            "expires_at": "2099-01-01T00:00:00Z",
+                            "already_present": false
+                        }),
+                    )
+                }
+                ("PUT", path) if path.starts_with("/api/v1/objects/upload/") => {
+                    FakeResponse::text(200, "ok")
+                }
+                ("POST", "/api/v1/repos/7/checkin") => {
+                    let body: serde_json::Value =
+                        serde_json::from_str(&request.body).expect("checkin json");
+                    checkin_keys_for_server
+                        .lock()
+                        .expect("keys")
+                        .push(body["idempotency_key"].as_str().expect("key").to_string());
+                    let call = checkin_calls_for_server.fetch_add(1, Ordering::SeqCst) + 1;
+                    match call {
+                        1 => FakeResponse::json(
+                            503,
+                            json!({"error": {"code": "storage_failed", "message": "temporary outage"}}),
+                        ),
+                        2 => FakeResponse::json(
+                            409,
+                            json!({"error": {"code": "idempotency_conflict", "message": "check-in intent previously failed; use a new idempotency key"}}),
+                        ),
+                        _ => FakeResponse::json(
+                            200,
+                            json!({
+                                "repo_id": 7,
+                                "branch": "main",
+                                "base_commit_sha": "base-1",
+                                "commit_sha": "commit-2",
+                                "request_hash": "hash",
+                                "idempotency_key": "new-key",
+                                "changed_paths": ["parts/a.FCStd"]
+                            }),
+                        ),
+                    }
+                }
+                _ => FakeResponse::json(
+                    404,
+                    json!({"error": {"code": "not_found", "message": "not found"}}),
+                ),
+            }
+        });
+        let service = service(&server, &dir.path);
+        let folder = dir.path.join("workspace-folder");
+        service
+            .checkout_repository(
+                &folder,
+                "alpha",
+                "part",
+                7,
+                CheckoutRequest {
+                    scope: Some("repo".to_string()),
+                    branch: Some("main".to_string()),
+                    paths: Vec::new(),
+                    partial: Some(false),
+                    create_branch: None,
+                    start_point: None,
+                },
+                WorkspaceLabels::default(),
+            )
+            .await
+            .expect("checkout");
+        let repo_root = folder.join("alpha").join("part");
+        let file = repo_root.join("parts/a.FCStd");
+        fs::write(&file, b"edited-local").expect("edit");
+        let first = service
+            .check_in(&repo_root, WorkspaceCheckinOptions::default())
+            .await
+            .expect_err("first attempt fails");
+        assert_eq!(first.code(), "storage_failed");
+        assert_eq!(fs::read(&file).expect("local file"), b"edited-local");
+        let pending = Workspace::load(&repo_root)
+            .expect("load")
+            .metadata
+            .pending_checkin
+            .expect("pending");
+        let recovered = service
+            .check_in(&repo_root, WorkspaceCheckinOptions::default())
+            .await
+            .expect("automatic recovery");
+        assert_eq!(recovered.result.commit_sha, "commit-2");
+        assert_eq!(recovered.metadata.base_commit_sha, "commit-2");
+        assert!(recovered.metadata.pending_checkin.is_none());
+        assert!(fs::metadata(&file).expect("meta").permissions().readonly());
+        assert!(!fs::read(&file).expect("content").is_empty());
+        let keys = checkin_keys.lock().expect("keys").clone();
+        assert_eq!(keys.len(), 3);
+        assert_eq!(keys[0], pending.idempotency_key);
+        assert_eq!(keys[1], pending.idempotency_key);
+        assert_ne!(keys[2], pending.idempotency_key);
+        assert!(Workspace::load(&repo_root)
+            .expect("reload")
+            .detect_changes()
+            .expect("changes")
+            .is_empty());
     }
 }

@@ -363,6 +363,9 @@ describe("WorkspacePanel repository checkout and locks", () => {
       };
     });
     fireEvent.click(screen.getByRole("button", { name: "Check in" }));
+    const dialog = await screen.findByRole("dialog", { name: "Check in changes" });
+    expect(within(dialog).getByLabelText("Message (optional)")).toHaveValue("");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Check in" }));
     await waitFor(() => expect(mockedCheckin).toHaveBeenCalled());
     expect(await screen.findByText("No repositories checked out yet.")).toBeInTheDocument();
     expect(screen.queryByText("writable")).not.toBeInTheDocument();
@@ -411,6 +414,8 @@ describe("WorkspacePanel repository checkout and locks", () => {
     expect(await screen.findByText(/You are offline\. Local work is preserved/)).toBeInTheDocument();
     expect(screen.getByText("parts/a.FCStd")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Checked out" })).toBeDisabled();
+    expect(screen.getByText("Offline · checked out")).toBeInTheDocument();
+    expect(screen.queryByText("Available")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Check in" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Heartbeat locks" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Release" })).toBeDisabled();
@@ -506,4 +511,113 @@ describe("WorkspacePanel repository checkout and locks", () => {
       expect(mockedLocks).toHaveBeenCalledWith({ connection, repoId: 7 });
     });
   });
+  it("shows modified/new changes and normalizes optional check-in message tabs and length", async () => {
+    mockedLoad.mockResolvedValue({
+      ...loadedResponse,
+      changes: [
+        { action: "modify", path: "parts/a.FCStd", sha256: "c".repeat(64), sizeBytes: 10, writable: true },
+        { action: "add", path: "notes/new.txt", sha256: "d".repeat(64), sizeBytes: 5, writable: true },
+      ],
+    });
+    mockedCheckin.mockResolvedValueOnce({
+      metadata: { ...readonlyMetadata, baseCommitSha: "commit-2" },
+      result: {
+        repoId: 7,
+        branch: "main",
+        baseCommitSha: "base-commit-1",
+        commitSha: "commit-2",
+        requestHash: "hash",
+        idempotencyKey: "key",
+        changedPaths: ["notes/new.txt", "parts/a.FCStd"],
+      },
+      uploadedObjects: 2,
+      skippedPresentObjects: 0,
+    });
+    renderPanel();
+    const changeList = await screen.findByRole("list", { name: "Local changes" });
+    expect(within(changeList).getByText("parts/a.FCStd")).toBeInTheDocument();
+    expect(within(changeList).getByText("notes/new.txt")).toBeInTheDocument();
+    expect(within(changeList).getByText("modify")).toBeInTheDocument();
+    expect(within(changeList).getByText("add")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Check in" }));
+    const dialog = await screen.findByRole("dialog", { name: "Check in changes" });
+    const message = within(dialog).getByLabelText("Message (optional)");
+    fireEvent.change(message, { target: { value: "Fix\tframe\r\nsecond line" } });
+    expect(message).toHaveValue("Fix    frame\nsecond line");
+    expect(within(dialog).getByText("24 / 4096")).toBeInTheDocument();
+    fireEvent.change(message, { target: { value: "a".repeat(5000) } });
+    expect((message as HTMLTextAreaElement).value).toHaveLength(4096);
+    expect(within(dialog).getByText("4096 / 4096")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Check in" }));
+    await waitFor(() =>
+      expect(mockedCheckin).toHaveBeenCalledWith({
+        connection,
+        workspaceRoot: workspacePath,
+        message: "a".repeat(4096),
+      }),
+    );
+    expect(await screen.findByText("No repositories checked out yet.")).toBeInTheDocument();
+    expect(await screen.findByText(/Checked in commit commit-2/)).toBeInTheDocument();
+  });
+
+  it("preserves local changes and typed message when check-in fails, then recovers on retry", async () => {
+    mockedLoad.mockResolvedValue({
+      ...loadedResponse,
+      changes: [
+        { action: "modify", path: "parts/a.FCStd", sha256: "c".repeat(64), sizeBytes: 10, writable: true },
+      ],
+    });
+    mockedCheckin.mockRejectedValueOnce({
+      code: "network_unreachable",
+      message: "PDM server is not reachable",
+    });
+    renderPanel();
+    expect(await within(await screen.findByRole("list", { name: "Local changes" })).findByText("parts/a.FCStd")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Check in" }));
+    const dialog = await screen.findByRole("dialog", { name: "Check in changes" });
+    const message = within(dialog).getByLabelText("Message (optional)");
+    fireEvent.change(message, { target: { value: "Keep\tthis message" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Check in" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "PDM server is not reachable",
+    );
+    expect(within(dialog).getByLabelText("Message (optional)")).toHaveValue("Keep    this message");
+    expect(screen.getByRole("dialog", { name: "Check in changes" })).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Local changes" })).getByText("parts/a.FCStd")).toBeInTheDocument();
+    mockedCheckin.mockResolvedValueOnce({
+      metadata: readonlyMetadata,
+      result: {
+        repoId: 7,
+        branch: "main",
+        baseCommitSha: "base-commit-1",
+        commitSha: "commit-2",
+        requestHash: "hash",
+        idempotencyKey: "new-key",
+        changedPaths: ["parts/a.FCStd"],
+      },
+      uploadedObjects: 1,
+      skippedPresentObjects: 0,
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Check in" }));
+    await waitFor(() =>
+      expect(mockedCheckin).toHaveBeenLastCalledWith({
+        connection,
+        workspaceRoot: workspacePath,
+        message: "Keep    this message",
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Check in changes" })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole("list", { name: "Local changes" })).toBeInTheDocument();
+  });
+
+  it("shows an offline badge instead of Available when no workspace is checked out", async () => {
+    mockedLoad.mockResolvedValue({ exists: false, changes: [] });
+    renderPanel({ online: false });
+    expect(await screen.findByText(/You are offline\. Local work is preserved/)).toBeInTheDocument();
+    expect(screen.getByText("Offline")).toBeInTheDocument();
+    expect(screen.queryByText("Available")).not.toBeInTheDocument();
+  });
+
 });

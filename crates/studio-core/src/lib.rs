@@ -71,10 +71,11 @@ pub use workflow::{
     WorkflowError, WorkflowService, ALLOWED_ATTACHMENT_CONTENT_TYPES, MAX_ATTACHMENT_BYTES,
 };
 pub use workspace::{
-    MaterializeStatus, Workspace, WorkspaceChange, WorkspaceCheckinOptions,
-    WorkspaceCheckinOutcome, WorkspaceCheckoutOutcome, WorkspaceError, WorkspaceFileRecord,
-    WorkspaceLabels, WorkspaceLockState, WorkspaceMaterializedFile, WorkspaceMetadata,
-    WorkspaceService,
+    is_ignored_workspace_path, normalize_checkin_message, MaterializeStatus, Workspace,
+    WorkspaceChange, WorkspaceCheckinOptions, WorkspaceCheckinOutcome, WorkspaceCheckoutOutcome,
+    WorkspaceError, WorkspaceFileRecord, WorkspaceLabels, WorkspaceLockState,
+    WorkspaceMaterializedFile, WorkspaceMetadata, WorkspaceService, CHECKIN_MESSAGE_TAB_SPACES,
+    MAX_CHECKIN_MESSAGE_CHARS,
 };
 
 /// Product name shown in diagnostics and backend handshakes.

@@ -129,7 +129,14 @@ The default suite is hermetic with no external services:
   dialog (existing/atomic new branch, double-click/Enter single-flight);
   Working on persistence keyed by server/user; other-holder lock display with
   expiry and disabled checkout; 60-second background heartbeat; offline local
-  preservation/server-action pausing; session/user/server late-response guards.
+  preservation/server-action pausing; session/user/server late-response guards;
+  centralized CAD-backup ignore helper (`.FCBak`, numbered FreeCAD backups,
+  `*~`, metadata/temp) with modified/new change-list coverage; check-in dialog
+  optional message tab-to-four-spaces conversion, 4096-rune limit/counter, and
+  core PDM message payload; automatic idempotency-key rotation after a PDM
+  `failed` intent (`idempotency_conflict`) with read-only cleanup and local
+  base update; error/offline preservation of local changes and dialog input;
+  offline workspace badge not showing Available.
 - Notification Rust fake HTTP/SSE tests cover list filter/pagination forwarding,
   bounded unread counters/cap, mark-read ids/all validation, SSE handshake,
   heartbeat, event ordering, reconnect/backoff, duplicate notification
