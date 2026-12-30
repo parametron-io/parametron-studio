@@ -15,7 +15,9 @@ use crate::auth::{SecretString, TokenProvider};
 use crate::config::PdmClientConfig;
 use crate::credentials::{CredentialStore, CredentialStoreError};
 use crate::error::PdmError;
-use crate::pdm::model::{APIToken, CreateAPITokenRequest, LoginRequest, User};
+use crate::pdm::model::{
+    APIToken, CompleteSetupRequest, CreateAPITokenRequest, LoginRequest, User, UserSession,
+};
 use crate::pdm::PdmClient;
 
 /// Kind of credential currently held by Studio.
@@ -292,6 +294,25 @@ impl AuthManager {
     pub async fn login(&self, username: &str, password: &str) -> Result<AuthStatus, AuthError> {
         let request = LoginRequest::new(username, SecretString::new(password));
         let session = self.client.login(&request).await?;
+        self.start_session(session)
+    }
+
+    /// Finish the first setup of a server and sign its new administrator in.
+    pub async fn complete_setup(
+        &self,
+        request: &CompleteSetupRequest,
+    ) -> Result<AuthStatus, AuthError> {
+        // Setup cannot be undone, so prove first that the session can be kept.
+        // Reading is not enough: a locked store can still say "no entry".
+        let probe_key = format!("{}:setup-check", self.key);
+        self.store
+            .save(&probe_key, &SecretString::new("setup-check"))?;
+        self.store.delete(&probe_key)?;
+        let session = self.client.complete_setup(request).await?;
+        self.start_session(session)
+    }
+
+    fn start_session(&self, session: UserSession) -> Result<AuthStatus, AuthError> {
         validate_non_bootstrap_token(&session.token)?;
         let parsed_expiry =
             parse_timestamp(&session.expires_at).ok_or(AuthError::InvalidSessionResponse)?;

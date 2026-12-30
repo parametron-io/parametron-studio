@@ -56,6 +56,7 @@ design manifest live in `parametron-docs`:
 | Brand Kit app icons, Studio/PDM versions, mismatch warning | [ADR 0025](../decisions/0025-brand-kit-icons-and-version-mismatch-warning.md) |
 | Local settings file, moving over from 0.1.0 | [ADR 0026](../decisions/0026-local-settings-in-settings-toml.md) |
 | Remembered state: Working on, last browser selection | [ADR 0027](../decisions/0027-remembered-state-in-state-json.md) |
+| Requests for the first setup of a server | [ADR 0028](../decisions/0028-first-server-setup-requests.md) |
 | Phase closure audit checklist and validation evidence | [Phase Closure Audit](phase-closure-audit.md) |
 | Future 3D/Office/PDF viewer and PR approval extension boundaries | [Future Viewer and Approval Boundaries](future-viewers-and-approvals.md) |
 

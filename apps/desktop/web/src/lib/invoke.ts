@@ -7,7 +7,8 @@ export async function invoke<T>(cmd: string, args?: Record<string, unknown>): Pr
   try {
     return args === undefined ? await tauriInvoke<T>(cmd) : await tauriInvoke<T>(cmd, args);
   } catch (error: unknown) {
-    if (!cmd.startsWith("auth_")) {
+    // These commands run before or without a session.
+    if (!cmd.startsWith("auth_") && !cmd.startsWith("setup_")) {
       reportSessionError(error);
     }
     throw error;

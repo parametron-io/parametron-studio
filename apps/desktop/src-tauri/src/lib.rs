@@ -4,10 +4,11 @@ use std::time::Duration;
 use studio_core::pdm::model::CreateProjectRequest as PdmCreateProjectRequest;
 use studio_core::pdm::model::CreateRepositoryRequest as PdmCreateRepositoryRequest;
 use studio_core::pdm::model::{
-    CreateIssueRequest, Notification, NotificationQuery, PatchWorkItemRequest, Project, RepoCommit,
-    RepoCommitChanges, RepoCommitList, RepoDiffResult, RepoFileDiff, RepoFileMetadata,
-    RepoTreeEntry, RepoTreeResult, Repository, WorkItem, WorkItemAttachment, WorkItemComment,
-    WorkItemQuery, WorkItemRelation, WorkItemReview,
+    CompleteSetupRequest, CreateIssueRequest, Notification, NotificationQuery,
+    PatchWorkItemRequest, Project, RepoCommit, RepoCommitChanges, RepoCommitList, RepoDiffResult,
+    RepoFileDiff, RepoFileMetadata, RepoTreeEntry, RepoTreeResult, Repository,
+    SetupAdministratorInput, SetupCheck, SetupCompanyInput, WorkItem, WorkItemAttachment,
+    WorkItemComment, WorkItemQuery, WorkItemRelation, WorkItemReview,
 };
 use studio_core::{
     default_diagnostics_export_path, discover_freecad_executable, home_directory,
@@ -16,10 +17,11 @@ use studio_core::{
     CadApplicationConfig, CadCommandConfig, CadLaunchConfig, CadLaunchError, CadLaunchService,
     ContentCache, CredentialStore, DiagnosticEntry, DiagnosticsLog, LegacySettings,
     MaterializeStatus, NotificationError, NotificationService, NotificationStreamEvent,
-    NotificationStreamOptions, OsKeychainCredentialStore, PdmClientConfig, SettingsError,
-    SettingsLoad, SettingsUpdate, StateError, StudioSettings, StudioState, ThemePreference,
-    WorkflowError, WorkflowService, WorkingOnEntry, Workspace, WorkspaceCheckinOptions,
-    WorkspaceError, WorkspaceLabels, WorkspaceMetadata, WorkspaceService,
+    NotificationStreamOptions, OsKeychainCredentialStore, PdmClientConfig, SecretString,
+    SettingsError, SettingsLoad, SettingsUpdate, SetupError, SetupStatus, StateError,
+    StudioSettings, StudioState, ThemePreference, WorkflowError, WorkflowService, WorkingOnEntry,
+    Workspace, WorkspaceCheckinOptions, WorkspaceError, WorkspaceLabels, WorkspaceMetadata,
+    WorkspaceService,
 };
 use studio_ipc::{
     ApprovalSettingsGetRequest, ApprovalSettingsPRSummaryIpc, AttachmentDeleteRequest,
@@ -51,25 +53,26 @@ use studio_ipc::{
     PullRequestMergeabilityIpc, PullRequestReleaseRequest, PullRequestRequestReviewRequest,
     PullRequestReviewRequest, PullRequestReviewRequestMarkerIpc, PullRequestsListRequest,
     PullRequestsListResponse, SettingsLoadResponse, SettingsMigrateLegacyRequest,
-    SettingsMigrateLegacyResponse, SettingsSaveRequest, StateLoadResponse, StateSaveRequest,
-    StudioEvent, StudioSettingsIpc, StudioStateIpc, StudioVersionResponse, TeamMembersListRequest,
-    TeamMembersReplaceRequest, TeamMembersResponse, ThemePreferenceIpc, UserCreateRequest, UserIpc,
-    UsersListRequest, UsersListResponse, ValidatePdmConfigRequest, WorkItemAttachmentIpc,
-    WorkItemCommentAddRequest, WorkItemCommentIpc, WorkItemCreateRequest, WorkItemDetailRequest,
-    WorkItemDetailResponse, WorkItemIpc, WorkItemLinkedPathsResponse,
-    WorkItemLinkedPathsSetRequest, WorkItemPatchRequest, WorkItemRelationAddRequest,
-    WorkItemRelationIpc, WorkItemRelationRemoveRequest, WorkItemRelationRemoveResponse,
-    WorkItemReviewIpc, WorkItemsListRequest, WorkItemsListResponse, WorkingOnEntryIpc,
-    WorkspaceAppendRequest, WorkspaceChangeIpc, WorkspaceCheckinRequest, WorkspaceCheckinResponse,
-    WorkspaceCheckinResultIpc, WorkspaceCheckoutRequest, WorkspaceCheckoutResponse,
-    WorkspaceCleanupRequest, WorkspaceCleanupResponse, WorkspaceFileIpc, WorkspaceFileLockIpc,
-    WorkspaceHeartbeatRequest, WorkspaceHeartbeatResponse, WorkspaceHeartbeatResultIpc,
-    WorkspaceLoadRequest, WorkspaceLoadResponse, WorkspaceLockConflictIpc, WorkspaceLockHolderIpc,
-    WorkspaceLockReleaseResultIpc, WorkspaceLockStateIpc, WorkspaceLocksRequest,
-    WorkspaceLocksResponse, WorkspaceMaterializedFileIpc, WorkspaceMetadataIpc,
-    WorkspaceReleaseLocksRequest, WorkspaceReleaseResponse, WorkspaceRepositoryCheckoutRequest,
-    WorkspaceRepositoryLockIpc, WorkspaceTransferLockRequest, WorkspaceTransferResponse,
-    EVENT_CHANNEL,
+    SettingsMigrateLegacyResponse, SettingsSaveRequest, SetupCheckIpc, SetupChecksResponse,
+    SetupCompanyIpc, SetupCompleteRequest, SetupStateIpc, SetupStatusResponse, SetupVerifyRequest,
+    StateLoadResponse, StateSaveRequest, StudioEvent, StudioSettingsIpc, StudioStateIpc,
+    StudioVersionResponse, TeamMembersListRequest, TeamMembersReplaceRequest, TeamMembersResponse,
+    ThemePreferenceIpc, UserCreateRequest, UserIpc, UsersListRequest, UsersListResponse,
+    ValidatePdmConfigRequest, WorkItemAttachmentIpc, WorkItemCommentAddRequest, WorkItemCommentIpc,
+    WorkItemCreateRequest, WorkItemDetailRequest, WorkItemDetailResponse, WorkItemIpc,
+    WorkItemLinkedPathsResponse, WorkItemLinkedPathsSetRequest, WorkItemPatchRequest,
+    WorkItemRelationAddRequest, WorkItemRelationIpc, WorkItemRelationRemoveRequest,
+    WorkItemRelationRemoveResponse, WorkItemReviewIpc, WorkItemsListRequest, WorkItemsListResponse,
+    WorkingOnEntryIpc, WorkspaceAppendRequest, WorkspaceChangeIpc, WorkspaceCheckinRequest,
+    WorkspaceCheckinResponse, WorkspaceCheckinResultIpc, WorkspaceCheckoutRequest,
+    WorkspaceCheckoutResponse, WorkspaceCleanupRequest, WorkspaceCleanupResponse, WorkspaceFileIpc,
+    WorkspaceFileLockIpc, WorkspaceHeartbeatRequest, WorkspaceHeartbeatResponse,
+    WorkspaceHeartbeatResultIpc, WorkspaceLoadRequest, WorkspaceLoadResponse,
+    WorkspaceLockConflictIpc, WorkspaceLockHolderIpc, WorkspaceLockReleaseResultIpc,
+    WorkspaceLockStateIpc, WorkspaceLocksRequest, WorkspaceLocksResponse,
+    WorkspaceMaterializedFileIpc, WorkspaceMetadataIpc, WorkspaceReleaseLocksRequest,
+    WorkspaceReleaseResponse, WorkspaceRepositoryCheckoutRequest, WorkspaceRepositoryLockIpc,
+    WorkspaceTransferLockRequest, WorkspaceTransferResponse, EVENT_CHANNEL,
 };
 use tauri::Emitter;
 
@@ -383,6 +386,110 @@ fn emit_auth_changed(app: &tauri::AppHandle, status: &AuthStatusResponse) {
             reason: status.reason.map(|reason| reason.code().to_string()),
         },
     );
+}
+
+fn map_setup_error(error: SetupError) -> IpcError {
+    let mut details = serde_json::Map::new();
+    if let Some(field) = error.field() {
+        details.insert("field".to_string(), field.into());
+    }
+    if let Some(seconds) = error.retry_after_seconds() {
+        details.insert("retry_after_seconds".to_string(), seconds.into());
+    }
+    let mut mapped = IpcError::new(error.code(), error.to_string())
+        .with_request_id(error.request_id().map(str::to_string));
+    if !details.is_empty() {
+        mapped.details = Some(details.into());
+    }
+    mapped
+}
+
+fn map_setup_check(check: SetupCheck) -> SetupCheckIpc {
+    match check {
+        SetupCheck::Ok => SetupCheckIpc::Ok,
+        SetupCheck::Error => SetupCheckIpc::Error,
+        SetupCheck::NotConfigured => SetupCheckIpc::NotConfigured,
+    }
+}
+
+async fn setup_status_impl(
+    connection: AuthConnectionRequest,
+) -> Result<SetupStatusResponse, IpcError> {
+    let status = studio_core::setup_status(config_from_connection(&connection)?)
+        .await
+        .map_err(map_setup_error)?;
+    let (state, company) = match status {
+        SetupStatus::Required => (SetupStateIpc::Required, None),
+        SetupStatus::Done(company) => (SetupStateIpc::Done, company),
+        SetupStatus::Unsupported => (SetupStateIpc::Unsupported, None),
+    };
+    Ok(SetupStatusResponse {
+        state,
+        company: company.map(|company| SetupCompanyIpc {
+            name: company.name,
+            logo: company.logo,
+        }),
+    })
+}
+
+async fn setup_verify_impl(request: SetupVerifyRequest) -> Result<SetupChecksResponse, IpcError> {
+    let checks = studio_core::verify_setup_code(
+        config_from_connection(&request.connection)?,
+        SecretString::new(request.code),
+    )
+    .await
+    .map_err(map_setup_error)?;
+    Ok(SetupChecksResponse {
+        database: map_setup_check(checks.database),
+        storage: map_setup_check(checks.storage),
+        email: map_setup_check(checks.email),
+    })
+}
+
+async fn setup_complete_impl(
+    state: &AuthState,
+    request: SetupCompleteRequest,
+) -> Result<AuthStatusResponse, IpcError> {
+    let manager = manager_for(state, &request.connection)?;
+    let status = manager
+        .complete_setup(&CompleteSetupRequest {
+            code: SecretString::new(request.code),
+            company: SetupCompanyInput {
+                name: request.company.name,
+                time_zone: request.company.time_zone,
+                logo_base64: request.company.logo_base64,
+            },
+            administrator: SetupAdministratorInput {
+                username: request.administrator.username,
+                email: request.administrator.email,
+                password: SecretString::new(request.administrator.password),
+            },
+            approvals: request.approvals,
+        })
+        .await
+        .map_err(|error| map_setup_error(error.into()))?;
+    Ok(map_auth_status(status))
+}
+
+#[tauri::command]
+async fn setup_status(request: AuthConnectionRequest) -> Result<SetupStatusResponse, IpcError> {
+    setup_status_impl(request).await
+}
+
+#[tauri::command]
+async fn setup_verify(request: SetupVerifyRequest) -> Result<SetupChecksResponse, IpcError> {
+    setup_verify_impl(request).await
+}
+
+#[tauri::command]
+async fn setup_complete(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AuthState>,
+    request: SetupCompleteRequest,
+) -> Result<AuthStatusResponse, IpcError> {
+    let status = setup_complete_impl(&state, request).await?;
+    emit_auth_changed(&app, &status);
+    Ok(status)
 }
 
 #[tauri::command]
@@ -3345,6 +3452,9 @@ pub fn run() {
             studio_version,
             pdm_health,
             validate_pdm_config,
+            setup_status,
+            setup_verify,
+            setup_complete,
             auth_login,
             auth_logout,
             auth_status,
@@ -4135,6 +4245,80 @@ mod tests {
         assert!(encoded.contains("\"version\""));
         assert!(!encoded.contains("token"));
         assert!(!encoded.contains("secret"));
+    }
+
+    #[tokio::test]
+    async fn setup_commands_map_contract_and_keep_secrets_in_rust() {
+        let (base_url, _handle) = start_server(|method, path| {
+            match (method, path) {
+            ("GET", "/api/v1/setup") => (
+                200,
+                r#"{"state":"done","company":{"name":"Acme","has_logo":false}}"#.to_string(),
+            ),
+            ("POST", "/api/v1/setup/verify") => (
+                429,
+                r#"{"error":{"code":"setup_code_locked","message":"K7QF-2M9X","details":{"retry_after_seconds":42,"other":"K7QF-2M9X"}}}"#.to_string(),
+            ),
+            _ => (
+                201,
+                r#"{"token":"pdp_sess_setup-secret","token_type":"Bearer","expires_at":"2099-01-01T00:00:00Z","user":{"id":1,"username":"elif","email":"elif@acme.example","isInstanceAdmin":true,"createdAt":"now"}}"#.to_string(),
+            ),
+        }
+        });
+        let connection = AuthConnectionRequest {
+            base_url,
+            allow_insecure_http: true,
+            request_timeout_ms: Some(2000),
+        };
+        let status = setup_status_impl(connection.clone()).await.expect("status");
+        assert_eq!(
+            serde_json::to_value(&status).expect("json"),
+            serde_json::json!({"state":"done","company":{"name":"Acme"}})
+        );
+
+        let error = setup_verify_impl(SetupVerifyRequest {
+            connection: connection.clone(),
+            code: "K7QF-2M9X".to_string(),
+        })
+        .await
+        .expect_err("locked");
+        assert_eq!(error.code, "setup_code_locked");
+        assert_eq!(
+            error.details,
+            Some(serde_json::json!({"retry_after_seconds":42}))
+        );
+        assert!(!format!("{error:?}").contains("K7QF"));
+
+        let state = AuthState::with_store(InMemoryCredentialStore::new());
+        let status = setup_complete_impl(
+            &state,
+            SetupCompleteRequest {
+                connection: connection.clone(),
+                code: "K7QF-2M9X".to_string(),
+                company: studio_ipc::SetupCompanyInputIpc {
+                    name: "Acme".to_string(),
+                    time_zone: "Europe/Istanbul".to_string(),
+                    logo_base64: None,
+                },
+                administrator: studio_ipc::SetupAdministratorIpc {
+                    username: "elif".to_string(),
+                    email: "elif@acme.example".to_string(),
+                    password: "a-very-long-pass".to_string(),
+                },
+                approvals: 0,
+            },
+        )
+        .await
+        .expect("complete");
+        assert!(status.authenticated);
+        assert!(!serde_json::to_string(&status)
+            .expect("json")
+            .contains("setup-secret"));
+        assert!(
+            auth_status_impl(&state, connection)
+                .expect("stored session")
+                .authenticated
+        );
     }
 
     #[tokio::test]

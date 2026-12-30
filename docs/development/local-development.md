@@ -75,6 +75,9 @@ Projects/project/repository pages, Settings, profile dialog, route history).
 
 `studio-core` provides `AuthManager` and the Tauri `auth_*` commands:
 
+- `setup_status`, `setup_verify`, `setup_complete`: first setup of a server;
+  `setup_complete` stores the session like `auth_login`. See
+  [ADR 0028](../decisions/0028-first-server-setup-requests.md).
 - `auth_login`: PDM username/password login (`POST /api/v1/auth/login`) stores
   the session bearer token in the OS credential store; the response contains
   only credential-free status/user metadata.

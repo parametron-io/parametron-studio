@@ -440,6 +440,81 @@ impl PdmClient {
     }
 
     // -----------------------------------------------------------------------
+    // First setup (parametron-pdm#122)
+    // -----------------------------------------------------------------------
+
+    pub async fn setup_state(&self) -> Result<SetupStateResponse, PdmError> {
+        self.send_json(
+            Method::GET,
+            "/api/v1/setup",
+            &[],
+            None::<&()>,
+            RequestAuth::None,
+            true,
+        )
+        .await
+    }
+
+    /// Read the company logo, and stop when it is larger than `max_bytes`.
+    pub async fn setup_logo(&self, max_bytes: usize) -> Result<Vec<u8>, PdmError> {
+        let url = self.config.endpoint_url("/api/v1/setup/logo", &[])?;
+        let mut response = self
+            .inner
+            .get(url)
+            .send()
+            .await
+            .map_err(map_reqwest_error)?;
+        let status = response.status().as_u16();
+        if status != 200 {
+            return Err(PdmError::UnexpectedStatus {
+                status,
+                request_id: None,
+            });
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(map_reqwest_error)? {
+            if bytes.len() + chunk.len() > max_bytes {
+                return Err(PdmError::InvalidResponse {
+                    status,
+                    request_id: None,
+                });
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(bytes)
+    }
+
+    pub async fn verify_setup(
+        &self,
+        request: &VerifySetupRequest,
+    ) -> Result<VerifySetupResponse, PdmError> {
+        self.send_json(
+            Method::POST,
+            "/api/v1/setup/verify",
+            &[],
+            Some(request),
+            RequestAuth::None,
+            false,
+        )
+        .await
+    }
+
+    pub async fn complete_setup(
+        &self,
+        request: &CompleteSetupRequest,
+    ) -> Result<UserSession, PdmError> {
+        self.send_json(
+            Method::POST,
+            "/api/v1/setup",
+            &[],
+            Some(request),
+            RequestAuth::None,
+            false,
+        )
+        .await
+    }
+
+    // -----------------------------------------------------------------------
     // Auth and users
     // -----------------------------------------------------------------------
 

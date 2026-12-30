@@ -162,6 +162,116 @@ impl fmt::Debug for AuthLoginRequest {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SetupStateIpc {
+    Required,
+    Done,
+    Unsupported,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupCompanyIpc {
+    pub name: String,
+    /// The logo as a `data:` URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupStatusResponse {
+    pub state: SetupStateIpc,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub company: Option<SetupCompanyIpc>,
+}
+
+/// The setup code is accepted over IPC but never persisted, logged, or
+/// returned; custom Debug output redacts it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupVerifyRequest {
+    pub connection: AuthConnectionRequest,
+    pub code: String,
+}
+
+impl fmt::Debug for SetupVerifyRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SetupVerifyRequest")
+            .field("connection", &self.connection)
+            .field("code", &"[REDACTED]")
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SetupCheckIpc {
+    Ok,
+    Error,
+    NotConfigured,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupChecksResponse {
+    pub database: SetupCheckIpc,
+    pub storage: SetupCheckIpc,
+    pub email: SetupCheckIpc,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupCompanyInputIpc {
+    pub name: String,
+    pub time_zone: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo_base64: Option<String>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupAdministratorIpc {
+    pub username: String,
+    pub email: String,
+    pub password: String,
+}
+
+impl fmt::Debug for SetupAdministratorIpc {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SetupAdministratorIpc")
+            .field("username", &self.username)
+            .field("email", &self.email)
+            .field("password", &"[REDACTED]")
+            .finish()
+    }
+}
+
+/// Finish the setup. Code and password are redacted like in
+/// [`SetupVerifyRequest`] and [`AuthLoginRequest`].
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupCompleteRequest {
+    pub connection: AuthConnectionRequest,
+    pub code: String,
+    pub company: SetupCompanyInputIpc,
+    pub administrator: SetupAdministratorIpc,
+    pub approvals: u8,
+}
+
+impl fmt::Debug for SetupCompleteRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SetupCompleteRequest")
+            .field("connection", &self.connection)
+            .field("code", &"[REDACTED]")
+            .field("company", &self.company.name)
+            .field("administrator", &self.administrator)
+            .field("approvals", &self.approvals)
+            .finish()
+    }
+}
+
 /// Credential-free user summary returned by auth commands.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1904,6 +2014,24 @@ mod tests {
         assert_eq!(encoded, r#"{"kind":"backend-ready","version":"0.1.0"}"#);
         let decoded: StudioEvent = serde_json::from_str(&encoded).expect("decode event");
         assert_eq!(decoded, event);
+    }
+
+    #[test]
+    fn setup_requests_redact_code_and_password_in_debug() {
+        let request: SetupCompleteRequest = serde_json::from_value(serde_json::json!({
+            "connection": {"baseUrl": "https://pdm.example.test"},
+            "code": "K7QF-2M9X",
+            "company": {"name": "Acme", "timeZone": "Europe/Istanbul"},
+            "administrator": {"username": "elif", "email": "elif@acme.example", "password": "a-very-long-pass"},
+            "approvals": 1
+        }))
+        .expect("request");
+        let verify = SetupVerifyRequest {
+            connection: request.connection.clone(),
+            code: request.code.clone(),
+        };
+        let debug = format!("{request:?} {verify:?}");
+        assert!(!debug.contains("K7QF") && !debug.contains("a-very-long-pass"));
     }
 
     #[test]
