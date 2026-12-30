@@ -146,3 +146,60 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 6
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: bundles
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Determine release version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [ -z "$VERSION" ]; then
+            echo "empty release version for tag ${GITHUB_REF_NAME}" >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Download Linux bundle artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: parametron-studio-linux-${{ steps.version.outputs.version }}
+          path: downloaded/linux
+
+      - name: Download Windows bundle artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: parametron-studio-windows-${{ steps.version.outputs.version }}
+          path: downloaded/windows
+
+      - name: Stage release assets without filename collisions
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/stage_release_assets.py \
+            --linux-dir downloaded/linux \
+            --windows-dir downloaded/windows \
+            --output-dir release-assets
+
+      - name: Create or update GitHub Release and upload assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG_NAME" --repo "$GH_REPO" >/dev/null 2>&1; then
+            gh release create "$TAG_NAME" --generate-notes --title "$TAG_NAME" --repo "$GH_REPO"
+          fi
+          gh release upload "$TAG_NAME" release-assets/* --clobber --repo "$GH_REPO"
