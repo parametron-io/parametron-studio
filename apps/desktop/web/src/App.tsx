@@ -1,5 +1,5 @@
 /* eslint-disable react-hooks/set-state-in-effect -- auth/settings/notification/history effects synchronize async IPC and browser state. */
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ToastHost } from "./components/ToastHost";
 import { NotificationInbox } from "./features/notifications/NotificationInbox";
@@ -33,6 +33,7 @@ import {
   settingsSave,
   type StudioSettingsIpc,
 } from "./lib/settings";
+import { setupStatus, type SetupStatusResponse } from "./lib/setup";
 import { loadStudioState } from "./lib/studioState";
 import { showToast } from "./lib/toast";
 import {
@@ -53,13 +54,14 @@ import {
   type AuthStatusResponse,
   type NotificationStreamStateKind,
 } from "./lib/ipc";
+import { ConnectScreen, type ServerChoice } from "./shell/ConnectScreen";
 import { FirstRunScreen, type FirstRunValues } from "./shell/FirstRunScreen";
 import { ProfileDialog } from "./shell/ProfileDialog";
 import { ProjectPage } from "./shell/ProjectPage";
 import { ProjectsPage } from "./shell/ProjectsPage";
 import { RepositoryPage } from "./shell/RepositoryPage";
 import { SettingsView, type SettingsValues } from "./shell/SettingsView";
-import { SignInScreen } from "./shell/SignInScreen";
+import { ServerNotSetUpScreen, SignInScreen } from "./shell/SignInScreen";
 import { TopBar } from "./shell/TopBar";
 import {
   routeFromHistoryState,
@@ -154,6 +156,12 @@ export function App() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
+  const [choosingServer, setChoosingServer] = useState(false);
+  // The answer is kept with its server, so it can never show for another one.
+  const [serverSetup, setServerSetup] = useState<{
+    serverUrl: string;
+    status: SetupStatusResponse;
+  } | null>(null);
   const [diagnosticsBusy, setDiagnosticsBusy] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -181,7 +189,7 @@ export function App() {
     }),
     [settings?.allowInsecureHttp, settings?.serverUrl],
   );
-  const settingsReady = isSetUp(settings);
+  const settingsReady = Boolean(settings?.serverUrl);
   const authenticated = Boolean(auth?.authenticated);
   const currentUserIdentity =
     auth?.authenticated && auth.user
@@ -195,6 +203,8 @@ export function App() {
     : suspendedShellKey && suspendedShellKey.startsWith(`${connection.baseUrl}|`)
       ? suspendedShellKey
       : null;
+  const setupOfServer =
+    serverSetup && serverSetup.serverUrl === connection.baseUrl ? serverSetup.status : null;
   const navigationContext = `${connection.baseUrl}|${activeIdentity}`;
   const contextRef = useRef(navigationContext);
   const connectionRef = useRef(connection);
@@ -640,6 +650,26 @@ export function App() {
     };
   }, [connection, settingsReady, validateSessionNow]);
 
+  const companyNeeded =
+    settingsReady && authChecked && !authenticated && !choosingServer && !setupOfServer;
+  useEffect(() => {
+    if (!companyNeeded) {
+      return;
+    }
+    let active = true;
+    setupStatus(connection)
+      .then((status) => {
+        if (active) {
+          setServerSetup({ serverUrl: connection.baseUrl, status });
+        }
+      })
+      // Sign-in works without the company.
+      .catch((error: unknown) => reportFrontendError("setup-status", error));
+    return () => {
+      active = false;
+    };
+  }, [companyNeeded, connection]);
+
   useEffect(() => {
     if (!settingsReady || !authenticated || !connection.baseUrl.trim()) {
       return;
@@ -860,16 +890,23 @@ export function App() {
     }
   };
 
-  const completeSetup = async (values: FirstRunValues) => {
-    const saved = await settingsSave(values);
-    setSettings(saved);
-    setStartupWarning(null);
+  const forgetServer = () => {
+    setSuspendedShellKey(null);
+    shellKeyRef.current = null;
+    setActiveIdentity("signed-out");
     setAuth(null);
     setAuthChecked(false);
     setServerStatus("checking");
     setAuthError(null);
     setAuthErrorCode("");
     setSessionExpiredNotice(false);
+    setUsername("");
+    setPassword("");
+    setRoute({ name: "projects" });
+  };
+
+  const completeSetup = async (values: FirstRunValues) => {
+    setSettings(await settingsSave(values));
   };
 
   const saveSettingsValues = async (values: SettingsValues) => {
@@ -883,16 +920,7 @@ export function App() {
       previous.serverUrl !== saved.serverUrl ||
       previous.allowInsecureHttp !== saved.allowInsecureHttp
     ) {
-      setSuspendedShellKey(null);
-      shellKeyRef.current = null;
-      setActiveIdentity("signed-out");
-      setAuth(null);
-      setAuthChecked(false);
-      setServerStatus("checking");
-      setAuthError(null);
-      setAuthErrorCode("");
-      setSessionExpiredNotice(false);
-      setRoute({ name: "projects" });
+      forgetServer();
     }
     showToast(catalogue.settings.settingsSaved, "success");
   };
@@ -908,32 +936,37 @@ export function App() {
     });
   };
 
-  const saveSignInServer = async (serverUrl: string, allowInsecureHttp: boolean) => {
-    if (!settings) {
-      return;
-    }
-    const saved = await settingsSave({ serverUrl, allowInsecureHttp });
+  const connectServer = async (server: ServerChoice, status: SetupStatusResponse) => {
+    const saved = await settingsSave(server);
+    const serverUrl = saved.serverUrl ?? server.serverUrl;
+    setServerSetup({ serverUrl, status });
     setSettings(saved);
-    setSuspendedShellKey(null);
-    shellKeyRef.current = null;
-    setActiveIdentity("signed-out");
-    setAuth(null);
-    setAuthChecked(false);
-    setServerStatus("checking");
-    setAuthError(null);
-    setAuthErrorCode("");
-    setSessionExpiredNotice(false);
-    setPassword("");
-    setRoute({ name: "projects" });
+    setStartupWarning(null);
+    setChoosingServer(false);
+    if (
+      settings?.serverUrl !== serverUrl ||
+      settings?.allowInsecureHttp !== saved.allowInsecureHttp
+    ) {
+      forgetServer();
+    }
   };
 
-  const submitLogin = async (event: FormEvent) => {
-    event.preventDefault();
+  const openConnect = () => {
+    setAuthError(null);
+    setAuthErrorCode("");
+    setPassword("");
+    setChoosingServer(true);
+  };
+
+  const submitLogin = async () => {
     setAuthBusy(true);
     setAuthError(null);
     setAuthErrorCode("");
     try {
       const status = await authLogin({ connection, username, password });
+      if (connectionRef.current !== connection) {
+        return;
+      }
       setAuth(status);
       setAuthChecked(true);
       setSuspendedShellKey(null);
@@ -942,6 +975,9 @@ export function App() {
       setSessionExpiredNotice(false);
       showToast(catalogue.settings.signedInSuccess, "success");
     } catch (error: unknown) {
+      if (connectionRef.current !== connection) {
+        return;
+      }
       const code = errorCodeOf(error);
       setAuthError(connectionError(error));
       setAuthErrorCode(code);
@@ -1020,21 +1056,11 @@ export function App() {
       />
     );
   }
-  if (!settingsReady) {
-    return (
-      <FirstRunScreen
-        initialSettings={settings}
-        damagedWarning={startupWarning}
-        onSave={completeSetup}
-      />
-    );
-  }
-  if (!authChecked) {
+  if (settingsReady && !choosingServer && !authChecked) {
     return <StartupScreen loading error={null} />;
   }
 
-  const showShell = Boolean(shellKey);
-  const signInVisible = !authenticated;
+  const showShell = Boolean(shellKey) && isSetUp(settings);
   const usernameValue = auth?.user?.username ?? "";
   const heading =
     route.name === "projects"
@@ -1071,28 +1097,51 @@ export function App() {
         : catalogue.settings.versionUnknown,
     );
 
-  const signInScreen = (
-    <SignInScreen
-      serverUrl={connection.baseUrl}
-      allowInsecureHttp={settings.allowInsecureHttp}
-      username={username}
-      password={password}
-      busy={authBusy}
-      errorCode={authErrorCode}
-      errorMessage={authError}
-      sessionExpiredNotice={sessionExpiredNotice}
-      overlay={showShell}
-      onUsernameChange={setUsername}
-      onPasswordChange={setPassword}
-      onSubmit={(event) => void submitLogin(event)}
-      onSaveServer={saveSignInServer}
-    />
-  );
+  const gate = (() => {
+    if (!settingsReady || choosingServer) {
+      return (
+        <ConnectScreen
+          initialServerUrl={settings.serverUrl}
+          initialAllowInsecureHttp={settings.allowInsecureHttp}
+          requestTimeoutMs={REQUEST_TIMEOUT_MS}
+          damagedWarning={startupWarning}
+          overlay={showShell}
+          onConnected={connectServer}
+        />
+      );
+    }
+    if (!authenticated || !shellKey) {
+      if (setupOfServer?.state === "required") {
+        return <ServerNotSetUpScreen overlay={showShell} onUseAnotherServer={openConnect} />;
+      }
+      return (
+        <SignInScreen
+          serverUrl={connection.baseUrl}
+          company={setupOfServer?.company}
+          username={username}
+          password={password}
+          busy={authBusy}
+          errorCode={authErrorCode}
+          errorMessage={authError}
+          sessionExpiredNotice={sessionExpiredNotice}
+          overlay={showShell}
+          onUsernameChange={setUsername}
+          onPasswordChange={setPassword}
+          onSubmit={() => void submitLogin()}
+          onUseAnotherServer={openConnect}
+        />
+      );
+    }
+    if (!isSetUp(settings)) {
+      return <FirstRunScreen initialSettings={settings} onSave={completeSetup} />;
+    }
+    return null;
+  })();
 
   if (!showShell) {
     return (
       <>
-        {signInScreen}
+        {gate}
         <ToastHost />
       </>
     );
@@ -1103,8 +1152,8 @@ export function App() {
       <div
         key={shellKey ?? "no-shell"}
         className="studio-shell"
-        aria-hidden={signInVisible || undefined}
-        {...(signInVisible ? { inert: true } : {})}
+        aria-hidden={gate ? true : undefined}
+        {...(gate ? { inert: true } : {})}
       >
         <a className="studio-skip-link" href="#studio-main">
           {catalogue.nav.skipToMain}
@@ -1228,7 +1277,7 @@ export function App() {
           onThemeChange={changeTheme}
         />
       </div>
-      {signInVisible && signInScreen}
+      {gate}
       <ToastHost />
     </>
   );

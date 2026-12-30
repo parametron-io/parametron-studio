@@ -115,6 +115,20 @@ describe("shared UI components", () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it("leaves the keyboard alone while sign-in covers the page of the dialog", () => {
+    const onClose = vi.fn();
+    render(
+      <div {...{ inert: true }}>
+        <Dialog open title="Covered" onClose={onClose}>
+          <button type="button">Inside</button>
+        </Dialog>
+      </div>,
+    );
+    expect(fireEvent.keyDown(document.body, { key: "Tab" })).toBe(true);
+    expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("closes dialog from close button and backdrop", () => {
     render(<DialogHarness />);
     const opener = screen.getByRole("button", { name: "Open dialog" });
