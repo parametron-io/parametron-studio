@@ -625,6 +625,44 @@ impl PdmClient {
             .await
     }
 
+    pub async fn list_project_users(
+        &self,
+        project: &str,
+    ) -> Result<ProjectUsersResponse, PdmError> {
+        self.get_json(&format!("{}/users", project_path(project)))
+            .await
+    }
+
+    pub async fn list_team_members(
+        &self,
+        project: &str,
+        team: &str,
+    ) -> Result<TeamMembersResult, PdmError> {
+        self.get_json(&format!(
+            "{}/teams/{}/members",
+            project_path(project),
+            encode_segment(team)
+        ))
+        .await
+    }
+
+    pub async fn replace_team_members(
+        &self,
+        project: &str,
+        team: &str,
+        request: &ReplaceTeamMembersRequest,
+    ) -> Result<TeamMembersResult, PdmError> {
+        self.put_json(
+            &format!(
+                "{}/teams/{}/members",
+                project_path(project),
+                encode_segment(team)
+            ),
+            request,
+        )
+        .await
+    }
+
     pub async fn list_project_teams(
         &self,
         project: &str,

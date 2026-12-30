@@ -262,4 +262,33 @@ describe("NotificationInbox filters, read-state and shared stream UX", () => {
     expect(screen.getByText("Sign in to view notifications")).toBeInTheDocument();
     expect(notificationsList).not.toHaveBeenCalled();
   });
+  it("presents the four Step 5 PR notification events with human labels and summaries", async () => {
+    vi.mocked(notificationsList).mockResolvedValue({
+      notifications: [
+        { ...notification(14, "pr.merged", false, "merged PR #45 into main"), targetId: "45", summaryPayload: { summary: "merged PR #45 into main", pull_request_number: 45 } },
+        { ...notification(13, "pr.approved", false, "approved PR #44"), targetId: "44", summaryPayload: { summary: "approved PR #44", pull_request_number: 44 } },
+        { ...notification(12, "pr.changes_requested", false, "requested changes on PR #43"), targetId: "43", summaryPayload: { summary: "requested changes on PR #43", pull_request_number: 43 } },
+        { ...notification(11, "pr.review_requested", false, "requested review again for PR #42"), targetId: "42", summaryPayload: { summary: "requested review again for PR #42", pull_request_number: 42 } },
+      ],
+      unreadCount: 4,
+      unreadCountCapped: false,
+    });
+    render(<InboxHarness />);
+    expect(await screen.findByText("Review requested")).toBeInTheDocument();
+    expect(screen.getByText("Changes requested")).toBeInTheDocument();
+    expect(screen.getByText("Approved")).toBeInTheDocument();
+    expect(screen.getByText("Merged")).toBeInTheDocument();
+    expect(screen.getByText("Review requested again on pull request #42.")).toBeInTheDocument();
+    expect(screen.getByText("Changes requested on pull request #43.")).toBeInTheDocument();
+    expect(screen.getByText("Pull request #44 was approved.")).toBeInTheDocument();
+    expect(screen.getByText("Pull request #45 was merged.")).toBeInTheDocument();
+    expect(screen.getAllByText("Pull request #42").length).toBeGreaterThan(0);
+    expect(screen.queryByText("pr.review_requested")).not.toBeInTheDocument();
+    expect(screen.queryByText("pr.changes_requested")).not.toBeInTheDocument();
+    expect(screen.queryByText(/work_item #/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/project #1/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/repo #7/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/actor #2/)).not.toBeInTheDocument();
+  });
+
 });

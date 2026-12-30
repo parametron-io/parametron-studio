@@ -160,6 +160,51 @@ pub struct ProjectTeam {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ProjectUsersResponse {
+    #[serde(default)]
+    pub project_slug: String,
+    #[serde(default)]
+    pub users: Vec<User>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectTeamMember {
+    pub id: i64,
+    #[serde(default)]
+    pub project_id: i64,
+    #[serde(default)]
+    pub team_slug: String,
+    pub user_id: i64,
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub assigned_by: Option<i64>,
+    #[serde(default)]
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct TeamMembersResult {
+    #[serde(default)]
+    pub project_slug: String,
+    #[serde(default)]
+    pub team_slug: String,
+    #[serde(default)]
+    pub members: Vec<ProjectTeamMember>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReplaceTeamMembersRequest {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub user_ids: Vec<i64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub usernames: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct ProjectTeamsResponse {
     #[serde(default)]
     pub project_slug: String,

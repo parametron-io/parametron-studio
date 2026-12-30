@@ -94,6 +94,11 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   typed PDM approval-settings PUT, which opens/updates a `.parametron` settings
   PR and Studio displays the PR number/state/branch summary without reading or
   writing YAML; see ADR 0023.
+  The project view adds a Teams tab for creating/selecting users and
+  assigning/removing members in existing teams through PDM's typed user and
+  membership APIs (no new-team or RBAC editing UI), and NotificationInbox
+  presents the four Step 5 PR events with human labels/summaries without raw
+  technical ID stacks; see ADR 0024.
   Existing browser, workspace, and work-item/PR features live as scoped tabs in
   `RepositoryPage` without repeating project/repository selectors. The shell provides
   semantic navigation with `aria-current`, back keyboard/mouse history, skip

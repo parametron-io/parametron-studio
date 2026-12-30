@@ -7,6 +7,7 @@ import { errorMessageOf } from "../lib/errors";
 import type { AuthConnectionRequest } from "../lib/ipc";
 import { isNetworkError, reportNetworkError, reportSessionError } from "../lib/requestStatus";
 import { Button, EmptyState, ErrorMessage, catalogue } from "../ui";
+import { ProjectTeamsPage } from "../features/project/ProjectTeamsPage";
 import { ProjectWorkflowsPage } from "../features/project/ProjectWorkflowsPage";
 import { NewRepositoryDialog } from "./NewRepositoryDialog";
 
@@ -36,7 +37,7 @@ export function ProjectPage({
   project,
   onOpenRepository,
 }: ProjectPageProps) {
-  const [section, setSection] = useState<"repositories" | "workflows">("repositories");
+  const [section, setSection] = useState<"repositories" | "workflows" | "teams">("repositories");
   const [repositories, setRepositories] = useState<BrowseRepository[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -168,7 +169,25 @@ export function ProjectPage({
         >
           {catalogue.project.workflowsTab}
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === "teams"}
+          className="studio-section-tab"
+          onClick={() => setSection("teams")}
+        >
+          {catalogue.project.teamsTab}
+        </button>
       </div>
+      {section === "teams" && (
+        <ProjectTeamsPage
+          connection={connection}
+          authenticated={authenticated}
+          online={online}
+          projectSlug={project.slug}
+          currentUsername={currentUsername}
+        />
+      )}
       {section === "workflows" && (
         <ProjectWorkflowsPage
           connection={connection}
