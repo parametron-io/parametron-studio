@@ -172,17 +172,18 @@ export function BrowserWorkspace({
   const identity = connectionKey(connection.baseUrl, currentUsername);
   const [selection, setSelection] = useState<BrowserSelection>(() => {
     const loaded = loadSelection(identity);
-    if (!scope) {
+    if (
+      !scope ||
+      (loaded.projectSlug === scope.project.slug && loaded.repoSlug === scope.repository.slug)
+    ) {
       return loaded;
     }
+    // A folder, file or commit of another repository means nothing here.
     return {
-      ...loaded,
+      ...DEFAULT_SELECTION,
       projectSlug: scope.project.slug,
       repoSlug: scope.repository.slug,
-      branch:
-        loaded.projectSlug === scope.project.slug && loaded.repoSlug === scope.repository.slug
-          ? loaded.branch
-          : scope.repository.defaultBranch,
+      branch: scope.repository.defaultBranch,
     };
   });
   const [includeArchived, setIncludeArchived] = useState(false);
