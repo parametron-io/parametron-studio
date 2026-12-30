@@ -384,6 +384,101 @@ describe("BrowserWorkspace read-only browsing UI", () => {
     expect(studioState().browserSelection).toBe(before);
   });
 
+  describe("inside one repository", () => {
+    const [repositoryA, repositoryB] = repositories;
+
+    function open(repository: BrowseRepository) {
+      return render(
+        <BrowserWorkspace
+          connection={connection}
+          authenticated
+          currentUsername="alice"
+          scope={{ project: projects[0], repository }}
+        />,
+      );
+    }
+
+    beforeEach(() => {
+      const listTree = vi.mocked(browseTree).getMockImplementation()!;
+      vi.mocked(browseTree).mockImplementation(async (request) => {
+        if (request.repoId === repositoryB.id && request.path) {
+          throw { code: "not_found", message: "no such folder" };
+        }
+        if (request.path === "src") {
+          return {
+            ...(await listTree(request)),
+            entries: [{ path: "src/README.md", name: "README.md", entryType: "file", sha256: sha }],
+            total: 1,
+          };
+        }
+        return listTree(request);
+      });
+    });
+
+    async function openFileInFolder() {
+      fireEvent.click(await screen.findByRole("option", { name: /src/ }));
+      fireEvent.click(await screen.findByRole("option", { name: /README\.md/ }));
+      await waitFor(() =>
+        expect(studioState().browserSelection).toMatchObject({
+          repoSlug: repositoryA.slug,
+          treePath: "src",
+          selectedFile: "src/README.md",
+        }),
+      );
+    }
+
+    it("starts another repository at its top folder without a file", async () => {
+      const first = open(repositoryA);
+      await openFileInFolder();
+      first.unmount();
+      vi.mocked(browseTree).mockClear();
+      vi.mocked(browseFileMetadata).mockClear();
+
+      open(repositoryB);
+      expect(await screen.findByRole("option", { name: /part\.FCStd/ })).toBeInTheDocument();
+      expect(browseTree).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(browseTree).mock.calls[0][0]).toMatchObject({
+        repoId: repositoryB.id,
+        branch: "main",
+        path: undefined,
+      });
+      expect(browseFileMetadata).not.toHaveBeenCalled();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("starts another repository in Files without the selected commit", async () => {
+      const first = open(repositoryA);
+      fireEvent.click(await screen.findByRole("tab", { name: "History" }));
+      await waitFor(() =>
+        expect(studioState().browserSelection).toMatchObject({
+          mode: "history",
+          commitSha: commit.sha,
+        }),
+      );
+      first.unmount();
+      vi.mocked(browseCommit).mockClear();
+
+      open(repositoryB);
+      expect(await screen.findByRole("option", { name: /part\.FCStd/ })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
+      expect(studioState().browserSelection?.commitSha).toBeUndefined();
+      expect(browseCommit).not.toHaveBeenCalled();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("restores the place when the same repository is opened again", async () => {
+      const first = open(repositoryA);
+      await openFileInFolder();
+      first.unmount();
+      vi.mocked(browseTree).mockClear();
+
+      open(repositoryA);
+      expect(await screen.findByRole("button", { name: "Load text preview" })).toBeInTheDocument();
+      expect(vi.mocked(browseFileMetadata).mock.lastCall?.[0]).toMatchObject({ path: "src/README.md" });
+      expect(vi.mocked(browseTree).mock.calls[0][0]).toMatchObject({ path: "src" });
+    });
+  });
+
   it("maps RBAC/path/session errors and empty states without crashing", async () => {
     vi.mocked(browseProjects).mockRejectedValueOnce({
       code: "forbidden",
