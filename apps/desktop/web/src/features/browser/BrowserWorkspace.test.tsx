@@ -359,16 +359,16 @@ describe("BrowserWorkspace read-only browsing UI", () => {
         currentUsername={user}
       />,
     );
+    // Only the newest selection is kept. It is saved just after the page shows it.
     await waitFor(() => {
-      expect(screen.getByRole("combobox", { name: "Project" })).toHaveValue("alpha");
+      expect(studioState().browserSelection).toMatchObject({
+        connectionKey: `${baseUrl}|${user}`,
+        projectSlug: "alpha",
+        mode: "files",
+      });
     });
+    expect(screen.getByRole("combobox", { name: "Project" })).toHaveValue("alpha");
     expect(screen.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
-    // Only the newest selection is kept.
-    expect(studioState().browserSelection).toMatchObject({
-      connectionKey: `${baseUrl}|${user}`,
-      projectSlug: "alpha",
-      mode: "files",
-    });
   });
 
   it("does not save a selection while nobody is signed in", async () => {
@@ -461,6 +461,9 @@ describe("BrowserWorkspace read-only browsing UI", () => {
       open(repositoryB);
       expect(await screen.findByRole("option", { name: /part\.FCStd/ })).toBeInTheDocument();
       expect(screen.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
+      await waitFor(() =>
+        expect(studioState().browserSelection?.repoSlug).toBe(repositoryB.slug),
+      );
       expect(studioState().browserSelection?.commitSha).toBeUndefined();
       expect(browseCommit).not.toHaveBeenCalled();
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
