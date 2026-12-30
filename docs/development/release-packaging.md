@@ -143,12 +143,30 @@ tags. Default PR CI stays on `test-suite.yml`.
   `actions/upload-artifact@v4` (artifact name
   `parametron-studio-<platform>-<version>`, retention 14 days,
   `if-no-files-found: error`).
-- No secrets, signing certificates, or notarization credentials are referenced;
-  artifacts are unsigned and publicly visible only per repository artifact
+- `publish-release` job (`needs: bundles`, `if: github.event_name == 'push' &&
+  startsWith(github.ref, 'refs/tags/v')`, `permissions: contents: write` only
+  on this job while top-level permissions stay `contents: read`): downloads the
+  Linux and Windows artifacts from the current tag run and stages them with
+  `scripts/stage_release_assets.py`. Installer files (`.deb`, `.exe`, `.msi`)
+  plus collision-free metadata (`SHA256SUMS-linux.txt`,
+  `SHA256SUMS-windows.txt`, combined `SHA256SUMS.txt`,
+  `release-manifest-linux.json`, `release-manifest-windows.json`) are attached
+  to the GitHub Release for `github.ref_name`. If the Release already exists,
+  assets are uploaded with `gh release upload --clobber`; otherwise the Release
+  is created with `gh release create --generate-notes` and then assets are
+  uploaded. Manual `workflow_dispatch` runs do not run `publish-release`, so
+  they remain workflow-artifact-only and never create or modify a GitHub
+  Release.
+- No custom secrets, signing certificates, or notarization credentials are
+  referenced; `publish-release` uses the built-in `GITHUB_TOKEN` with
+  `contents: write` scoped only to that tag-only job, and artifacts are
+  unsigned. Workflow artifacts remain governed per repository artifact
   permissions (`contents: read`).
 
 Manual dry run: dispatch the workflow with the configured version (for example
-`0.1.0`); tag run: push `v0.1.0` and verify the workflow run artifact sets.
+`0.1.0`) to run verify + bundles and upload workflow artifacts only (no GitHub
+Release changes). Tag run: push `v0.1.0` and verify the workflow run artifact
+sets plus the GitHub Release assets.
 
 ## Install and update expectations
 

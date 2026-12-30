@@ -161,7 +161,9 @@ REQUIRED_FILES = (
     "scripts/check_repository.py",
     "scripts/run_benchmarks.py",
     "scripts/smoke_release_artifact.py",
+    "scripts/stage_release_assets.py",
     "scripts/test_build_release.py",
+    "scripts/test_stage_release_assets.py",
     "scripts/__init__.py",
 )
 
