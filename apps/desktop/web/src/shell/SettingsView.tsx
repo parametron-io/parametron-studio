@@ -21,6 +21,8 @@ export interface SettingsValues {
 
 export interface SettingsViewProps {
   settings: StudioSettingsIpc;
+  /** Path of the settings file when it is read-only. */
+  managedPath?: string | null;
   onSaveSettings: (values: SettingsValues) => Promise<void>;
   auth: AuthStatusResponse | null;
   authBusy: boolean;
@@ -77,6 +79,7 @@ function fieldForError(code: string): "server" | "workspace" | "freecad" | "gene
 
 export function SettingsView({
   settings,
+  managedPath = null,
   onSaveSettings,
   auth,
   authBusy,
@@ -86,16 +89,18 @@ export function SettingsView({
   studioVersion,
   pdmVersion,
 }: SettingsViewProps) {
-  const [serverUrl, setServerUrl] = useState(settings.serverUrl);
+  const [serverUrl, setServerUrl] = useState(settings.serverUrl ?? "");
   const [allowInsecureHttp, setAllowInsecureHttp] = useState(settings.allowInsecureHttp);
-  const [workspaceFolder, setWorkspaceFolder] = useState(settings.workspaceFolder);
+  const [workspaceFolder, setWorkspaceFolder] = useState(settings.workspaceFolder ?? "");
   const [freecadPath, setFreecadPath] = useState("");
+  const [savedFreecadPath, setSavedFreecadPath] = useState("");
   const [freecadHint, setFreecadHint] = useState("");
   const [busy, setBusy] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [freecadError, setFreecadError] = useState<string | null>(null);
   const [genericError, setGenericError] = useState<string | null>(null);
+  const managed = Boolean(managedPath);
   const authenticated = Boolean(auth?.authenticated);
 
   useEffect(() => {
@@ -108,6 +113,7 @@ export function SettingsView({
         const configured = configuredFreecadPath(config);
         if (configured) {
           setFreecadPath(configured);
+          setSavedFreecadPath(configured);
           return null;
         }
         return settingsDiscoverFreecad().then((response) => {
@@ -155,6 +161,10 @@ export function SettingsView({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (managed) {
+      return;
+    }
+    const freecad = freecadPath.trim();
     setBusy(true);
     setServerError(null);
     setWorkspaceError(null);
@@ -165,8 +175,10 @@ export function SettingsView({
         serverUrl: serverUrl.trim(),
         allowInsecureHttp,
         workspaceFolder: workspaceFolder.trim(),
-        freecadPath: freecadPath.trim(),
+        // Never clear a saved application that could not be read.
+        freecadPath: freecad === savedFreecadPath ? undefined : freecad,
       });
+      setSavedFreecadPath(freecad);
     } catch (error: unknown) {
       const code = errorCodeOf(error);
       const message = errorMessageOf(error, catalogue.setup.genericError);
@@ -191,6 +203,12 @@ export function SettingsView({
 
   return (
     <form className="studio-settings-wrap" onSubmit={(event) => void submit(event)}>
+      {managedPath && (
+        <div className="studio-auth-notice" role="note">
+          <strong>{catalogue.settings.managedTitle}</strong>
+          <span>{managedPath}</span>
+        </div>
+      )}
       <div className="studio-settings-grid">
         <section className="studio-card studio-settings-card" aria-label={catalogue.settings.connectionTitle}>
           <h2>{catalogue.settings.connectionTitle}</h2>
@@ -200,6 +218,7 @@ export function SettingsView({
               label={catalogue.settings.serverUrl}
               type="url"
               value={serverUrl}
+              disabled={managed}
               error={serverError ?? undefined}
               onChange={(event) => setServerUrl(event.target.value)}
               placeholder="https://pdm.example.com"
@@ -208,6 +227,7 @@ export function SettingsView({
               <input
                 type="checkbox"
                 checked={allowInsecureHttp}
+                disabled={managed}
                 onChange={(event) => setAllowInsecureHttp(event.target.checked)}
               />
               {catalogue.settings.allowInsecureHttp}
@@ -223,10 +243,11 @@ export function SettingsView({
               <Input
                 label={catalogue.settings.workspaceFolder}
                 value={workspaceFolder}
+                disabled={managed}
                 error={workspaceError ?? undefined}
                 onChange={(event) => setWorkspaceFolder(event.target.value)}
               />
-              <Button variant="secondary" onClick={() => void chooseWorkspace()}>
+              <Button variant="secondary" disabled={managed} onClick={() => void chooseWorkspace()}>
                 {catalogue.settings.browse}
               </Button>
             </div>
@@ -246,10 +267,11 @@ export function SettingsView({
               <Input
                 label={catalogue.settings.freecadLocation}
                 value={freecadPath}
+                disabled={managed}
                 error={freecadError ?? undefined}
                 onChange={(event) => setFreecadPath(event.target.value)}
               />
-              <Button variant="secondary" onClick={() => void chooseFreecad()}>
+              <Button variant="secondary" disabled={managed} onClick={() => void chooseFreecad()}>
                 {catalogue.settings.browse}
               </Button>
             </div>
@@ -296,7 +318,10 @@ export function SettingsView({
       </div>
       {genericError && <ErrorMessage message={genericError} />}
       <div className="studio-settings-actions">
-        <Button type="submit" disabled={busy || !serverUrl.trim() || !workspaceFolder.trim()}>
+        <Button
+          type="submit"
+          disabled={managed || busy || !serverUrl.trim() || !workspaceFolder.trim()}
+        >
           {busy ? catalogue.settings.savingSettings : catalogue.settings.saveSettings}
         </Button>
       </div>

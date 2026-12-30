@@ -3521,6 +3521,7 @@ dependencies = [
  "thiserror 2.0.24",
  "time",
  "tokio",
+ "toml_edit",
 ]
 
 [[package]]
@@ -4143,6 +4144,7 @@ dependencies = [
  "indexmap 2.15.0",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 

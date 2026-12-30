@@ -1,6 +1,7 @@
 # ADR 0009: Safe Local CAD Application Opening for Workspace Files
 
-- Status: Accepted
+- Status: Accepted. The configuration file is replaced by
+  [ADR 0026](0026-local-settings-in-settings-toml.md).
 - Date: 2026-12-26
 
 ## Context

@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted
+Accepted. Settings storage is replaced by
+[ADR 0026](0026-local-settings-in-settings-toml.md).
 
 ## Context
 

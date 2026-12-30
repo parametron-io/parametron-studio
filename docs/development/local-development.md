@@ -64,8 +64,8 @@ server, Engine CLI, or FreeCAD.
 Theme/foundation assets live in `apps/desktop/web/src/styles/tokens.css`
 (colour tokens), `styles/fonts.css` plus `assets/fonts/` (bundled woff2 + OFL
 licences), `assets/brand/` (used mark SVGs), `ui/catalogue.ts` (English text),
-and `ui/` shared components. Theme preference is stored in localStorage under
-`parametron-studio:theme` and pre-applied before first paint by
+and `ui/` shared components. Theme preference is stored in
+`settings.toml`; a copy in localStorage under `parametron-studio:theme-copy` is pre-applied before first paint by
 `public/theme-init.js` loaded in `index.html` head before CSS/module scripts;
 `scripts/check_accessibility.py` reads the real tokens and validates both
 themes against WCAG AA. Shell navigation lives under `src/shell/` (top bar,
@@ -243,7 +243,7 @@ authenticating:
 Checked-out workspace files can be opened in a configured local CAD application
 from **Workspace flows → Working files → Open in FreeCAD**. Configure the
 FreeCAD executable in Settings (stored non-secret at
-`~/.parametron/studio/cad-apps.json`). Launch uses direct process execution
+`~/.parametron/studio/settings.toml`). Launch uses direct process execution
 without a shell, literal `{file}` arguments, safe workspace cwd, detached
 stdio/process group, and a minimal environment allowlist with no credentials.
 See [CAD Application Launch Guide](cad-application-launch.md) for the config
@@ -343,17 +343,33 @@ never cross IPC (see ADR 0003/0012).
 ## Configuration and runtime data
 
 Studio is a desktop client, not a server. Non-secret local settings live in
-`~/.parametron/studio/settings.json` (versioned, atomic fsync+rename):
-`serverUrl`, `allowInsecureHttp`, `workspaceFolder` (default `~/Parametron`),
-and `setupCompleted`. Legacy `localStorage` connection/workspace values are
-migrated once and removed; damaged settings files are backed up to
-`settings.json.corrupt` with defaults surfaced. Access tokens and passwords are
+`~/.parametron/studio/settings.toml` (atomic fsync+rename, comments are kept):
+
+```toml
+version = 1
+theme = "dark"                       # dark, light or system
+
+[server]
+url = "https://pdm.acme.example"
+allow_insecure_http = false
+
+[workspace]
+folder = "~/Parametron"
+
+[cad.freecad]
+path = "/usr/bin/freecad"
+```
+
+A missing value means it was not chosen yet. Files of 0.1.0 (`settings.json`,
+`cad-apps.json`) are moved over once and kept as `*.bak`. Damaged files are
+copied to `settings.toml.corrupt`. A read-only file is used but never changed.
+See [ADR 0026](../decisions/0026-local-settings-in-settings-toml.md).
+Access tokens and passwords are
 kept only in the OS-secure credential store via the Rust backend, never in the
 web frontend, settings files, or logs. The desktop capability grants only
 `dialog:allow-open` for folder/executable pickers. Runtime data:
 `~/.parametron/cache/<sha256>` (content-addressed cache, pins, GC),
-`~/.parametron/studio/cad-apps.json` (CAD launch config, including FreeCAD
-executable), and `~/.parametron/studio/diagnostics-export.log` (redacted
+and `~/.parametron/studio/diagnostics-export.log` (redacted
 diagnostics export). First-run setup and sign-in screens are documented in
 [ADR 0015](../decisions/0015-first-run-setup-settings-and-sign-in.md).
 Workspace working trees/metadata live under

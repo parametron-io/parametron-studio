@@ -18,6 +18,7 @@ pub mod notifications;
 pub mod pdm;
 pub mod session;
 pub mod settings;
+mod settings_file;
 pub mod workflow;
 pub mod workspace;
 
@@ -32,10 +33,9 @@ pub use cache::{
     DEFAULT_CACHE_MAX_BYTES, DEFAULT_TEMP_MAX_AGE,
 };
 pub use cad_launch::{
-    cad_config_path_in_home, current_cad_platform, default_cad_config_path,
-    remove_freecad_executable, save_freecad_executable, validate_freecad_executable_input,
-    CadApplicationConfig, CadCommandConfig, CadLaunchConfig, CadLaunchError, CadLaunchOutcome,
-    CadLaunchService, ALLOWED_CHILD_ENVIRONMENT_KEYS,
+    current_cad_platform, validate_freecad_executable_input, CadApplicationConfig,
+    CadCommandConfig, CadLaunchConfig, CadLaunchError, CadLaunchOutcome, CadLaunchService,
+    ALLOWED_CHILD_ENVIRONMENT_KEYS,
 };
 pub use config::{ConfigError, PdmClientConfig, PdmClientConfigBuilder};
 pub use credentials::{
@@ -63,8 +63,7 @@ pub use session::{
 pub use settings::{
     corrupt_backup_path, default_settings_path, home_directory, resolve_workspace_folder,
     settings_path_in_home, validate_workspace_folder, LegacySettings, SettingsError, SettingsLoad,
-    SettingsMigration, StudioSettings, DEFAULT_SERVER_URL, DEFAULT_WORKSPACE_FOLDER,
-    SETTINGS_VERSION,
+    SettingsMigration, SettingsUpdate, StudioSettings, ThemePreference, SETTINGS_VERSION,
 };
 pub use workflow::{
     AttachmentDownloadView, AttachmentUploadOutcome, PullRequestDetail, WorkItemDetail,

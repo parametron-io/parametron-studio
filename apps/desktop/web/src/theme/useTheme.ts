@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import {
   applyResolvedTheme,
@@ -36,10 +36,10 @@ export function useTheme(): {
     return undefined;
   }, []);
 
-  const setPreference = (next: ThemePreference) => {
+  const setPreference = useCallback((next: ThemePreference) => {
     setPreferenceState(next);
     saveThemePreference(next);
-  };
+  }, []);
 
   return { preference, resolved, setPreference };
 }
