@@ -19,6 +19,7 @@ pub mod pdm;
 pub mod session;
 pub mod settings;
 mod settings_file;
+pub mod state;
 pub mod workflow;
 pub mod workspace;
 
@@ -65,6 +66,7 @@ pub use settings::{
     settings_path_in_home, validate_workspace_folder, LegacySettings, SettingsError, SettingsLoad,
     SettingsMigration, SettingsUpdate, StudioSettings, ThemePreference, SETTINGS_VERSION,
 };
+pub use state::{state_path_in_home, BrowserSelection, StateError, StudioState, WorkingOnEntry};
 pub use workflow::{
     AttachmentDownloadView, AttachmentUploadOutcome, PullRequestDetail, WorkItemDetail,
     WorkflowError, WorkflowService, ALLOWED_ATTACHMENT_CONTENT_TYPES, MAX_ATTACHMENT_BYTES,

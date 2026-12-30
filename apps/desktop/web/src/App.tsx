@@ -33,6 +33,7 @@ import {
   settingsSave,
   type StudioSettingsIpc,
 } from "./lib/settings";
+import { loadStudioState } from "./lib/studioState";
 import { showToast } from "./lib/toast";
 import {
   normalizeVersion,
@@ -214,7 +215,7 @@ export function App() {
       setSettingsLoading(true);
       setSettingsLoadError(null);
       try {
-        const loaded = await settingsLoad();
+        const [loaded] = await Promise.all([settingsLoad(), loadStudioState()]);
         if (!active) {
           return;
         }

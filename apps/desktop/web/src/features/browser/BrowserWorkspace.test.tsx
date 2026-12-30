@@ -28,6 +28,7 @@ import {
   type BrowseRepository,
   type BrowseTreeEntry,
 } from "../../lib/browse";
+import { resetStudioState, studioState } from "../../lib/studioState";
 import { BrowserWorkspace } from "./BrowserWorkspace";
 
 const connection = { baseUrl: "https://pdm.example.test", allowInsecureHttp: false };
@@ -108,7 +109,7 @@ const commit: BrowseCommit = {
 
 describe("BrowserWorkspace read-only browsing UI", () => {
   beforeEach(() => {
-    window.localStorage.clear();
+    resetStudioState();
     vi.clearAllMocks();
     vi.mocked(browseProjects).mockResolvedValue({ projects });
     vi.mocked(browseRepositories).mockResolvedValue({ repositories });
@@ -317,19 +318,19 @@ describe("BrowserWorkspace read-only browsing UI", () => {
     expect(await screen.findByText("page2.txt")).toBeInTheDocument();
   });
 
-  it("restores and persists non-secret selection state", async () => {
-    window.localStorage.setItem(
-      "parametron-studio:browser-selection",
-      JSON.stringify({
-        projectSlug: "zeta",
-        repoSlug: "z-repo",
-        branch: "main",
-        mode: "history",
-        treePath: "",
-        selectedFile: "",
-      }),
-    );
-    render(<BrowserWorkspace connection={connection} authenticated />);
+  const savedSelection = {
+    connectionKey: `${connection.baseUrl}|alice`,
+    projectSlug: "zeta",
+    repoSlug: "z-repo",
+    branch: "main",
+    mode: "history" as const,
+    treePath: "",
+    selectedFile: "",
+  };
+
+  it("restores and keeps the selection of the same server and user", async () => {
+    resetStudioState({ workingOn: [], browserSelection: savedSelection });
+    render(<BrowserWorkspace connection={connection} authenticated currentUsername="alice" />);
     await waitFor(() => {
       expect(screen.getByRole("combobox", { name: "Project" })).toHaveValue("zeta");
     });
@@ -340,18 +341,47 @@ describe("BrowserWorkspace read-only browsing UI", () => {
     );
     await screen.findByRole("listbox", { name: "Commit history" });
     await waitFor(() => {
-      const saved = JSON.parse(
-        window.localStorage.getItem("parametron-studio:browser-selection") ?? "{}",
-      ) as Record<string, unknown>;
-      expect(saved.commitSha).toBe(commit.sha);
+      expect(studioState().browserSelection?.commitSha).toBe(commit.sha);
     });
-    const saved = JSON.parse(
-      window.localStorage.getItem("parametron-studio:browser-selection") ?? "{}",
-    ) as Record<string, unknown>;
-    expect(saved.projectSlug).toBe("zeta");
-    expect(saved.repoSlug).toBe("z-repo");
-    expect(saved.commitSha).toBe(commit.sha);
-    expect(JSON.stringify(saved)).not.toContain("token");
+    expect(studioState().browserSelection).toMatchObject(savedSelection);
+    expect(JSON.stringify(studioState())).not.toContain("token");
+  });
+
+  it.each([
+    ["another server", "https://other.example.test", "alice"],
+    ["another user", connection.baseUrl, "bob"],
+  ])("opens at the normal start when the selection belongs to %s", async (_, baseUrl, user) => {
+    resetStudioState({ workingOn: [], browserSelection: savedSelection });
+    render(
+      <BrowserWorkspace
+        connection={{ ...connection, baseUrl }}
+        authenticated
+        currentUsername={user}
+      />,
+    );
+    await waitFor(() => {
+      expect(screen.getByRole("combobox", { name: "Project" })).toHaveValue("alpha");
+    });
+    expect(screen.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
+    // Only the newest selection is kept.
+    expect(studioState().browserSelection).toMatchObject({
+      connectionKey: `${baseUrl}|${user}`,
+      projectSlug: "alpha",
+      mode: "files",
+    });
+  });
+
+  it("does not save a selection while nobody is signed in", async () => {
+    resetStudioState({ workingOn: [], browserSelection: savedSelection });
+    const { rerender } = render(
+      <BrowserWorkspace connection={connection} authenticated currentUsername="alice" />,
+    );
+    await waitFor(() => {
+      expect(studioState().browserSelection?.commitSha).toBe(commit.sha);
+    });
+    const before = studioState().browserSelection;
+    rerender(<BrowserWorkspace connection={connection} authenticated={false} />);
+    expect(studioState().browserSelection).toBe(before);
   });
 
   it("maps RBAC/path/session errors and empty states without crashing", async () => {

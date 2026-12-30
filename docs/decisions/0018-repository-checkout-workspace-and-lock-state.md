@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted
+Accepted. The storage of the Working on list is replaced by
+[ADR 0027](0027-remembered-state-in-state-json.md).
 
 ## Context
 

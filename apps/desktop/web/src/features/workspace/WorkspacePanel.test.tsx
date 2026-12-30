@@ -37,7 +37,7 @@ import {
   type WorkspaceLoadResponse,
   type WorkspaceMetadataIpc,
 } from "../../lib/workspace";
-import { WORKING_ON_STORAGE_KEY } from "../../lib/workingOn";
+import { resetStudioState, studioState } from "../../lib/studioState";
 import { WorkspacePanel } from "./WorkspacePanel";
 
 const mockedBrowseBranches = vi.mocked(browseBranches);
@@ -184,7 +184,7 @@ function deferred<T>() {
 
 describe("WorkspacePanel repository checkout and locks", () => {
   beforeEach(() => {
-    window.localStorage.clear();
+    resetStudioState();
     vi.clearAllMocks();
     mockedBrowseBranches.mockResolvedValue({
       repoId: 7,
@@ -272,7 +272,7 @@ describe("WorkspacePanel repository checkout and locks", () => {
     expect(within(workingOn).getByText("feature-x")).toBeInTheDocument();
     expect(within(workingOn).getByText(workspacePath)).toBeInTheDocument();
     expect(screen.getByText("writable")).toBeInTheDocument();
-    const stored = JSON.parse(window.localStorage.getItem(WORKING_ON_STORAGE_KEY) ?? "[]") as Array<Record<string, unknown>>;
+    const stored = studioState().workingOn;
     expect(stored).toHaveLength(1);
     expect(stored[0].workspacePath).toBe(workspacePath);
     expect(JSON.stringify(stored)).not.toContain("token");
@@ -325,9 +325,8 @@ describe("WorkspacePanel repository checkout and locks", () => {
   it("shows read-only state after check-in and release and removes the Working on entry", async () => {
     let current: WorkspaceLoadResponse = loadedResponse;
     mockedLoad.mockImplementation(async () => current);
-    window.localStorage.setItem(
-      WORKING_ON_STORAGE_KEY,
-      JSON.stringify([
+    resetStudioState({
+      workingOn: [
         {
           connectionKey: `${connection.baseUrl}|alice`,
           projectSlug: "alpha",
@@ -337,8 +336,8 @@ describe("WorkspacePanel repository checkout and locks", () => {
           workspacePath,
           checkedOutAt: "now",
         },
-      ]),
-    );
+      ],
+    });
     renderPanel();
     expect(await screen.findByText("Checked out repository")).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Working on" })).toBeInTheDocument();
@@ -375,9 +374,8 @@ describe("WorkspacePanel repository checkout and locks", () => {
 
   it("releases locks, clears Working on, and disables server actions when offline preserves local work", async () => {
     mockedLoad.mockResolvedValue(loadedResponse);
-    window.localStorage.setItem(
-      WORKING_ON_STORAGE_KEY,
-      JSON.stringify([
+    resetStudioState({
+      workingOn: [
         {
           connectionKey: `${connection.baseUrl}|alice`,
           projectSlug: "alpha",
@@ -387,8 +385,8 @@ describe("WorkspacePanel repository checkout and locks", () => {
           workspacePath,
           checkedOutAt: "now",
         },
-      ]),
-    );
+      ],
+    });
     const { rerender } = renderPanel();
     expect(await screen.findByText("Checked out repository")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Release" }));
@@ -463,7 +461,7 @@ describe("WorkspacePanel repository checkout and locks", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(window.localStorage.getItem(WORKING_ON_STORAGE_KEY)).toBeNull();
+    expect(studioState().workingOn).toEqual([]);
     rendered.unmount();
 
     const second = deferred<WorkspaceCheckoutResponse>();
@@ -489,7 +487,7 @@ describe("WorkspacePanel repository checkout and locks", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(window.localStorage.getItem(WORKING_ON_STORAGE_KEY)).toBeNull();
+    expect(studioState().workingOn).toEqual([]);
   });
 
   it("opens workspace files in FreeCAD and manages CAD settings", async () => {

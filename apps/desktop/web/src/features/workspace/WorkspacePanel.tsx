@@ -7,13 +7,8 @@ import { reportFrontendError } from "../../lib/diagnostics";
 import { errorMessageOf } from "../../lib/errors";
 import type { AuthConnectionRequest } from "../../lib/ipc";
 import { reportNetworkError, reportSessionError } from "../../lib/requestStatus";
-import {
-  addWorkingOn,
-  connectionKey,
-  loadWorkingOn,
-  removeWorkingOn,
-  type WorkingOnEntry,
-} from "../../lib/workingOn";
+import { connectionKey, type WorkingOnEntry } from "../../lib/studioState";
+import { addWorkingOn, loadWorkingOn, removeWorkingOn } from "../../lib/workingOn";
 import {
   workspaceCheckin,
   workspaceCleanupMetadata,

@@ -1768,6 +1768,68 @@ pub struct FreecadDiscoverResponse {
     pub path: Option<String>,
 }
 
+/// A repository checked out on this computer, for one server and user.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkingOnEntryIpc {
+    pub connection_key: String,
+    pub project_slug: String,
+    pub repo_slug: String,
+    pub repo_id: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo_name: Option<String>,
+    pub branch: String,
+    pub workspace_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_group_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_expires_at: Option<String>,
+    pub checked_out_at: String,
+}
+
+/// The newest repository browser selection, for one server and user.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserSelectionIpc {
+    pub connection_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_slug: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo_slug: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    pub mode: String,
+    pub tree_path: String,
+    pub selected_file: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_sha: Option<String>,
+}
+
+/// What Studio remembers by itself.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StudioStateIpc {
+    pub working_on: Vec<WorkingOnEntryIpc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser_selection: Option<BrowserSelectionIpc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StateLoadResponse {
+    /// Missing when there is no readable state file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<StudioStateIpc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StateSaveRequest {
+    pub state: StudioStateIpc,
+}
+
 /// Typed backend event payloads delivered on [`EVENT_CHANNEL`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
