@@ -61,11 +61,15 @@ jobs:
             runner: nix
             bundles: deb
             python: python3
-          - name: macos
-            os: macos-latest
-            runner: host
-            bundles: dmg,app
-            python: python3
+          # macOS matrix entry is temporarily suspended pending hosted runner
+          # capacity/prioritization; Linux amd64 and Windows amd64 remain active.
+          # macOS build support (dmg/app, icon.icns) stays in build_release.py so
+          # re-enabling it later is a workflow-only change.
+          # - name: macos
+          #   os: macos-latest
+          #   runner: host
+          #   bundles: dmg,app
+          #   python: python3
           - name: windows
             os: windows-latest
             runner: host
