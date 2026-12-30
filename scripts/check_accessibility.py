@@ -106,6 +106,8 @@ REQUIRED_MARKERS = [
     ("apps/desktop/web/src/features/workflow/PullRequestsTab.tsx", ["Before it can be merged", "Mergeability checklist", "New pull request", "Open in FreeCAD", "Ask to review again", "Keep source version", "Keep target version"]),
     ("apps/desktop/web/src/features/project/ProjectWorkflowsPage.tsx", ["catalogue.project.whoReviews", "catalogue.project.approvalsNeeded", "catalogue.project.askAgain", "Error", "aria-label"]),
     ("apps/desktop/web/src/features/project/ProjectTeamsPage.tsx", ["catalogue.project.teamMembersTitle", "catalogue.project.addExistingUserLabel", "catalogue.project.addNewUser", "aria-label"]),
+    ("apps/desktop/web/src/shell/SettingsView.tsx", ["catalogue.settings.versionsTitle", "catalogue.settings.studioVersionLabel", "catalogue.settings.pdmVersionLabel"]),
+    ("apps/desktop/web/src/lib/versions.ts", ["versionsMismatch", "normalizeVersion", "pdmVersionDisplay"]),
     ("apps/desktop/web/src/features/browser/BrowserWorkspace.tsx", ["EmptyState", "catalogue.project.noCommitsTitle", "isEmptyRepository"]),
     ("apps/desktop/web/src/ui/Select.tsx", ["ui-select", "ui-field-label", "aria-invalid"]),
     ("apps/desktop/web/src/lib/projectIdentifier.ts", ["TURKISH_ASCII_MAP", "PROJECT_IDENTIFIER_MAX_LENGTH"]),

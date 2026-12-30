@@ -29,6 +29,29 @@ pub struct PingResponse {
     pub echo: String,
 }
 
+/// Studio application version sourced from the synced package version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StudioVersionResponse {
+    pub version: String,
+}
+
+/// Typed request for the PDM `/healthz` health status/version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PdmHealthRequest {
+    pub connection: AuthConnectionRequest,
+}
+
+/// Typed safesubset of PDM `/healthz` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PdmHealthResponse {
+    pub status: String,
+    pub service: String,
+    pub version: String,
+}
+
 /// Stable IPC error envelope returned to the frontend.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -99,6 +99,10 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   membership APIs (no new-team or RBAC editing UI), and NotificationInbox
   presents the four Step 5 PR events with human labels/summaries without raw
   technical ID stacks; see ADR 0024.
+  Bundle icons are generated from the repository Parametron mark on a dark
+  Brand Guide background; App exposes typed `studio_version`/`pdm_health`
+  commands, shows a non-blocking version mismatch banner and Settings
+  Versions card with stale-response guards; see ADR 0025.
   Existing browser, workspace, and work-item/PR features live as scoped tabs in
   `RepositoryPage` without repeating project/repository selectors. The shell provides
   semantic navigation with `aria-current`, back keyboard/mouse history, skip

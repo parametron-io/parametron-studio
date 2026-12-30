@@ -42,22 +42,23 @@ use studio_ipc::{
     NotificationStreamStateKind, NotificationsListRequest, NotificationsListResponse,
     NotificationsMarkReadRequest, NotificationsMarkReadResponse, NotificationsStreamStartRequest,
     NotificationsStreamStartResponse, NotificationsStreamStopResponse, PdmClientConfigSummary,
-    PingRequest, PingResponse, ProjectApprovalSettingsUpdateRequest,
-    ProjectApprovalSettingsUpdateResponse, ProjectTeamIpc, ProjectTeamMemberIpc,
-    ProjectTeamsRequest, ProjectTeamsResponse, ProjectUsersRequest, ProjectUsersResponse,
-    PullRequestBlockerIpc, PullRequestCreateRequest, PullRequestDetailRequest,
-    PullRequestDetailResponse, PullRequestDiffRequest, PullRequestMergeabilityIpc,
-    PullRequestReleaseRequest, PullRequestRequestReviewRequest, PullRequestReviewRequest,
-    PullRequestReviewRequestMarkerIpc, PullRequestsListRequest, PullRequestsListResponse,
-    SettingsLoadResponse, SettingsMigrateLegacyRequest, SettingsMigrateLegacyResponse,
-    SettingsSaveRequest, StudioEvent, StudioSettingsIpc, TeamMembersListRequest,
-    TeamMembersReplaceRequest, TeamMembersResponse, UserCreateRequest, UserIpc, UsersListRequest,
-    UsersListResponse, ValidatePdmConfigRequest, WorkItemAttachmentIpc, WorkItemCommentAddRequest,
-    WorkItemCommentIpc, WorkItemCreateRequest, WorkItemDetailRequest, WorkItemDetailResponse,
-    WorkItemIpc, WorkItemLinkedPathsResponse, WorkItemLinkedPathsSetRequest, WorkItemPatchRequest,
-    WorkItemRelationAddRequest, WorkItemRelationIpc, WorkItemRelationRemoveRequest,
-    WorkItemRelationRemoveResponse, WorkItemReviewIpc, WorkItemsListRequest, WorkItemsListResponse,
-    WorkspaceAppendRequest, WorkspaceChangeIpc, WorkspaceCheckinRequest, WorkspaceCheckinResponse,
+    PdmHealthRequest, PdmHealthResponse, PingRequest, PingResponse,
+    ProjectApprovalSettingsUpdateRequest, ProjectApprovalSettingsUpdateResponse, ProjectTeamIpc,
+    ProjectTeamMemberIpc, ProjectTeamsRequest, ProjectTeamsResponse, ProjectUsersRequest,
+    ProjectUsersResponse, PullRequestBlockerIpc, PullRequestCreateRequest,
+    PullRequestDetailRequest, PullRequestDetailResponse, PullRequestDiffRequest,
+    PullRequestMergeabilityIpc, PullRequestReleaseRequest, PullRequestRequestReviewRequest,
+    PullRequestReviewRequest, PullRequestReviewRequestMarkerIpc, PullRequestsListRequest,
+    PullRequestsListResponse, SettingsLoadResponse, SettingsMigrateLegacyRequest,
+    SettingsMigrateLegacyResponse, SettingsSaveRequest, StudioEvent, StudioSettingsIpc,
+    StudioVersionResponse, TeamMembersListRequest, TeamMembersReplaceRequest, TeamMembersResponse,
+    UserCreateRequest, UserIpc, UsersListRequest, UsersListResponse, ValidatePdmConfigRequest,
+    WorkItemAttachmentIpc, WorkItemCommentAddRequest, WorkItemCommentIpc, WorkItemCreateRequest,
+    WorkItemDetailRequest, WorkItemDetailResponse, WorkItemIpc, WorkItemLinkedPathsResponse,
+    WorkItemLinkedPathsSetRequest, WorkItemPatchRequest, WorkItemRelationAddRequest,
+    WorkItemRelationIpc, WorkItemRelationRemoveRequest, WorkItemRelationRemoveResponse,
+    WorkItemReviewIpc, WorkItemsListRequest, WorkItemsListResponse, WorkspaceAppendRequest,
+    WorkspaceChangeIpc, WorkspaceCheckinRequest, WorkspaceCheckinResponse,
     WorkspaceCheckinResultIpc, WorkspaceCheckoutRequest, WorkspaceCheckoutResponse,
     WorkspaceCleanupRequest, WorkspaceCleanupResponse, WorkspaceFileIpc, WorkspaceFileLockIpc,
     WorkspaceHeartbeatRequest, WorkspaceHeartbeatResponse, WorkspaceHeartbeatResultIpc,
@@ -145,6 +146,39 @@ impl CacheState {
             .clone()
             .ok_or_else(|| IpcError::new("cache_unavailable", "local content cache is unavailable"))
     }
+}
+
+fn studio_version_impl() -> StudioVersionResponse {
+    StudioVersionResponse {
+        version: studio_core::foundation_version().to_string(),
+    }
+}
+
+async fn pdm_health_impl(request: PdmHealthRequest) -> Result<PdmHealthResponse, IpcError> {
+    let client = studio_core::PdmClient::new(
+        config_from_connection(&request.connection)?,
+        studio_core::no_token_provider(),
+    )
+    .map_err(|error| map_browse_error(error.into()))?;
+    let health = client
+        .health()
+        .await
+        .map_err(|error| map_browse_error(error.into()))?;
+    Ok(PdmHealthResponse {
+        status: health.status,
+        service: health.service,
+        version: health.version,
+    })
+}
+
+#[tauri::command]
+fn studio_version() -> StudioVersionResponse {
+    studio_version_impl()
+}
+
+#[tauri::command]
+async fn pdm_health(request: PdmHealthRequest) -> Result<PdmHealthResponse, IpcError> {
+    pdm_health_impl(request).await
 }
 
 /// Scaffold IPC command proving typed frontend-to-Rust invocation without any
@@ -3200,6 +3234,8 @@ pub fn run() {
         .manage(CadConfigState::open_default())
         .invoke_handler(tauri::generate_handler![
             ping,
+            studio_version,
+            pdm_health,
             validate_pdm_config,
             auth_login,
             auth_logout,
@@ -3978,6 +4014,43 @@ mod tests {
         .expect_err("forbidden");
         assert_eq!(forbidden.code, "forbidden");
         assert!(!forbidden.message.contains("notify-secret"));
+    }
+
+    #[test]
+    fn studio_version_returns_foundation_version() {
+        let response = studio_version_impl();
+        assert_eq!(response.version, studio_core::foundation_version());
+        assert!(!response.version.is_empty());
+        let encoded = serde_json::to_string(&response).expect("version json");
+        assert!(encoded.contains("\"version\""));
+        assert!(!encoded.contains("token"));
+        assert!(!encoded.contains("secret"));
+    }
+
+    #[tokio::test]
+    async fn pdm_health_command_maps_public_health_contract() {
+        let (base_url, _handle) = start_server(|method, path| match (method, path) {
+            ("GET", "/healthz") => (
+                200,
+                r#"{"status":"ok","service":"parametron-pdm","version":"0.1.0"}"#.to_string(),
+            ),
+            _ => (
+                404,
+                r#"{"error":{"code":"not_found","message":"not found"}}"#.to_string(),
+            ),
+        });
+        let health = pdm_health_impl(PdmHealthRequest {
+            connection: AuthConnectionRequest {
+                base_url,
+                allow_insecure_http: true,
+                request_timeout_ms: Some(2000),
+            },
+        })
+        .await
+        .expect("pdm health");
+        assert_eq!(health.status, "ok");
+        assert_eq!(health.service, "parametron-pdm");
+        assert_eq!(health.version, "0.1.0");
     }
 
     #[tokio::test]
