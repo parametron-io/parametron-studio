@@ -19,6 +19,7 @@ pub mod pdm;
 pub mod session;
 pub mod settings;
 mod settings_file;
+pub mod setup;
 pub mod state;
 pub mod workflow;
 pub mod workspace;
@@ -65,6 +66,9 @@ pub use settings::{
     corrupt_backup_path, default_settings_path, home_directory, resolve_workspace_folder,
     settings_path_in_home, validate_workspace_folder, LegacySettings, SettingsError, SettingsLoad,
     SettingsMigration, SettingsUpdate, StudioSettings, ThemePreference, SETTINGS_VERSION,
+};
+pub use setup::{
+    setup_status, verify_setup_code, SetupCompany, SetupError, SetupStatus, MAX_SETUP_LOGO_BYTES,
 };
 pub use state::{state_path_in_home, BrowserSelection, StateError, StudioState, WorkingOnEntry};
 pub use workflow::{

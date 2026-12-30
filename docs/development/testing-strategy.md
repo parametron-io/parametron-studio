@@ -58,6 +58,10 @@ The default suite is hermetic with no external services:
   remote revoke + local clearing, 401 `/auth/me` invalidation, OS-store save
   failure fail-closed behavior, API token issue/list/revoke without raw token
   exposure, and Tauri `auth_*` command mapping.
+- First server setup tests with the fake PDM server: every status and error code
+  of the contract, an old server, a server that is not PDM, bad logos, no
+  repeated POST, a locked credential store, and no code, password or token in
+  errors.
 - Cache tests using temporary cache roots and a local fake PDM server: canonical
   path contract, atomic put/lookup/read verification, checksum/size mismatch
   rejection without final/temp residue, corruption detection/removal/repair,

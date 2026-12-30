@@ -26,7 +26,7 @@ pub(crate) struct RecordedRequest {
 #[derive(Debug, Clone)]
 pub(crate) struct FakeResponse {
     pub(crate) status: u16,
-    pub(crate) body: String,
+    pub(crate) body: Vec<u8>,
     pub(crate) delay: Duration,
 }
 
@@ -34,15 +34,19 @@ impl FakeResponse {
     pub(crate) fn json(status: u16, body: serde_json::Value) -> Self {
         Self {
             status,
-            body: body.to_string(),
+            body: body.to_string().into_bytes(),
             delay: Duration::ZERO,
         }
     }
 
     pub(crate) fn text(status: u16, body: &str) -> Self {
+        Self::bytes(status, body.as_bytes())
+    }
+
+    pub(crate) fn bytes(status: u16, body: &[u8]) -> Self {
         Self {
             status,
-            body: body.to_string(),
+            body: body.to_vec(),
             delay: Duration::ZERO,
         }
     }
@@ -82,6 +86,7 @@ impl FakeServer {
                     204 => "No Content",
                     400 => "Bad Request",
                     401 => "Unauthorized",
+                    403 => "Forbidden",
                     404 => "Not Found",
                     409 => "Conflict",
                     429 => "Too Many Requests",
@@ -91,7 +96,7 @@ impl FakeServer {
                     504 => "Gateway Timeout",
                     _ => "Status",
                 };
-                let body = response.body.as_bytes();
+                let body = response.body.as_slice();
                 let header = format!(
                     "HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nX-Request-ID: req-test-1\r\nConnection: close\r\n\r\n",
                     response.status,
