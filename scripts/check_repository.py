@@ -161,6 +161,8 @@ REQUIRED_FILES = (
     "scripts/check_repository.py",
     "scripts/run_benchmarks.py",
     "scripts/smoke_release_artifact.py",
+    "scripts/test_build_release.py",
+    "scripts/__init__.py",
 )
 
 LINK_PATTERN = re.compile(r"\[[^\]]*\]\(([^)]+)\)")

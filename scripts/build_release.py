@@ -61,15 +61,50 @@ def run(command: list[str], cwd: Path = ROOT, env: dict[str, str] | None = None)
         raise SystemExit(f"command failed ({completed.returncode}): {printable}")
 
 
+def resolve_tool_candidates(name: str, *, os_name: str | None = None) -> list[str]:
+    current_os = os.name if os_name is None else os_name
+    if current_os == "nt":
+        return [f"{name}.exe", f"{name}.cmd", name]
+    return [name]
+
+
 def resolve_tool(name: str) -> str:
-    candidates = [name]
-    if os.name == "nt":
-        candidates.append(f"{name}.cmd")
-    for candidate in candidates:
+    for candidate in resolve_tool_candidates(name):
         found = shutil.which(candidate)
         if found:
             return found
     return name
+
+
+def tauri_cli_candidates(*, os_name: str | None = None) -> tuple[str, ...]:
+    current_os = os.name if os_name is None else os_name
+    if current_os == "nt":
+        return ("tauri.exe", "tauri.cmd", "tauri")
+    return ("tauri", "tauri.cmd", "tauri.exe")
+
+
+def find_tauri_cli(
+    web_dir: Path = ROOT / "apps/desktop/web", *, os_name: str | None = None
+) -> str | None:
+    tauri_bin_dir = os.path.join(os.fspath(web_dir), "node_modules", ".bin")
+    for candidate in tauri_cli_candidates(os_name=os_name):
+        path = os.path.join(tauri_bin_dir, candidate)
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+def resolve_tauri_cli(
+    web_dir: Path = ROOT / "apps/desktop/web", *, os_name: str | None = None
+) -> str | None:
+    local = find_tauri_cli(web_dir, os_name=os_name)
+    if local is not None:
+        return local
+    for candidate in resolve_tool_candidates("tauri", os_name=os_name):
+        found = shutil.which(candidate)
+        if found:
+            return found
+    return None
 
 
 def platform_name() -> str:
@@ -182,20 +217,11 @@ def run_tests() -> None:
 
 
 def build_bundles(bundles: list[str], env: dict[str, str]) -> None:
-    tauri_bin_dir = ROOT / "apps/desktop/web/node_modules/.bin"
-    tauri_bin = None
-    for candidate in ("tauri", "tauri.cmd", "tauri.exe"):
-        path = tauri_bin_dir / candidate
-        if path.is_file():
-            tauri_bin = str(path)
-            break
+    tauri_bin = resolve_tauri_cli()
     if tauri_bin is None:
-        found = shutil.which("tauri")
-        if not found:
-            raise SystemExit(
-                "tauri CLI not found; run `pnpm --dir apps/desktop/web install --frozen-lockfile` first"
-            )
-        tauri_bin = found
+        raise SystemExit(
+            "tauri CLI not found; run `pnpm --dir apps/desktop/web install --frozen-lockfile` first"
+        )
     # Run from apps/desktop so the CLI discovers src-tauri/tauri.conf.json while
     # the configured beforeBuildCommand resolves ../web relative to src-tauri.
     run(

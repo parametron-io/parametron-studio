@@ -22,8 +22,8 @@ accepted) is passed, refuses a tag/input mismatch.
 | Target | Host / runner | Tauri bundles | Prerequisites | Status |
 | --- | --- | --- | --- | --- |
 | Linux (primary) | Ubuntu + Nix devShell | `deb` (default); `rpm`/`appimage` optional | Nix devShell (`webkit2gtk-4.1`, gtk3, libsoup3, librsvg, openssl, dbus, xz for Tauri CLI), `dpkg-deb` | Built and smoke-verified locally + CI |
-| macOS | `macos-latest` native runner | `dmg`, `app` | Xcode CLT, Rust stable, Node 24, pnpm 12.9, WebKit | Configured in release matrix; unsigned |
-| Windows | `windows-latest` native runner | `nsis`, `msi` | Rust MSVC stable, Node 24, pnpm 12.9, WebView2 (Tauri bundler handles NSIS/WiX tooling) | Configured in release matrix; unsigned |
+| macOS | `macos-latest` native runner | `dmg`, `app` | Xcode CLT, Rust stable, Node 24, pnpm 12.9, WebKit | Temporarily suspended in release matrix (hosted runner capacity/prioritization); build support and `icon.icns` remain in `build_release.py` |
+| Windows | `windows-latest` native runner | `nsis`, `msi` | Rust MSVC stable, Node 24, pnpm 12.9, WebView2 (Tauri bundler handles NSIS/WiX tooling) | Active in release matrix; unsigned |
 
 Linux local setup:
 
@@ -73,6 +73,10 @@ nix develop --command python3 scripts/smoke_release_artifact.py \
 The script invokes `tauri build --ci --no-sign --bundles <targets>` from
 `apps/desktop`, stages artifacts into `dist/release/`, writes `SHA256SUMS` and
 `release-manifest.json`, and runs smoke checks unless `--skip-smoke` is passed.
+On Windows, tool lookup prefers `<name>.exe`, `<name>.cmd`, then `<name>`, and
+the Tauri CLI lookup in `apps/desktop/web/node_modules/.bin/` prefers
+`tauri.exe`, `tauri.cmd`, then `tauri` so extensionless POSIX shims are not
+executed as Win32 binaries; POSIX hosts keep their existing lookup order.
 
 ## Artifact naming and staging
 
@@ -130,8 +134,11 @@ tags. Default PR CI stays on `test-suite.yml`.
   `build_release.py --tests-only --verify-version <version>` (frontend lint/
   typecheck/test/build + Rust fmt/clippy/test/build).
 - `bundles` matrix (`needs: verify`): Linux (`ubuntu-latest` + Nix, `--bundles
-  deb`), macOS (`macos-latest`, setup Node 24/pnpm 12.9/Rust stable, `--bundles
-  dmg,app`), Windows (`windows-latest`, same host setup, `--bundles nsis,msi`).
+  deb`) and Windows (`windows-latest`, setup Node 24/pnpm 12.9/Rust stable,
+  `--bundles nsis,msi`) are active. The macOS (`macos-latest`, `dmg,app`) matrix
+  entry is temporarily suspended pending hosted runner capacity/prioritization;
+  macOS build logic and `icon.icns` remain in `build_release.py` so re-enabling
+  is a workflow-only change.
   Each runs `build_release.py --skip-tests ...` and uploads `dist/release/**` with
   `actions/upload-artifact@v4` (artifact name
   `parametron-studio-<platform>-<version>`, retention 14 days,
@@ -173,6 +180,7 @@ Manual dry run: dispatch the workflow with the configured version (for example
 ## Verification
 
 ```bash
+nix develop --command python3 -m unittest
 nix develop --command python3 scripts/check_repository.py
 nix develop --command python3 scripts/check_accessibility.py
 nix develop --command python3 scripts/build_release.py --plan --bundles deb --verify-version 0.1.0

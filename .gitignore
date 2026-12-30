@@ -41,3 +41,7 @@ Thumbs.db
 .vscode/
 .claude/
 .codex/
+
+# Python bytecode
+__pycache__/
+*.pyc
