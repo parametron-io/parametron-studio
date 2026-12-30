@@ -157,7 +157,10 @@ The default suite is hermetic with no external services:
   creation/selection, member add/remove, PDM refusal mapping, double-click/
   offline/session/server guards, and human-readable rendering of review
   requested/changes requested/approved/merged PR notifications without raw ID
-  stacks.
+  stacks; version normalization/comparison (leading v, dev/semver mismatch,
+  empty/offline no warning), Settings Studio/PDM version display, mismatch
+  banner, typed version/health wrappers, and stale health responses after
+  session/server changes; release script version/icon validation.
 - Notification Rust fake HTTP/SSE tests cover list filter/pagination forwarding,
   bounded unread counters/cap, mark-read ids/all validation, SSE handshake,
   heartbeat, event ordering, reconnect/backoff, duplicate notification

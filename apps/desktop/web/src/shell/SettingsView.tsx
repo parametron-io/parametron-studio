@@ -27,6 +27,8 @@ export interface SettingsViewProps {
   onSignOut: () => void;
   diagnosticsBusy: boolean;
   onExportDiagnostics: () => void;
+  studioVersion?: string;
+  pdmVersion?: string;
 }
 
 function configuredFreecadPath(config: CadLaunchConfigIpc): string {
@@ -81,6 +83,8 @@ export function SettingsView({
   onSignOut,
   diagnosticsBusy,
   onExportDiagnostics,
+  studioVersion,
+  pdmVersion,
 }: SettingsViewProps) {
   const [serverUrl, setServerUrl] = useState(settings.serverUrl);
   const [allowInsecureHttp, setAllowInsecureHttp] = useState(settings.allowInsecureHttp);
@@ -264,6 +268,20 @@ export function SettingsView({
               </Button>
             </div>
           ) : null}
+        </section>
+
+        <section className="studio-card studio-settings-card" aria-label={catalogue.settings.versionsTitle}>
+          <h2>{catalogue.settings.versionsTitle}</h2>
+          <dl className="studio-settings-versions">
+            <div>
+              <dt>{catalogue.settings.studioVersionLabel}</dt>
+              <dd>{studioVersion?.trim() || catalogue.settings.versionUnknown}</dd>
+            </div>
+            <div>
+              <dt>{catalogue.settings.pdmVersionLabel}</dt>
+              <dd>{pdmVersion?.trim() || catalogue.settings.versionUnknown}</dd>
+            </div>
+          </dl>
         </section>
 
         <section className="studio-card studio-settings-card" aria-label={catalogue.settings.diagnosticsTitle}>

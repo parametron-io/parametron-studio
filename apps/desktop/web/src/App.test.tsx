@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./lib/ipc", () => ({
@@ -35,6 +35,15 @@ vi.mock("./lib/workspace", () => ({
   workspaceReleaseLocks: vi.fn(),
   workspaceTransferLock: vi.fn(),
 }));
+
+vi.mock("./lib/versions", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./lib/versions")>();
+  return {
+    ...actual,
+    studioVersion: vi.fn(),
+    pdmHealth: vi.fn(),
+  };
+});
 
 vi.mock("./lib/diagnostics", () => ({
   diagnosticsExport: vi.fn(),
@@ -121,6 +130,7 @@ import {
   type StudioSettingsIpc,
 } from "./lib/settings";
 import { STUDIO_SESSION_ERROR_EVENT } from "./lib/requestStatus";
+import { pdmHealth, studioVersion, type PdmHealthResponse } from "./lib/versions";
 import { THEME_STORAGE_KEY } from "./theme/theme";
 
 const mockedAuthStatus = vi.mocked(authStatus);
@@ -148,6 +158,8 @@ const mockedSettingsDiscoverFreecad = vi.mocked(settingsDiscoverFreecad);
 const mockedPickDirectory = vi.mocked(pickDirectory);
 const mockedPickFile = vi.mocked(pickFile);
 const mockedCadConfigGet = vi.mocked(cadConfigGet);
+const mockedStudioVersion = vi.mocked(studioVersion);
+const mockedPdmHealth = vi.mocked(pdmHealth);
 
 const defaultSettings: StudioSettingsIpc = {
   version: 1,
@@ -258,6 +270,12 @@ describe("App shell and PDM connection/auth boundary", () => {
     mockedPickDirectory.mockResolvedValue(null);
     mockedPickFile.mockResolvedValue(null);
     mockedCadConfigGet.mockResolvedValue({ version: 1, applications: [] });
+    mockedStudioVersion.mockResolvedValue({ version: "0.1.0" });
+    mockedPdmHealth.mockResolvedValue({
+      status: "ok",
+      service: "parametron-pdm",
+      version: "0.1.0",
+    });
     mockedOnStudioEvent.mockImplementation(async (handler) => {
       eventHandlers.push(handler);
       return () => {
@@ -1774,6 +1792,133 @@ describe("App shell and PDM connection/auth boundary", () => {
     expect(screen.getByRole("heading", { name: "Projects" })).toBeVisible();
     expect(screen.queryByRole("heading", { name: "frame-assembly" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open project Other Project" })).toBeVisible();
+  });
+
+  it("shows a non-blocking version mismatch banner and version details in Settings", async () => {
+    mockedPdmHealth.mockResolvedValue({
+      status: "ok",
+      service: "parametron-pdm",
+      version: "0.2.0",
+    });
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Projects" })).toBeVisible();
+    expect(await screen.findByText(/Version mismatch:/)).toBeInTheDocument();
+    expect(screen.getByText(/Studio 0\.1\.0 is connected to PDM 0\.2\.0/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open project Alpha" })).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(await screen.findByRole("heading", { name: "Settings" })).toBeVisible();
+    const versionsCard = screen.getByText("Studio version").closest("section");
+    expect(versionsCard).not.toBeNull();
+    expect(within(versionsCard as HTMLElement).getByText("0.1.0")).toBeInTheDocument();
+    expect(within(versionsCard as HTMLElement).getByText("0.2.0")).toBeInTheDocument();
+  });
+
+  it("does not warn on matching v-prefixed versions and displays them in Settings", async () => {
+    mockedPdmHealth.mockResolvedValue({
+      status: "ok",
+      service: "parametron-pdm",
+      version: "v0.1.0",
+    });
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Projects" })).toBeVisible();
+    await waitFor(() =>
+      expect(mockedPdmHealth).toHaveBeenCalledWith({
+        connection: expect.objectContaining({ baseUrl: "http://127.0.0.1:8080" }),
+      }),
+    );
+    await waitFor(() => expect(screen.queryByText(/Version mismatch:/)).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const versionsCard = (await screen.findByText("Studio version")).closest("section");
+    expect(within(versionsCard as HTMLElement).getByText("0.1.0")).toBeInTheDocument();
+    expect(within(versionsCard as HTMLElement).getByText("v0.1.0")).toBeInTheDocument();
+  });
+
+  it("shows Offline/Unknown without a fake mismatch when health fails or version is empty", async () => {
+    mockedPdmHealth.mockRejectedValue({ code: "transport_connect_failed", message: "refused" });
+    const first = render(<App />);
+    expect(await screen.findByRole("heading", { name: "Projects" })).toBeVisible();
+    await waitFor(() => expect(mockedPdmHealth).toHaveBeenCalled());
+    expect(screen.queryByText(/Version mismatch:/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const offlineCard = (await screen.findByText("PDM version")).closest("section");
+    await waitFor(() =>
+      expect(within(offlineCard as HTMLElement).getByText("Offline")).toBeInTheDocument(),
+    );
+    first.unmount();
+
+    mockedPdmHealth.mockResolvedValue({
+      status: "ok",
+      service: "parametron-pdm",
+      version: "",
+    });
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Projects" })).toBeVisible();
+    await waitFor(() => expect(mockedPdmHealth).toHaveBeenCalled());
+    expect(screen.queryByText(/Version mismatch:/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const unknownCard = (await screen.findByText("PDM version")).closest("section");
+    await waitFor(() =>
+      expect(within(unknownCard as HTMLElement).getByText("Unknown")).toBeInTheDocument(),
+    );
+  });
+
+  it("ignores stale health responses after session drop or server switch", async () => {
+    const oldHealth = deferred<PdmHealthResponse>();
+    mockedPdmHealth.mockReset();
+    mockedPdmHealth
+      .mockReturnValueOnce(oldHealth.promise)
+      .mockResolvedValue({ status: "ok", service: "parametron-pdm", version: "0.1.0" });
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Projects" })).toBeVisible();
+    await waitFor(() => expect(mockedPdmHealth).toHaveBeenCalled());
+    const callsBeforeSessionDrop = mockedPdmHealth.mock.calls.length;
+    mockedAuthValidateSession.mockResolvedValueOnce({
+      authenticated: false,
+      baseUrl: "http://127.0.0.1:8080",
+      reason: "unauthorized",
+    });
+    fireEvent(window, new Event("focus"));
+    expect(await screen.findByRole("heading", { name: "Sign in to Parametron" })).toBeVisible();
+    await waitFor(() =>
+      expect(mockedPdmHealth.mock.calls.length).toBeGreaterThan(callsBeforeSessionDrop),
+    );
+    await act(async () => {
+      oldHealth.resolve({ status: "ok", service: "parametron-pdm", version: "0.2.0" });
+    });
+    expect(screen.queryByText(/Version mismatch:/)).not.toBeInTheDocument();
+
+    // Server switch also cancels/ignores a previous server's late health reply.
+    const staleSwitchHealth = deferred<PdmHealthResponse>();
+    mockedPdmHealth.mockReset();
+    mockedPdmHealth
+      .mockReturnValueOnce(staleSwitchHealth.promise)
+      .mockResolvedValue({ status: "ok", service: "parametron-pdm", version: "0.1.0" });
+    mockedAuthStatus.mockResolvedValue({
+      authenticated: true,
+      baseUrl: "http://127.0.0.1:8080",
+      user: alice,
+      tokenKind: "session",
+      expiresAt: "2099-01-01T00:00:00Z",
+    });
+    const second = render(<App />);
+    expect(await screen.findByRole("heading", { name: "Projects" })).toBeVisible();
+    await waitFor(() => expect(mockedPdmHealth).toHaveBeenCalled());
+    const callsBeforeSwitch = mockedPdmHealth.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.change(await screen.findByLabelText("PDM server URL"), {
+      target: { value: "https://other.example.test" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(mockedSettingsSave).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(mockedPdmHealth.mock.calls.length).toBeGreaterThan(callsBeforeSwitch),
+    );
+    await act(async () => {
+      staleSwitchHealth.resolve({ status: "ok", service: "parametron-pdm", version: "0.2.0" });
+    });
+    expect(screen.queryByText(/Version mismatch:/)).not.toBeInTheDocument();
+    second.unmount();
   });
 
 });

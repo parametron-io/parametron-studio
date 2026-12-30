@@ -34,6 +34,14 @@ import {
 } from "./lib/settings";
 import { showToast } from "./lib/toast";
 import {
+  normalizeVersion,
+  pdmHealth,
+  pdmVersionDisplay,
+  studioVersion,
+  versionsMismatch,
+  type PdmVersionState,
+} from "./lib/versions";
+import {
   authLogin,
   authLogout,
   authStatus,
@@ -155,6 +163,8 @@ export function App() {
   const [online, setOnline] = useState(() =>
     typeof navigator === "undefined" ? true : navigator.onLine,
   );
+  const [studioVersionValue, setStudioVersionValue] = useState("");
+  const [pdmVersionState, setPdmVersionState] = useState<PdmVersionState>({ kind: "unknown" });
   const mainHeadingRef = useRef<HTMLHeadingElement>(null);
   const seenNotificationIdsRef = useRef<Set<number>>(new Set());
 
@@ -185,6 +195,7 @@ export function App() {
   const connectionRef = useRef(connection);
   const shellKeyRef = useRef<string | null>(shellKey);
   const sessionValidationRef = useRef<{ key: string; promise: Promise<void> } | null>(null);
+  const healthRequestRef = useRef(0);
   const mountedRef = useRef(true);
   const routeFocusKey =
     route.name === "repository"
@@ -249,6 +260,49 @@ export function App() {
       active = false;
     };
   }, [settingsReloadNonce]);
+
+  useEffect(() => {
+    let active = true;
+    studioVersion()
+      .then((response) => {
+        if (active) setStudioVersionValue(normalizeVersion(response.version));
+      })
+      .catch(() => {
+        if (active) setStudioVersionValue("");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const requestId = ++healthRequestRef.current;
+    if (!settingsReady || !authChecked || !connection.baseUrl) {
+      setPdmVersionState({ kind: "unknown" });
+      return;
+    }
+    if (!online) {
+      setPdmVersionState({ kind: "offline" });
+      return;
+    }
+    setPdmVersionState({ kind: "checking" });
+    const capturedConnection = connection;
+    pdmHealth({ connection: capturedConnection })
+      .then((response) => {
+        if (healthRequestRef.current !== requestId || !mountedRef.current) return;
+        const version = (response.version ?? "").trim();
+        setPdmVersionState(version ? { kind: "ok", version } : { kind: "unknown" });
+      })
+      .catch((error: unknown) => {
+        if (healthRequestRef.current !== requestId || !mountedRef.current) return;
+        reportFrontendError("pdm-health", error);
+        setPdmVersionState({ kind: isNetworkError(error) ? "offline" : "unknown" });
+      });
+    return () => {
+      if (healthRequestRef.current === requestId) healthRequestRef.current += 1;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settingsReady, authChecked, connection.baseUrl, connection.allowInsecureHttp, currentUserIdentity, online]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -974,6 +1028,18 @@ export function App() {
               ? `${route.project.name} / ${route.repository.slug}`
               : undefined;
 
+  const pdmVersionLabel = pdmVersionDisplay(pdmVersionState);
+  const showVersionMismatch =
+    pdmVersionState.kind === "ok" && versionsMismatch(studioVersionValue, pdmVersionState.version);
+  const mismatchText = catalogue.settings.versionMismatchDetail
+    .replace("{studio}", studioVersionValue || catalogue.settings.versionUnknown)
+    .replace(
+      "{pdm}",
+      pdmVersionState.kind === "ok"
+        ? pdmVersionState.version.trim() || catalogue.settings.versionUnknown
+        : catalogue.settings.versionUnknown,
+    );
+
   const signInScreen = (
     <SignInScreen
       serverUrl={settings.serverUrl}
@@ -1034,6 +1100,11 @@ export function App() {
           {!online && (
             <div className="studio-offline-banner" role="status">
               You are offline. PDM requests and live streams will retry when connectivity returns.
+            </div>
+          )}
+          {showVersionMismatch && (
+            <div className="studio-version-banner" role="status" aria-label="Version mismatch">
+              <strong>{catalogue.settings.versionMismatchTitle}</strong> {mismatchText}
             </div>
           )}
           <header className="studio-header">
@@ -1110,6 +1181,8 @@ export function App() {
               onSignOut={() => void submitLogout()}
               diagnosticsBusy={diagnosticsBusy}
               onExportDiagnostics={() => void exportDiagnostics()}
+              studioVersion={studioVersionValue}
+              pdmVersion={pdmVersionLabel}
             />
           )}
         </main>
