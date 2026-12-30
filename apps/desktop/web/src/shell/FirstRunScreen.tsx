@@ -25,6 +25,8 @@ export interface FirstRunScreenProps {
   onSave: (values: FirstRunValues) => Promise<void>;
 }
 
+const DEFAULT_WORKSPACE_FOLDER = "~/Parametron";
+
 type FreecadStatus = "searching" | "found" | "not_found";
 
 function fieldForError(code: string): "server" | "workspace" | "freecad" | "generic" {
@@ -51,9 +53,11 @@ export function FirstRunScreen({
   damagedWarning = null,
   onSave,
 }: FirstRunScreenProps) {
-  const [serverUrl, setServerUrl] = useState(initialSettings.serverUrl);
+  const [serverUrl, setServerUrl] = useState(initialSettings.serverUrl ?? "");
   const [allowInsecureHttp, setAllowInsecureHttp] = useState(initialSettings.allowInsecureHttp);
-  const [workspaceFolder, setWorkspaceFolder] = useState(initialSettings.workspaceFolder);
+  const [workspaceFolder, setWorkspaceFolder] = useState(
+    initialSettings.workspaceFolder ?? DEFAULT_WORKSPACE_FOLDER,
+  );
   const [freecadPath, setFreecadPath] = useState("");
   const [freecadStatus, setFreecadStatus] = useState<FreecadStatus>("searching");
   const [busy, setBusy] = useState(false);

@@ -29,6 +29,7 @@ import {
   readLegacyLocalStorageSettings,
   settingsLoad,
   settingsMigrateLegacy,
+  isSetUp,
   settingsSave,
   type StudioSettingsIpc,
 } from "./lib/settings";
@@ -64,6 +65,7 @@ import {
   type AppRoute,
   type RepositorySection,
 } from "./shell/route";
+import { clearLegacyTheme, loadLegacyTheme, type ThemePreference } from "./theme/theme";
 import { useTheme } from "./theme/useTheme";
 import { Button, EmptyState, catalogue } from "./ui";
 import "./styles/fonts.css";
@@ -140,6 +142,8 @@ export function App() {
   const [settingsLoading, setSettingsLoading] = useState(true);
   const [settingsLoadError, setSettingsLoadError] = useState<string | null>(null);
   const [startupWarning, setStartupWarning] = useState<string | null>(null);
+  const [startupNotice, setStartupNotice] = useState<string | null>(null);
+  const [managedSettingsPath, setManagedSettingsPath] = useState<string | null>(null);
   const [settingsReloadNonce, setSettingsReloadNonce] = useState(0);
   const [auth, setAuth] = useState<AuthStatusResponse | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -176,7 +180,7 @@ export function App() {
     }),
     [settings?.allowInsecureHttp, settings?.serverUrl],
   );
-  const settingsReady = Boolean(settings?.setupCompleted);
+  const settingsReady = isSetUp(settings);
   const authenticated = Boolean(auth?.authenticated);
   const currentUserIdentity =
     auth?.authenticated && auth.user
@@ -218,7 +222,7 @@ export function App() {
         let warning = loaded.damaged
           ? loaded.warning || catalogue.setup.damagedTitle
           : null;
-        if (!next.setupCompleted && !loaded.damaged) {
+        if (!next.serverUrl && !next.workspaceFolder && !loaded.damaged && !loaded.managed) {
           const legacy = readLegacyLocalStorageSettings();
           if (legacy) {
             try {
@@ -238,12 +242,30 @@ export function App() {
               reportFrontendError("settings-migrate", migrationError);
             }
           }
-        } else if (next.setupCompleted) {
+        } else if (isSetUp(next)) {
           clearLegacyLocalStorageSettings();
+        }
+        let theme = next.theme ?? "system";
+        const legacyTheme = loaded.managed ? null : loadLegacyTheme();
+        if (legacyTheme && next.theme) {
+          clearLegacyTheme();
+        } else if (legacyTheme) {
+          theme = legacyTheme;
+          if (!loaded.damaged) {
+            try {
+              next = await settingsSave({ theme: legacyTheme });
+              clearLegacyTheme();
+            } catch (themeError: unknown) {
+              reportFrontendError("settings-migrate-theme", themeError);
+            }
+          }
         }
         if (!active) {
           return;
         }
+        setThemePreference(theme);
+        setManagedSettingsPath(loaded.managed ? loaded.path : null);
+        setStartupNotice(loaded.damaged ? null : (loaded.warning ?? null));
         setStartupWarning(warning);
         setSettings(next);
         setSettingsLoading(false);
@@ -259,7 +281,15 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [settingsReloadNonce]);
+  }, [setThemePreference, settingsReloadNonce]);
+
+  useEffect(() => {
+    // The toast host exists only after the first-run and loading screens.
+    if (startupNotice && settingsReady && authChecked) {
+      showToast(startupNotice, "error", 0);
+      setStartupNotice(null);
+    }
+  }, [authChecked, settingsReady, startupNotice]);
 
   useEffect(() => {
     let active = true;
@@ -830,10 +860,7 @@ export function App() {
   };
 
   const completeSetup = async (values: FirstRunValues) => {
-    const saved = await settingsSave({
-      ...values,
-      setupCompleted: true,
-    });
+    const saved = await settingsSave(values);
     setSettings(saved);
     setStartupWarning(null);
     setAuth(null);
@@ -846,10 +873,7 @@ export function App() {
 
   const saveSettingsValues = async (values: SettingsValues) => {
     const previous = settings;
-    const saved = await settingsSave({
-      ...values,
-      setupCompleted: true,
-    });
+    const saved = await settingsSave(values);
     setSettings(saved);
     setStartupWarning(null);
     setStreamError(null);
@@ -872,16 +896,22 @@ export function App() {
     showToast(catalogue.settings.settingsSaved, "success");
   };
 
+  const changeTheme = (theme: ThemePreference) => {
+    setThemePreference(theme);
+    if (managedSettingsPath) {
+      return;
+    }
+    settingsSave({ theme }).then(() => clearLegacyTheme(), (error: unknown) => {
+      showToast(connectionError(error), "error");
+      reportFrontendError("settings-theme", error);
+    });
+  };
+
   const saveSignInServer = async (serverUrl: string, allowInsecureHttp: boolean) => {
     if (!settings) {
       return;
     }
-    const saved = await settingsSave({
-      serverUrl,
-      allowInsecureHttp,
-      workspaceFolder: settings.workspaceFolder,
-      setupCompleted: settings.setupCompleted,
-    });
+    const saved = await settingsSave({ serverUrl, allowInsecureHttp });
     setSettings(saved);
     setSuspendedShellKey(null);
     shellKeyRef.current = null;
@@ -989,7 +1019,7 @@ export function App() {
       />
     );
   }
-  if (!settings.setupCompleted) {
+  if (!settingsReady) {
     return (
       <FirstRunScreen
         initialSettings={settings}
@@ -1042,7 +1072,7 @@ export function App() {
 
   const signInScreen = (
     <SignInScreen
-      serverUrl={settings.serverUrl}
+      serverUrl={connection.baseUrl}
       allowInsecureHttp={settings.allowInsecureHttp}
       username={username}
       password={password}
@@ -1175,6 +1205,7 @@ export function App() {
           {route.name === "settings" && (
             <SettingsView
               settings={settings}
+              managedPath={managedSettingsPath}
               onSaveSettings={saveSettingsValues}
               auth={auth}
               authBusy={authBusy}
@@ -1193,7 +1224,7 @@ export function App() {
           authBusy={authBusy}
           onSignOut={() => void submitLogout()}
           themePreference={themePreference}
-          onThemeChange={setThemePreference}
+          onThemeChange={changeTheme}
         />
       </div>
       {signInVisible && signInScreen}

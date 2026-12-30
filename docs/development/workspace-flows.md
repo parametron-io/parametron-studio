@@ -81,7 +81,7 @@ WorkspaceService::check_in(root, WorkspaceCheckinOptions { idempotency_key? })
 
 Open **Workspace flows** in the Studio desktop navigation:
 
-1. Enter the workspace folder (non-secret, persisted in localStorage), choose a
+1. Enter the workspace folder (starts with the work folder from Settings), choose a
    project/repository, branch, lock scope, paths, and optional partial checkout;
    click **Checkout**.
 2. Edit files in the local working folder (outside Studio, e.g. with a CAD/editor

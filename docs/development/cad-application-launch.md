@@ -7,46 +7,37 @@ Engine/FreeCAD jobs.
 
 ## Configuration
 
-Non-secret configuration lives at
-`~/.parametron/studio/cad-apps.json` (version 1). It maps file extensions and
-OS platforms (`linux`, `macos`, `windows`, plus `default` fallback) to an
-executable command and literal argument vector:
+Non-secret configuration lives in the `[cad.<id>]` sections of
+`~/.parametron/studio/settings.toml`. For FreeCAD on this computer the path is
+enough:
 
-```json
-{
-  "version": 1,
-  "applications": [
-    {
-      "id": "freecad",
-      "name": "FreeCAD",
-      "extensions": ["fcstd", "step", "stp", "iges", "igs", "stl", "dxf"],
-      "platforms": {
-        "linux": {
-          "command": "/usr/bin/freecad",
-          "args": ["{file}"]
-        },
-        "macos": {
-          "command": "/Applications/FreeCAD.app/Contents/MacOS/FreeCAD",
-          "args": ["{file}"]
-        },
-        "windows": {
-          "command": "C:/Program Files/FreeCAD/bin/FreeCAD.exe",
-          "args": ["{file}"]
-        },
-        "default": {
-          "command": "freecad",
-          "args": ["{file}"]
-        }
-      }
-    }
-  ]
-}
+```toml
+[cad.freecad]
+path = "/usr/bin/freecad"
 ```
+
+Everything else is optional:
+
+```toml
+[cad.freecad]
+path = "/usr/bin/freecad"                # command on this computer
+args = ["{file}"]                        # default
+name = "FreeCAD"                         # default for freecad, else the id
+extensions = ["fcstd", "step", "stl"]    # default for freecad: ["fcstd"]
+
+[cad.freecad.platforms.windows]          # only for a file shared by computers
+path = 'C:\Program Files\FreeCAD\bin\freecad.exe'
+```
+
+`path` directly under the application wins over `platforms` for the current
+system. `platforms.default` is used when nothing else fits. An application
+without any `path` is ignored.
+
+**Workspace flows → CAD settings** shows the same configuration as JSON.
 
 Validation rules:
 
-- `version` must be `1`.
-- Application `id`s must be unique and non-empty; names non-empty.
+- Names must be non-empty.
 - Extensions are simple names (case-insensitive, no dots/separators) and must
   map to only one application.
 - Platform keys must be `linux`, `macos`, `windows`, or `default`.
@@ -122,8 +113,8 @@ minimization without needing a real CAD installation.
 The workspace **Open in FreeCAD** action first resolves the tracked file's
 extension through the configured CAD mapping. If no mapping covers that
 extension, the backend falls back to the configured FreeCAD command for the
-current platform (from Settings → FreeCAD location, stored in the non-secret
-`cad-apps.json` FreeCAD entry). Both paths use the same safe launch boundary:
+current platform (from Settings → FreeCAD location, stored under
+`[cad.freecad]` in `settings.toml`). Both paths use the same safe launch boundary:
 no shell, literal argument vector, file placeholder or appended canonical path,
 detached process, minimal environment allowlist, and clear errors for missing
 FreeCAD configuration, executable, or local file. Workspace changes refresh

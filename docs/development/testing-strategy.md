@@ -215,7 +215,7 @@ The default suite is hermetic with no external services:
   `var(--surface)` hover rules for workspace/notifications/workflow/studio
   secondary buttons.
 - Theme/UI foundation tests: `theme.test.tsx` covers System/Dark/Light
-  resolution, live system changes, localStorage persistence across remount and
+  resolution, live system changes, the localStorage copy across remount and
   invalid stored-value fallback; `ui.test.tsx` covers Button/Input/EmptyState/
   ErrorMessage and Dialog focus trap, Escape/backdrop/close, focus return;
   `scripts/check_accessibility.py` parses the real dark/light tokens from

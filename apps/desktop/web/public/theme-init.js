@@ -1,8 +1,9 @@
 (function () {
-  var storageKey = "parametron-studio:theme";
+  var storageKey = "parametron-studio:theme-copy";
+  var legacyKey = "parametron-studio:theme";
   var preference = "system";
   try {
-    var stored = window.localStorage.getItem(storageKey);
+    var stored = window.localStorage.getItem(storageKey) || window.localStorage.getItem(legacyKey);
     if (stored === "system" || stored === "dark" || stored === "light") {
       preference = stored;
     }

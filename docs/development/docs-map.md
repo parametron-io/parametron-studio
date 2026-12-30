@@ -54,6 +54,7 @@ design manifest live in `parametron-docs`:
 | Minimal project Workflows approval settings page | [ADR 0023](../decisions/0023-project-workflows-approval-settings-page.md) |
 | Project Teams management and PR notification presentation | [ADR 0024](../decisions/0024-project-teams-management-and-pr-notification-presentation.md) |
 | Brand Kit app icons, Studio/PDM versions, mismatch warning | [ADR 0025](../decisions/0025-brand-kit-icons-and-version-mismatch-warning.md) |
+| Local settings file, moving over from 0.1.0 | [ADR 0026](../decisions/0026-local-settings-in-settings-toml.md) |
 | Phase closure audit checklist and validation evidence | [Phase Closure Audit](phase-closure-audit.md) |
 | Future 3D/Office/PDF viewer and PR approval extension boundaries | [Future Viewer and Approval Boundaries](future-viewers-and-approvals.md) |
 

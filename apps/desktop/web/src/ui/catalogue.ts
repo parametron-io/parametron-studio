@@ -300,6 +300,7 @@ export const catalogue = {
     saveSettings: "Save settings",
     savingSettings: "Saving...",
     settingsSaved: "Settings saved.",
+    managedTitle: "Managed by a file",
     accountTitle: "Account",
     signedInAs: "Signed in as",
     username: "Username",

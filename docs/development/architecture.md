@@ -158,7 +158,7 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   and [Work Items and Pull Requests Guide](work-items-and-pull-requests.md).
 - **CAD application opening:** `CadLaunchService` opens only tracked,
   locally checked-out workspace files using non-secret
-  `~/.parametron/studio/cad-apps.json` extension/OS command mappings. Launch
+  `~/.parametron/studio/settings.toml` extension/OS command mappings. Launch
   uses direct `Command` (no shell), literal `{file}` argument vectors, cwd set
   to canonical workspace `files/`, null stdio, detached process flags, and a
   strict minimal environment allowlist that excludes PDM/Studio/Engine/cloud

@@ -131,7 +131,7 @@ import {
 } from "./lib/settings";
 import { STUDIO_SESSION_ERROR_EVENT } from "./lib/requestStatus";
 import { pdmHealth, studioVersion, type PdmHealthResponse } from "./lib/versions";
-import { THEME_STORAGE_KEY } from "./theme/theme";
+import { LEGACY_THEME_STORAGE_KEY, THEME_STORAGE_KEY } from "./theme/theme";
 
 const mockedAuthStatus = vi.mocked(authStatus);
 const mockedAuthLogin = vi.mocked(authLogin);
@@ -162,20 +162,21 @@ const mockedStudioVersion = vi.mocked(studioVersion);
 const mockedPdmHealth = vi.mocked(pdmHealth);
 
 const defaultSettings: StudioSettingsIpc = {
-  version: 1,
   serverUrl: "http://127.0.0.1:8080",
   allowInsecureHttp: false,
   workspaceFolder: "~/Parametron",
-  setupCompleted: true,
 };
+
+const emptySettings: StudioSettingsIpc = { allowInsecureHttp: false };
+const settingsPath = "/home/alice/.parametron/studio/settings.toml";
+const loadedFrom = { path: settingsPath, managed: false, damaged: false };
 
 function settingsFromRequest(request: SettingsSaveRequest): StudioSettingsIpc {
   return {
-    version: 1,
-    serverUrl: request.serverUrl.replace(/\/$/, ""),
-    allowInsecureHttp: request.allowInsecureHttp,
-    workspaceFolder: request.workspaceFolder,
-    setupCompleted: request.setupCompleted,
+    serverUrl: (request.serverUrl ?? defaultSettings.serverUrl)?.replace(/\/$/, ""),
+    allowInsecureHttp: request.allowInsecureHttp ?? defaultSettings.allowInsecureHttp,
+    workspaceFolder: request.workspaceFolder ?? defaultSettings.workspaceFolder,
+    theme: request.theme,
   };
 }
 
@@ -258,8 +259,8 @@ describe("App shell and PDM connection/auth boundary", () => {
     vi.clearAllMocks();
     eventHandlers.length = 0;
     mockedSettingsLoad.mockResolvedValue({
+      ...loadedFrom,
       settings: defaultSettings,
-      damaged: false,
     });
     mockedSettingsSave.mockImplementation(async (request) => settingsFromRequest(request));
     mockedSettingsMigrateLegacy.mockResolvedValue({
@@ -441,8 +442,6 @@ describe("App shell and PDM connection/auth boundary", () => {
         expect.objectContaining({
           serverUrl: "https://pdm.example.test",
           allowInsecureHttp: false,
-          workspaceFolder: "~/Parametron",
-          setupCompleted: true,
         }),
       );
     });
@@ -483,7 +482,6 @@ describe("App shell and PDM connection/auth boundary", () => {
         expect.objectContaining({
           workspaceFolder: "/tmp/work-folder",
           freecadPath: "/usr/bin/freecad",
-          setupCompleted: true,
         }),
       );
     });
@@ -843,11 +841,10 @@ describe("App shell and PDM connection/auth boundary", () => {
   it("runs first-run setup with FreeCAD not found, skips it, and reaches projects after sign-in", async () => {
     mockedSettingsLoad.mockResolvedValue({
       settings: {
-        ...defaultSettings,
         serverUrl: "https://pdm.example.test",
-        setupCompleted: false,
+        allowInsecureHttp: false,
       },
-      damaged: false,
+      ...loadedFrom,
     });
     mockedSettingsDiscoverFreecad.mockResolvedValue({});
     mockedAuthStatus.mockResolvedValue({
@@ -873,7 +870,6 @@ describe("App shell and PDM connection/auth boundary", () => {
         expect.objectContaining({
           serverUrl: "https://pdm.example.test",
           workspaceFolder: "/tmp/studio-work",
-          setupCompleted: true,
           freecadPath: undefined,
         }),
       );
@@ -887,9 +883,10 @@ describe("App shell and PDM connection/auth boundary", () => {
 
   it("shows damaged settings warning, discovers FreeCAD, and saves the detected path", async () => {
     mockedSettingsLoad.mockResolvedValue({
-      settings: { ...defaultSettings, setupCompleted: false },
+      ...loadedFrom,
+      settings: emptySettings,
       damaged: true,
-      backupPath: "/home/alice/.parametron/studio/settings.json.corrupt",
+      backupPath: "/home/alice/.parametron/studio/settings.toml.corrupt",
       warning: "Settings file was damaged. A copy was kept; Studio started with defaults.",
     });
     window.localStorage.setItem(
@@ -901,12 +898,14 @@ describe("App shell and PDM connection/auth boundary", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Settings file was damaged");
     expect(screen.getByLabelText("FreeCAD location")).toHaveValue("/usr/bin/freecad");
     expect(mockedSettingsMigrateLegacy).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("PDM server URL"), {
+      target: { value: "https://pdm.example.test" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     await waitFor(() => {
       expect(mockedSettingsSave).toHaveBeenCalledWith(
         expect.objectContaining({
           freecadPath: "/usr/bin/freecad",
-          setupCompleted: true,
         }),
       );
     });
@@ -922,15 +921,14 @@ describe("App shell and PDM connection/auth boundary", () => {
       "/tmp/legacy-workspace",
     );
     mockedSettingsLoad.mockResolvedValue({
-      settings: { ...defaultSettings, setupCompleted: false },
-      damaged: false,
+      ...loadedFrom,
+      settings: emptySettings,
     });
     mockedSettingsMigrateLegacy.mockResolvedValueOnce({
       settings: {
         ...defaultSettings,
         serverUrl: "https://legacy.example.test",
         workspaceFolder: "/tmp/legacy-workspace",
-        setupCompleted: true,
       },
       migrated: true,
     });
@@ -952,19 +950,76 @@ describe("App shell and PDM connection/auth boundary", () => {
         ...defaultSettings,
         serverUrl: "https://legacy.example.test",
         workspaceFolder: "/tmp/legacy-workspace",
-        setupCompleted: true,
       },
-      damaged: false,
+      ...loadedFrom,
     });
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Projects" })).toBeVisible();
     expect(mockedSettingsMigrateLegacy).toHaveBeenCalledTimes(1);
   });
 
+  it("moves the theme of 0.1.0 to settings.toml once, then follows the file", async () => {
+    window.localStorage.setItem(LEGACY_THEME_STORAGE_KEY, "light");
+    const first = render(<App />);
+    await waitFor(() => expect(mockedSettingsSave).toHaveBeenCalledWith({ theme: "light" }));
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
+    expect(window.localStorage.getItem(LEGACY_THEME_STORAGE_KEY)).toBeNull();
+    first.unmount();
+
+    mockedSettingsLoad.mockResolvedValue({
+      ...loadedFrom,
+      settings: { ...defaultSettings, theme: "dark" },
+    });
+    render(<App />);
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
+    expect(mockedSettingsSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses a read-only settings file without trying to change it", async () => {
+    window.localStorage.setItem(LEGACY_THEME_STORAGE_KEY, "light");
+    mockedSettingsLoad.mockResolvedValue({
+      ...loadedFrom,
+      managed: true,
+      settings: { ...defaultSettings, theme: "dark" },
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    expect(await screen.findByText("Managed by a file")).toBeVisible();
+    expect(screen.getByText(settingsPath)).toBeVisible();
+    for (const label of ["PDM server URL", "Workspace folder", "FreeCAD executable"]) {
+      expect(screen.getByLabelText(label)).toBeDisabled();
+    }
+    expect(screen.getByRole("button", { name: "Save settings" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Profile: alice" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Light" }));
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(mockedSettingsSave).not.toHaveBeenCalled();
+  });
+
+  it("does not clear a CAD application that Settings could not read", async () => {
+    mockedCadConfigGet.mockRejectedValue({ code: "cad_config_invalid", message: "invalid" });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(mockedSettingsSave).toHaveBeenCalled());
+    expect(mockedSettingsSave.mock.calls[0][0].freecadPath).toBeUndefined();
+  });
+
+  it("tells the user when the CAD list of 0.1.0 could not be moved over", async () => {
+    mockedSettingsLoad.mockResolvedValue({
+      ...loadedFrom,
+      settings: defaultSettings,
+      warning: "The list of CAD applications was damaged.",
+    });
+    render(<App />);
+    expect(await screen.findByText("The list of CAD applications was damaged.")).toBeVisible();
+    expect(screen.queryByText("Settings file was damaged")).not.toBeInTheDocument();
+  });
+
   it("shows unwritable work folder errors during first-run setup", async () => {
     mockedSettingsLoad.mockResolvedValue({
-      settings: { ...defaultSettings, setupCompleted: false },
-      damaged: false,
+      ...loadedFrom,
+      settings: { ...emptySettings, serverUrl: "http://127.0.0.1:8080" },
     });
     mockedSettingsSave.mockRejectedValueOnce({
       code: "workspace_folder_unwritable",
@@ -1222,8 +1277,8 @@ describe("App shell and PDM connection/auth boundary", () => {
     first.unmount();
 
     mockedSettingsLoad.mockResolvedValue({
-      settings: { ...defaultSettings, setupCompleted: false },
-      damaged: false,
+      ...loadedFrom,
+      settings: emptySettings,
     });
     mockedPickDirectory.mockRejectedValueOnce({
       code: "dialog_failed",
@@ -1235,7 +1290,7 @@ describe("App shell and PDM connection/auth boundary", () => {
     expect(await screen.findByText("Folder picker unavailable")).toBeInTheDocument();
     second.unmount();
 
-    mockedSettingsLoad.mockResolvedValue({ settings: defaultSettings, damaged: false });
+    mockedSettingsLoad.mockResolvedValue({ ...loadedFrom, settings: defaultSettings });
     mockedAuthStatus.mockResolvedValue({
       authenticated: true,
       baseUrl: "http://127.0.0.1:8080",
@@ -1270,8 +1325,8 @@ describe("App shell and PDM connection/auth boundary", () => {
       message: "FreeCAD executable was not found at the selected path",
     });
     mockedSettingsLoad.mockResolvedValue({
-      settings: { ...defaultSettings, setupCompleted: false },
-      damaged: false,
+      ...loadedFrom,
+      settings: { ...emptySettings, serverUrl: "http://127.0.0.1:8080" },
     });
     const first = render(<App />);
     expect(await screen.findByRole("heading", { name: "Welcome to Parametron Studio" })).toBeVisible();
@@ -1285,7 +1340,7 @@ describe("App shell and PDM connection/auth boundary", () => {
     expect(screen.getByLabelText("FreeCAD location")).toHaveAttribute("aria-invalid", "true");
     first.unmount();
 
-    mockedSettingsLoad.mockResolvedValue({ settings: defaultSettings, damaged: false });
+    mockedSettingsLoad.mockResolvedValue({ ...loadedFrom, settings: defaultSettings });
     mockedAuthStatus.mockResolvedValue({
       authenticated: true,
       baseUrl: "http://127.0.0.1:8080",

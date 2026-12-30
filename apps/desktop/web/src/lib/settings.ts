@@ -1,28 +1,33 @@
+import type { ThemePreference } from "../theme/theme";
 import { invoke } from "./invoke";
 
 export const LEGACY_CONNECTION_STORAGE_KEY = "parametron-studio:connection";
 export const LEGACY_WORKSPACE_ROOT_STORAGE_KEY = "parametron-studio:workspace-root";
 
+/** A missing value has not been chosen yet. */
 export interface StudioSettingsIpc {
-  version: number;
-  serverUrl: string;
+  serverUrl?: string;
   allowInsecureHttp: boolean;
-  workspaceFolder: string;
-  setupCompleted: boolean;
+  workspaceFolder?: string;
+  theme?: ThemePreference;
 }
 
 export interface SettingsLoadResponse {
   settings: StudioSettingsIpc;
+  path: string;
+  /** The settings file is read-only, so Studio cannot save settings. */
+  managed: boolean;
   damaged: boolean;
   backupPath?: string;
   warning?: string;
 }
 
+/** Values to change; a missing value stays as it is. */
 export interface SettingsSaveRequest {
-  serverUrl: string;
-  allowInsecureHttp: boolean;
-  workspaceFolder: string;
-  setupCompleted: boolean;
+  serverUrl?: string;
+  allowInsecureHttp?: boolean;
+  workspaceFolder?: string;
+  theme?: ThemePreference;
   freecadPath?: string;
 }
 
@@ -45,6 +50,10 @@ export interface LegacyLocalStorageSettings {
   serverUrl?: string;
   allowInsecureHttp: boolean;
   workspaceFolder?: string;
+}
+
+export function isSetUp(settings: StudioSettingsIpc | null): boolean {
+  return Boolean(settings?.serverUrl && settings.workspaceFolder);
 }
 
 export async function settingsLoad(): Promise<SettingsLoadResponse> {

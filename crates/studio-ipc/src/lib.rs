@@ -1690,21 +1690,36 @@ pub struct DiagnosticsExportResponse {
     pub bytes: usize,
 }
 
-/// Non-secret Studio settings DTO (`~/.parametron/studio/settings.json`).
+/// Colour theme chosen on this computer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemePreferenceIpc {
+    System,
+    Dark,
+    Light,
+}
+
+/// Non-secret Studio settings DTO (`~/.parametron/studio/settings.toml`). A
+/// missing value has not been chosen yet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StudioSettingsIpc {
-    pub version: u32,
-    pub server_url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_url: Option<String>,
     pub allow_insecure_http: bool,
-    pub workspace_folder: String,
-    pub setup_completed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_folder: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<ThemePreferenceIpc>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsLoadResponse {
     pub settings: StudioSettingsIpc,
+    pub path: String,
+    /// The settings file is read-only, so Studio cannot save settings.
+    pub managed: bool,
     pub damaged: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup_path: Option<String>,
@@ -1712,13 +1727,18 @@ pub struct SettingsLoadResponse {
     pub warning: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Values to change; a missing value stays as it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsSaveRequest {
-    pub server_url: String,
-    pub allow_insecure_http: bool,
-    pub workspace_folder: String,
-    pub setup_completed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow_insecure_http: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_folder: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<ThemePreferenceIpc>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub freecad_path: Option<String>,
 }

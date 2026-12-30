@@ -1,7 +1,8 @@
 //! Safe local CAD application launching for checked-out workspace files.
 //!
-//! Configuration is non-secret JSON mapping file extensions and OS platforms
-//! to an executable plus literal argument vector (`{file}` placeholder). Launch
+//! Configuration is non-secret and lives in the `[cad.<id>]` sections of
+//! `settings.toml`. It maps file extensions and OS platforms to an executable
+//! plus literal argument vector (`{file}` placeholder). Launch
 //! uses direct `Command` execution (never a shell), detached stdio/process
 //! group, cwd constrained to the workspace files tree, and a minimal environment
 //! allowlist that never forwards PDM/Studio/Engine/cloud credentials.
@@ -9,22 +10,22 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fmt;
-use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
+use toml_edit::{Array, DocumentMut, Item, TableLike};
 
+use crate::settings::SettingsError;
+use crate::settings_file::{self, set_value, sub_table};
 use crate::workspace::Workspace;
 
 const CONFIG_VERSION: u32 = 1;
-const CONFIG_DIR: &str = ".parametron";
-const CONFIG_SUBDIR: &str = "studio";
-const CONFIG_FILE: &str = "cad-apps.json";
+const FREECAD_ID: &str = "freecad";
+const FREECAD_NAME: &str = "FreeCAD";
+const FREECAD_EXTENSION: &str = "fcstd";
 const FILE_PLACEHOLDER: &str = "{file}";
-static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Minimal environment allowlist forwarded to launched CAD applications.
 /// Credential-bearing variables (PARAMETRON_*, tokens, secrets, passwords,
@@ -64,6 +65,7 @@ pub enum CadLaunchError {
         kind: std::io::ErrorKind,
     },
     ConfigInvalid(&'static str),
+    ConfigManaged,
     ConfigHomeUnavailable,
     WorkspaceFileNotCheckedOut,
     CadApplicationNotConfigured,
@@ -83,6 +85,7 @@ impl CadLaunchError {
         match self {
             Self::ConfigIo { .. } => "cad_config_io_failed",
             Self::ConfigInvalid(_) => "cad_config_invalid",
+            Self::ConfigManaged => "settings_managed",
             Self::ConfigHomeUnavailable => "cad_config_home_unavailable",
             Self::WorkspaceFileNotCheckedOut => "workspace_file_not_checked_out",
             Self::CadApplicationNotConfigured => "cad_application_not_configured",
@@ -105,6 +108,7 @@ impl fmt::Display for CadLaunchError {
             Self::ConfigInvalid(message) => {
                 write!(f, "invalid CAD launch configuration: {message}")
             }
+            Self::ConfigManaged => f.write_str("settings are managed by a read-only file"),
             Self::ConfigHomeUnavailable => {
                 f.write_str("home directory is unavailable for the Studio CAD configuration")
             }
@@ -130,10 +134,15 @@ impl fmt::Display for CadLaunchError {
 
 impl std::error::Error for CadLaunchError {}
 
-fn config_io(operation: &'static str, error: std::io::Error) -> CadLaunchError {
-    CadLaunchError::ConfigIo {
-        operation,
-        kind: error.kind(),
+impl From<SettingsError> for CadLaunchError {
+    fn from(value: SettingsError) -> Self {
+        match value {
+            SettingsError::Cad(error) => error,
+            SettingsError::Managed => Self::ConfigManaged,
+            SettingsError::Io { operation, kind } => Self::ConfigIo { operation, kind },
+            SettingsError::Invalid(message) => Self::ConfigInvalid(message),
+            _ => Self::ConfigInvalid("settings could not be read"),
+        }
     }
 }
 
@@ -156,7 +165,7 @@ pub struct CadApplicationConfig {
     pub platforms: BTreeMap<String, CadCommandConfig>,
 }
 
-/// Non-secret Studio CAD launch configuration (`~/.parametron/studio/cad-apps.json`).
+/// Non-secret CAD applications of this computer (`[cad.<id>]` in `settings.toml`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CadLaunchConfig {
     pub version: u32,
@@ -173,39 +182,199 @@ impl Default for CadLaunchConfig {
     }
 }
 
-/// Canonical config path under a home directory.
-#[must_use]
-pub fn cad_config_path_in_home(home: impl AsRef<Path>) -> PathBuf {
-    home.as_ref()
-        .join(CONFIG_DIR)
-        .join(CONFIG_SUBDIR)
-        .join(CONFIG_FILE)
+fn invalid(message: &'static str) -> CadLaunchError {
+    CadLaunchError::ConfigInvalid(message)
 }
 
-/// Resolve the default non-secret CAD config path from the OS home environment.
-pub fn default_cad_config_path() -> Result<PathBuf, CadLaunchError> {
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .ok_or(CadLaunchError::ConfigHomeUnavailable)?;
-    Ok(cad_config_path_in_home(home))
+fn is_platform(platform: &str) -> bool {
+    matches!(platform, "linux" | "macos" | "windows" | "default")
+}
+
+fn read_strings(table: &dyn TableLike, key: &str) -> Result<Option<Vec<String>>, CadLaunchError> {
+    let Some(item) = table.get(key) else {
+        return Ok(None);
+    };
+    item.as_array()
+        .and_then(|values| {
+            values
+                .iter()
+                .map(|value| value.as_str().map(str::to_string))
+                .collect()
+        })
+        .map(Some)
+        .ok_or(invalid("extensions and args must be lists of text"))
+}
+
+fn read_command(table: &dyn TableLike) -> Result<Option<CadCommandConfig>, CadLaunchError> {
+    let Some(item) = table.get("path") else {
+        return Ok(None);
+    };
+    let command = item
+        .as_str()
+        .ok_or(invalid("application path must be text"))?;
+    Ok(Some(CadCommandConfig {
+        command: command.to_string(),
+        args: read_strings(table, "args")?.unwrap_or_else(|| vec![FILE_PLACEHOLDER.to_string()]),
+    }))
+}
+
+fn write_strings(table: &mut dyn TableLike, key: &str, values: &[String], default: &[&str]) {
+    if values == default {
+        table.remove(key);
+    } else {
+        set_value(
+            table,
+            key,
+            values.iter().map(String::as_str).collect::<Array>(),
+        );
+    }
+}
+
+fn write_command(table: &mut dyn TableLike, command: Option<&CadCommandConfig>) {
+    if let Some(command) = command {
+        set_value(table, "path", command.command.as_str());
+        write_strings(table, "args", &command.args, &[FILE_PLACEHOLDER]);
+    } else {
+        table.remove("path");
+        table.remove("args");
+    }
+}
+
+/// Default name and extensions, which are not written to the file.
+fn known_defaults(id: &str) -> (&str, &'static [&'static str]) {
+    if id == FREECAD_ID {
+        (FREECAD_NAME, &[FREECAD_EXTENSION])
+    } else {
+        (id, &[])
+    }
 }
 
 impl CadLaunchConfig {
-    /// Load configuration; a missing file yields an empty default config.
+    /// Load the CAD applications from `settings.toml`; missing means none.
     pub fn load(path: impl AsRef<Path>) -> Result<Self, CadLaunchError> {
-        let data = match fs::read(path.as_ref()) {
-            Ok(data) => data,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(Self::default())
-            }
-            Err(error) => return Err(config_io("read config", error)),
-        };
-        let config: Self = serde_json::from_slice(&data)
-            .map_err(|_| CadLaunchError::ConfigInvalid("configuration JSON is invalid"))?;
+        Self::from_document(&settings_file::load(path.as_ref())?.document)
+    }
+
+    /// Save the CAD applications and leave all other settings alone.
+    pub fn save(&self, path: impl AsRef<Path>) -> Result<(), CadLaunchError> {
+        self.validate()?;
+        settings_file::update(path.as_ref(), |document| Ok(self.write_to(document)?))?;
+        Ok(())
+    }
+
+    /// `cad-apps.json` of Studio 0.1.0.
+    pub(crate) fn parse_legacy_json(data: &[u8]) -> Result<Self, CadLaunchError> {
+        let config: Self =
+            serde_json::from_slice(data).map_err(|_| invalid("configuration JSON is invalid"))?;
         config.validate()?;
         Ok(config)
+    }
+
+    /// An entry without any `path` is not an error: it is simply not usable.
+    pub(crate) fn from_document(document: &DocumentMut) -> Result<Self, CadLaunchError> {
+        let mut config = Self::default();
+        let Some(cad) = document.get("cad") else {
+            return Ok(config);
+        };
+        let cad = cad.as_table_like().ok_or(invalid("cad must be a table"))?;
+        for (id, item) in cad.iter() {
+            let table = item
+                .as_table_like()
+                .ok_or(invalid("each CAD application must be a table"))?;
+            let mut platforms = BTreeMap::new();
+            if let Some(others) = table.get("platforms") {
+                let others = others
+                    .as_table_like()
+                    .ok_or(invalid("platforms must be a table"))?;
+                for (platform, item) in others.iter() {
+                    let command = item
+                        .as_table_like()
+                        .ok_or(invalid("each platform must be a table"))?;
+                    if let Some(command) = read_command(command)? {
+                        platforms.insert(platform.to_string(), command);
+                    }
+                }
+            }
+            if let Some(command) = read_command(table)? {
+                platforms.insert(current_cad_platform().to_string(), command);
+            }
+            if platforms.is_empty() {
+                continue;
+            }
+            let (default_name, default_extensions) = known_defaults(id);
+            let name = match table.get("name") {
+                Some(name) => name
+                    .as_str()
+                    .ok_or(invalid("application name must be text"))?,
+                None => default_name,
+            };
+            config.applications.push(CadApplicationConfig {
+                id: id.to_string(),
+                name: name.to_string(),
+                extensions: read_strings(table, "extensions")?.unwrap_or_else(|| {
+                    default_extensions.iter().map(ToString::to_string).collect()
+                }),
+                platforms,
+            });
+        }
+        config.validate()?;
+        Ok(config)
+    }
+
+    /// Make the `[cad]` section match this configuration. Unknown keys and
+    /// entries Studio could not use stay in the file.
+    pub(crate) fn write_to(&self, document: &mut DocumentMut) -> Result<(), CadLaunchError> {
+        self.validate()?;
+        let before = Self::from_document(document)?;
+        if self.applications.is_empty() && before.applications.is_empty() {
+            return Ok(());
+        }
+        let cad = sub_table(document.as_table_mut(), "cad", true)?;
+        for old in &before.applications {
+            if self.applications.iter().any(|app| app.id == old.id) {
+                continue;
+            }
+            if let Some(table) = cad.get_mut(&old.id).and_then(Item::as_table_like_mut) {
+                for key in ["name", "extensions", "path", "args", "platforms"] {
+                    table.remove(key);
+                }
+                if table.is_empty() {
+                    cad.remove(&old.id);
+                }
+            }
+        }
+        for app in &self.applications {
+            let table = sub_table(cad, &app.id, false)?;
+            let (default_name, default_extensions) = known_defaults(&app.id);
+            if app.name == default_name {
+                table.remove("name");
+            } else {
+                set_value(table, "name", app.name.as_str());
+            }
+            write_strings(table, "extensions", &app.extensions, default_extensions);
+            write_command(table, app.platforms.get(current_cad_platform()));
+            let others: Vec<_> = app
+                .platforms
+                .iter()
+                .filter(|(platform, _)| platform.as_str() != current_cad_platform())
+                .collect();
+            if others.is_empty() {
+                table.remove("platforms");
+                continue;
+            }
+            let platforms = sub_table(table, "platforms", true)?;
+            for platform in ["linux", "macos", "windows", "default"] {
+                match app.platforms.get(platform) {
+                    Some(command) if platform != current_cad_platform() => {
+                        write_command(sub_table(platforms, platform, false)?, Some(command));
+                    }
+                    _ => {
+                        platforms.remove(platform);
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Validate all configured applications, extensions, platforms, and commands.
@@ -248,57 +417,13 @@ impl CadLaunchConfig {
                 ));
             }
             for (platform, command) in &application.platforms {
-                if !matches!(platform.as_str(), "linux" | "macos" | "windows" | "default") {
+                if !is_platform(platform) {
                     return Err(CadLaunchError::ConfigInvalid(
                         "platform must be linux, macos, windows, or default",
                     ));
                 }
                 validate_command_config(command)?;
             }
-        }
-        Ok(())
-    }
-
-    /// Save configuration atomically with fsync+rename, creating parent dirs.
-    pub fn save(&self, path: impl AsRef<Path>) -> Result<(), CadLaunchError> {
-        self.validate()?;
-        let path = path.as_ref();
-        let parent = path
-            .parent()
-            .ok_or(CadLaunchError::ConfigInvalid("config path has no parent"))?;
-        fs::create_dir_all(parent).map_err(|error| config_io("create config dir", error))?;
-        let encoded = serde_json::to_vec_pretty(self)
-            .map_err(|_| CadLaunchError::ConfigInvalid("configuration JSON is invalid"))?;
-        let counter = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let temp = parent.join(format!(".tmp-cad-apps-{}-{counter}", std::process::id()));
-        let mut guard = TempGuard {
-            path: temp.clone(),
-            armed: true,
-        };
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp)
-            .map_err(|error| config_io("create config temp", error))?;
-        file.write_all(&encoded)
-            .map_err(|error| config_io("write config", error))?;
-        file.write_all(b"\n")
-            .map_err(|error| config_io("write config", error))?;
-        file.sync_all()
-            .map_err(|error| config_io("sync config", error))?;
-        drop(file);
-        match fs::rename(&temp, path) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                fs::remove_file(path).map_err(|remove| config_io("replace config", remove))?;
-                fs::rename(&temp, path).map_err(|rename| config_io("rename config", rename))?;
-            }
-            Err(error) => return Err(config_io("rename config", error)),
-        }
-        guard.armed = false;
-        #[cfg(unix)]
-        if let Ok(directory) = File::open(parent) {
-            let _ = directory.sync_all();
         }
         Ok(())
     }
@@ -314,7 +439,7 @@ impl CadLaunchConfig {
         if trimmed.is_empty() || trimmed != executable || trimmed.contains('\0') {
             return Err(CadLaunchError::InvalidCommand);
         }
-        if !matches!(platform, "linux" | "macos" | "windows" | "default") {
+        if !is_platform(platform) {
             return Err(CadLaunchError::ConfigInvalid(
                 "platform must be linux, macos, windows, or default",
             ));
@@ -380,7 +505,7 @@ impl CadLaunchConfig {
     /// Remove the FreeCAD command for one platform while preserving other
     /// platforms and all unrelated configured applications.
     pub fn remove_freecad_executable(&mut self, platform: &str) -> Result<(), CadLaunchError> {
-        if !matches!(platform, "linux" | "macos" | "windows" | "default") {
+        if !is_platform(platform) {
             return Err(CadLaunchError::ConfigInvalid(
                 "platform must be linux, macos, windows, or default",
             ));
@@ -692,30 +817,6 @@ pub fn validate_freecad_executable_input(executable: &str) -> Result<(), CadLaun
     Ok(())
 }
 
-/// Load `cad-apps.json`, update the FreeCAD executable for the current
-/// platform, and save atomically while preserving other configured apps.
-pub fn save_freecad_executable(
-    path: impl AsRef<Path>,
-    executable: &str,
-) -> Result<CadLaunchConfig, CadLaunchError> {
-    validate_freecad_executable_input(executable)?;
-    let mut config = CadLaunchConfig::load(path.as_ref())?;
-    config.set_freecad_executable(executable, current_cad_platform())?;
-    config.save(path.as_ref())?;
-    Ok(config)
-}
-
-/// Load `cad-apps.json`, remove the FreeCAD command for the current platform,
-/// and save atomically while preserving other apps and platforms.
-pub fn remove_freecad_executable(
-    path: impl AsRef<Path>,
-) -> Result<CadLaunchConfig, CadLaunchError> {
-    let mut config = CadLaunchConfig::load(path.as_ref())?;
-    config.remove_freecad_executable(current_cad_platform())?;
-    config.save(path.as_ref())?;
-    Ok(config)
-}
-
 fn normalize_extension(raw: &str) -> Result<String, CadLaunchError> {
     let normalized = raw.trim().trim_start_matches('.').to_ascii_lowercase();
     if normalized.is_empty()
@@ -830,23 +931,11 @@ fn build_arguments(template: &[String], file_path: &str) -> Result<Vec<String>, 
     Ok(args)
 }
 
-struct TempGuard {
-    path: PathBuf,
-    armed: bool,
-}
-
-impl Drop for TempGuard {
-    fn drop(&mut self) {
-        if self.armed {
-            let _ = fs::remove_file(&self.path);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::workspace::{WorkspaceFileRecord, WorkspaceMetadata};
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{Duration, Instant};
 
     static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -948,11 +1037,7 @@ mod tests {
     #[test]
     fn config_path_validation_roundtrip_and_duplicate_extension_rejection() {
         let dir = TestDir::new("config");
-        assert_eq!(
-            cad_config_path_in_home(dir.path.join("home")),
-            dir.path.join("home/.parametron/studio/cad-apps.json")
-        );
-        let path = dir.path.join("config/cad-apps.json");
+        let path = dir.path.join("config/settings.toml");
         let missing = CadLaunchConfig::load(&path).expect("missing default");
         assert_eq!(missing.applications.len(), 0);
         assert!(CadLaunchConfig::default().validate().is_ok());
@@ -1023,11 +1108,11 @@ mod tests {
             bad_ext.validate().expect_err("ext").code(),
             "cad_config_invalid"
         );
-        let invalid_json = dir.path.join("bad.json");
-        fs::write(&invalid_json, b"not-json").expect("write bad");
+        let invalid_file = dir.path.join("bad.toml");
+        fs::write(&invalid_file, b"cad = 3\n").expect("write bad");
         assert_eq!(
-            CadLaunchConfig::load(&invalid_json)
-                .expect_err("json")
+            CadLaunchConfig::load(&invalid_file)
+                .expect_err("cad section")
                 .code(),
             "cad_config_invalid"
         );
