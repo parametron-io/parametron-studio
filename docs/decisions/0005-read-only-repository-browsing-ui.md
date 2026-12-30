@@ -1,6 +1,7 @@
 # ADR 0005: Read-Only Repository Browsing UI and Cached File Preview
 
-- Status: Accepted
+- Status: Accepted. The storage of the selection is replaced by
+  [ADR 0027](0027-remembered-state-in-state-json.md).
 - Date: 2026-12-26
 
 ## Context

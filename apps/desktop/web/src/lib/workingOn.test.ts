@@ -1,11 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import {
-  WORKING_ON_STORAGE_KEY,
-  addWorkingOn,
-  loadWorkingOn,
-  removeWorkingOn,
-} from "./workingOn";
+import { resetStudioState, studioState } from "./studioState";
+import { addWorkingOn, loadWorkingOn, removeWorkingOn } from "./workingOn";
 
 const base = {
   connectionKey: "https://pdm.example.test|alice",
@@ -19,10 +15,10 @@ const base = {
 
 describe("workingOn local list", () => {
   beforeEach(() => {
-    window.localStorage.clear();
+    resetStudioState();
   });
 
-  it("adds, persists, filters by server/user, and removes entries without secrets", () => {
+  it("adds, filters by server/user, and removes entries without secrets", () => {
     addWorkingOn(base);
     addWorkingOn({ ...base, repoId: 8, repoSlug: "other", workspacePath: "/tmp/workspace/alpha/other" });
     addWorkingOn({ ...base, connectionKey: "https://pdm.example.test|bob", repoId: 9, repoSlug: "bob" });
@@ -30,7 +26,7 @@ describe("workingOn local list", () => {
     expect(alice.map((entry) => entry.repoSlug)).toEqual(["other", "part"]);
     expect(loadWorkingOn("https://pdm.example.test", "bob").map((entry) => entry.repoSlug)).toEqual(["bob"]);
     expect(loadWorkingOn("https://other.example.test", "alice")).toEqual([]);
-    const raw = window.localStorage.getItem(WORKING_ON_STORAGE_KEY) ?? "";
+    const raw = JSON.stringify(studioState());
     expect(raw).not.toContain("token");
     expect(raw).not.toContain("password");
     const after = removeWorkingOn("https://pdm.example.test", "alice", 7);

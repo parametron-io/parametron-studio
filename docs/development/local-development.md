@@ -185,7 +185,8 @@ The desktop web UI opens the read-only repository browser:
 - History shows paginated/virtualized commits with changed paths and
   text/binary-aware diff views, including `binarySummary`/`truncated` markers.
 - Selection state (project/repository/branch/tab/tree path/file/commit) is
-  non-secret and persisted in localStorage; nothing sensitive is stored there.
+  non-secret and kept in `~/.parametron/studio/state.json` for one server and
+  user; nothing sensitive is stored there.
 - For manual verification run `nix develop --command pnpm --dir apps/desktop/web dev`
   and `nix develop --command cargo run -p studio-desktop` alongside a PDM
   server; automated coverage lives in the hermetic Vitest/Rust fake-PDM tests.
@@ -376,7 +377,10 @@ Workspace working trees/metadata live under
 `<workspaceFolder>/<project>/<repo>` for repository-scope checkouts (files
 directly under that folder, `.parametron-workspace.json` metadata alongside);
 legacy file/dependency workspaces keep their `files/` subfolder. The local
-Working on list is non-secret `localStorage` data keyed by server+username.
+Working on list and the last browser selection are non-secret data in
+`~/.parametron/studio/state.json`, keyed by server+username. The file can be
+deleted while Studio is closed; see
+[ADR 0027](../decisions/0027-remembered-state-in-state-json.md).
 Change detection is base-relative and ignores CAD backups centrally
 (`.FCBak`, numbered `.FCStd1`/`.FCBak1`, `*~`, `~$*`, `.bak/.tmp/.swp`).
 Check-in messages are optional, expand tabs to four spaces, normalize CRLF to

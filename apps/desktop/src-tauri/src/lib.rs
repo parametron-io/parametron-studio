@@ -11,14 +11,15 @@ use studio_core::pdm::model::{
 };
 use studio_core::{
     default_diagnostics_export_path, discover_freecad_executable, home_directory,
-    settings_path_in_home, AuthError, AuthManager, AuthStatus, AuthStatusReason, AuthTokenKind,
-    BrowseError, BrowseService, CacheConfig, CadApplicationConfig, CadCommandConfig,
-    CadLaunchConfig, CadLaunchError, CadLaunchService, ContentCache, CredentialStore,
-    DiagnosticEntry, DiagnosticsLog, LegacySettings, MaterializeStatus, NotificationError,
-    NotificationService, NotificationStreamEvent, NotificationStreamOptions,
-    OsKeychainCredentialStore, PdmClientConfig, SettingsError, SettingsLoad, SettingsUpdate,
-    StudioSettings, ThemePreference, WorkflowError, WorkflowService, Workspace,
-    WorkspaceCheckinOptions, WorkspaceError, WorkspaceLabels, WorkspaceMetadata, WorkspaceService,
+    settings_path_in_home, state_path_in_home, AuthError, AuthManager, AuthStatus,
+    AuthStatusReason, AuthTokenKind, BrowseError, BrowseService, BrowserSelection, CacheConfig,
+    CadApplicationConfig, CadCommandConfig, CadLaunchConfig, CadLaunchError, CadLaunchService,
+    ContentCache, CredentialStore, DiagnosticEntry, DiagnosticsLog, LegacySettings,
+    MaterializeStatus, NotificationError, NotificationService, NotificationStreamEvent,
+    NotificationStreamOptions, OsKeychainCredentialStore, PdmClientConfig, SettingsError,
+    SettingsLoad, SettingsUpdate, StateError, StudioSettings, StudioState, ThemePreference,
+    WorkflowError, WorkflowService, WorkingOnEntry, Workspace, WorkspaceCheckinOptions,
+    WorkspaceError, WorkspaceLabels, WorkspaceMetadata, WorkspaceService,
 };
 use studio_ipc::{
     ApprovalSettingsGetRequest, ApprovalSettingsPRSummaryIpc, AttachmentDeleteRequest,
@@ -33,8 +34,8 @@ use studio_ipc::{
     BrowseDiffResponse, BrowseFileContentResponse, BrowseFileDiff, BrowseFileMetadata,
     BrowseFileRequest, BrowseProject, BrowseProjectsRequest, BrowseProjectsResponse,
     BrowseRepositoriesRequest, BrowseRepositoriesResponse, BrowseRepository, BrowseTreeEntry,
-    BrowseTreeRequest, BrowseTreeResponse, CadApplicationConfigIpc, CadCommandConfigIpc,
-    CadConfigSaveRequest, CadLaunchConfigIpc, CadOpenWorkspaceFileRequest,
+    BrowseTreeRequest, BrowseTreeResponse, BrowserSelectionIpc, CadApplicationConfigIpc,
+    CadCommandConfigIpc, CadConfigSaveRequest, CadLaunchConfigIpc, CadOpenWorkspaceFileRequest,
     CadOpenWorkspaceFileResponse, CreateProjectRequest, CreateRepositoryRequest,
     DiagnosticsEntriesResponse, DiagnosticsEntryIpc, DiagnosticsExportRequest,
     DiagnosticsExportResponse, DiagnosticsRecordRequest, DiagnosticsRecordResponse,
@@ -50,14 +51,15 @@ use studio_ipc::{
     PullRequestMergeabilityIpc, PullRequestReleaseRequest, PullRequestRequestReviewRequest,
     PullRequestReviewRequest, PullRequestReviewRequestMarkerIpc, PullRequestsListRequest,
     PullRequestsListResponse, SettingsLoadResponse, SettingsMigrateLegacyRequest,
-    SettingsMigrateLegacyResponse, SettingsSaveRequest, StudioEvent, StudioSettingsIpc,
-    StudioVersionResponse, TeamMembersListRequest, TeamMembersReplaceRequest, TeamMembersResponse,
-    ThemePreferenceIpc, UserCreateRequest, UserIpc, UsersListRequest, UsersListResponse,
-    ValidatePdmConfigRequest, WorkItemAttachmentIpc, WorkItemCommentAddRequest, WorkItemCommentIpc,
-    WorkItemCreateRequest, WorkItemDetailRequest, WorkItemDetailResponse, WorkItemIpc,
-    WorkItemLinkedPathsResponse, WorkItemLinkedPathsSetRequest, WorkItemPatchRequest,
-    WorkItemRelationAddRequest, WorkItemRelationIpc, WorkItemRelationRemoveRequest,
-    WorkItemRelationRemoveResponse, WorkItemReviewIpc, WorkItemsListRequest, WorkItemsListResponse,
+    SettingsMigrateLegacyResponse, SettingsSaveRequest, StateLoadResponse, StateSaveRequest,
+    StudioEvent, StudioSettingsIpc, StudioStateIpc, StudioVersionResponse, TeamMembersListRequest,
+    TeamMembersReplaceRequest, TeamMembersResponse, ThemePreferenceIpc, UserCreateRequest, UserIpc,
+    UsersListRequest, UsersListResponse, ValidatePdmConfigRequest, WorkItemAttachmentIpc,
+    WorkItemCommentAddRequest, WorkItemCommentIpc, WorkItemCreateRequest, WorkItemDetailRequest,
+    WorkItemDetailResponse, WorkItemIpc, WorkItemLinkedPathsResponse,
+    WorkItemLinkedPathsSetRequest, WorkItemPatchRequest, WorkItemRelationAddRequest,
+    WorkItemRelationIpc, WorkItemRelationRemoveRequest, WorkItemRelationRemoveResponse,
+    WorkItemReviewIpc, WorkItemsListRequest, WorkItemsListResponse, WorkingOnEntryIpc,
     WorkspaceAppendRequest, WorkspaceChangeIpc, WorkspaceCheckinRequest, WorkspaceCheckinResponse,
     WorkspaceCheckinResultIpc, WorkspaceCheckoutRequest, WorkspaceCheckoutResponse,
     WorkspaceCleanupRequest, WorkspaceCleanupResponse, WorkspaceFileIpc, WorkspaceFileLockIpc,
@@ -2934,6 +2936,123 @@ fn settings_discover_freecad() -> FreecadDiscoverResponse {
     settings_discover_freecad_impl()
 }
 
+/// Tauri-managed location of `state.json`.
+#[derive(Clone)]
+pub(crate) struct StateFileState {
+    path: Option<std::path::PathBuf>,
+}
+
+impl StateFileState {
+    fn open_default() -> Self {
+        Self {
+            path: home_directory().ok().map(state_path_in_home),
+        }
+    }
+
+    fn path(&self) -> Result<&std::path::Path, IpcError> {
+        self.path
+            .as_deref()
+            .ok_or_else(|| map_state_error(StateError::HomeUnavailable))
+    }
+}
+
+fn map_state_error(error: StateError) -> IpcError {
+    IpcError::new(error.code(), error.to_string())
+}
+
+fn map_state_ipc(state: StudioState) -> StudioStateIpc {
+    StudioStateIpc {
+        working_on: state
+            .working_on
+            .into_iter()
+            .map(|entry| WorkingOnEntryIpc {
+                connection_key: entry.connection_key,
+                project_slug: entry.project_slug,
+                repo_slug: entry.repo_slug,
+                repo_id: entry.repo_id,
+                project_name: entry.project_name,
+                repo_name: entry.repo_name,
+                branch: entry.branch,
+                workspace_path: entry.workspace_path,
+                lock_group_id: entry.lock_group_id,
+                lock_expires_at: entry.lock_expires_at,
+                checked_out_at: entry.checked_out_at,
+            })
+            .collect(),
+        browser_selection: state
+            .browser_selection
+            .map(|selection| BrowserSelectionIpc {
+                connection_key: selection.connection_key,
+                project_slug: selection.project_slug,
+                repo_slug: selection.repo_slug,
+                branch: selection.branch,
+                mode: selection.mode,
+                tree_path: selection.tree_path,
+                selected_file: selection.selected_file,
+                commit_sha: selection.commit_sha,
+            }),
+    }
+}
+
+fn map_state_core(state: StudioStateIpc) -> StudioState {
+    StudioState {
+        working_on: state
+            .working_on
+            .into_iter()
+            .map(|entry| WorkingOnEntry {
+                connection_key: entry.connection_key,
+                project_slug: entry.project_slug,
+                repo_slug: entry.repo_slug,
+                repo_id: entry.repo_id,
+                project_name: entry.project_name,
+                repo_name: entry.repo_name,
+                branch: entry.branch,
+                workspace_path: entry.workspace_path,
+                lock_group_id: entry.lock_group_id,
+                lock_expires_at: entry.lock_expires_at,
+                checked_out_at: entry.checked_out_at,
+            })
+            .collect(),
+        browser_selection: state.browser_selection.map(|selection| BrowserSelection {
+            connection_key: selection.connection_key,
+            project_slug: selection.project_slug,
+            repo_slug: selection.repo_slug,
+            branch: selection.branch,
+            mode: selection.mode,
+            tree_path: selection.tree_path,
+            selected_file: selection.selected_file,
+            commit_sha: selection.commit_sha,
+        }),
+    }
+}
+
+fn state_load_impl(state: &StateFileState) -> Result<StateLoadResponse, IpcError> {
+    let loaded = StudioState::load(state.path()?).map_err(map_state_error)?;
+    Ok(StateLoadResponse {
+        state: loaded.map(map_state_ipc),
+    })
+}
+
+fn state_save_impl(state: &StateFileState, request: StateSaveRequest) -> Result<(), IpcError> {
+    map_state_core(request.state)
+        .save(state.path()?)
+        .map_err(map_state_error)
+}
+
+#[tauri::command(async)]
+fn state_load(state: tauri::State<'_, StateFileState>) -> Result<StateLoadResponse, IpcError> {
+    state_load_impl(&state)
+}
+
+/// Runs off the main thread: the browser saves on every selection.
+#[tauri::command(async)]
+fn state_save(
+    state: tauri::State<'_, StateFileState>,
+    request: StateSaveRequest,
+) -> Result<(), IpcError> {
+    state_save_impl(&state, request)
+}
+
 fn map_cad_error(error: CadLaunchError) -> IpcError {
     IpcError::new(error.code(), error.to_string())
 }
@@ -3219,6 +3338,7 @@ pub fn run() {
         .manage(CacheState::open_default())
         .manage(NotificationState::default())
         .manage(SettingsState::open_default())
+        .manage(StateFileState::open_default())
         .manage(CadConfigState::open_default())
         .invoke_handler(tauri::generate_handler![
             ping,
@@ -3293,6 +3413,8 @@ pub fn run() {
             settings_save,
             settings_migrate_legacy,
             settings_discover_freecad,
+            state_load,
+            state_save,
             diagnostics_record,
             diagnostics_entries,
             diagnostics_export
@@ -4706,6 +4828,36 @@ mod tests {
         assert_eq!(damaged.settings.server_url, None);
         assert!(damaged.warning.expect("warning").contains("damaged"));
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn state_commands_round_trip_and_report_a_failed_write() {
+        let root = std::env::temp_dir().join(format!(
+            "parametron-studio-desktop-state-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("root");
+        let state = StateFileState {
+            path: Some(state_path_in_home(&root)),
+        };
+        assert_eq!(state_load_impl(&state).expect("first load").state, None);
+
+        let json = r#"{"state":{"workingOn":[{"connectionKey":"https://pdm.example.test|alice","projectSlug":"alpha","repoSlug":"part","repoId":7,"projectName":"Alpha","repoName":"Part","branch":"main","workspacePath":"/work/alpha/part","lockGroupId":"group-1","lockExpiresAt":"later","checkedOutAt":"now"}],"browserSelection":{"connectionKey":"https://pdm.example.test|alice","projectSlug":"alpha","repoSlug":"part","branch":"main","mode":"history","treePath":"parts","selectedFile":"parts/a.FCStd","commitSha":"abc"}}}"#;
+        let request: StateSaveRequest = serde_json::from_str(json).expect("request");
+        state_save_impl(&state, request.clone()).expect("save");
+        let loaded = state_load_impl(&state).expect("load").state;
+        assert_eq!(loaded, Some(request.state.clone()));
+
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::write(&root, "in the way").expect("blocker");
+        let error = state_save_impl(&state, request).expect_err("write must fail");
+        assert_eq!(error.code, "state_write_failed");
+        let _ = std::fs::remove_file(&root);
+
+        let homeless = StateFileState { path: None };
+        let error = state_load_impl(&homeless).expect_err("no home");
+        assert_eq!(error.code, "state_home_unavailable");
     }
 
     #[test]

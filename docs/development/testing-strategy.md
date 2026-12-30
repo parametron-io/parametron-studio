@@ -121,6 +121,10 @@ The default suite is hermetic with no external services:
   sign-in→project→repository walk, stale responses after session expiry with
   user/server change, and empty-repository "No commits yet" state without
   errors.
+- Remembered state (`state.json`) hermetic tests: missing/deleted/damaged file,
+  one-time move of the Working on list, failed move/read/write with a
+  diagnostics record, write order, two users on one server, and a browser
+  selection of another server or user.
 - Repository checkout workspace hermetic tests: typed PDM `list_branches`,
   `list_repository_locks`, and repo-scope checkout contracts; Tauri
   `workspace_checkout_repository`/`workspace_locks`/`browse_branches` mapping;

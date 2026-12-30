@@ -26,24 +26,18 @@ import {
 import { reportFrontendError } from "../../lib/diagnostics";
 import { reportNetworkError, reportSessionError } from "../../lib/requestStatus";
 import type { AuthConnectionRequest } from "../../lib/ipc";
+import {
+  connectionKey,
+  studioState,
+  updateStudioState,
+  type BrowserMode,
+  type BrowserSelection,
+} from "../../lib/studioState";
 import { EmptyState, catalogue } from "../../ui";
 import "./browser.css";
 
-const SELECTION_STORAGE_KEY = "parametron-studio:browser-selection";
 const TREE_PAGE_SIZE = 100;
 const COMMIT_PAGE_SIZE = 50;
-
-type BrowserMode = "files" | "history";
-
-interface BrowserSelection {
-  projectSlug?: string;
-  repoSlug?: string;
-  branch?: string;
-  mode: BrowserMode;
-  treePath: string;
-  selectedFile: string;
-  commitSha?: string;
-}
 
 interface BrowserErrorView {
   code: string;
@@ -56,39 +50,21 @@ const DEFAULT_SELECTION: BrowserSelection = {
   selectedFile: "",
 };
 
-function loadSelection(): BrowserSelection {
-  if (typeof window === "undefined" || !window.localStorage) {
+/** The saved selection, unless it belongs to another server or user. */
+function loadSelection(key: string): BrowserSelection {
+  const saved = studioState().browserSelection;
+  if (saved?.connectionKey !== key) {
     return DEFAULT_SELECTION;
   }
-  try {
-    const raw = window.localStorage.getItem(SELECTION_STORAGE_KEY);
-    if (!raw) {
-      return DEFAULT_SELECTION;
-    }
-    const parsed = JSON.parse(raw) as Partial<BrowserSelection>;
-    return {
-      projectSlug: typeof parsed.projectSlug === "string" ? parsed.projectSlug : undefined,
-      repoSlug: typeof parsed.repoSlug === "string" ? parsed.repoSlug : undefined,
-      branch: typeof parsed.branch === "string" ? parsed.branch : undefined,
-      mode: parsed.mode === "history" ? "history" : "files",
-      treePath: typeof parsed.treePath === "string" ? parsed.treePath : "",
-      selectedFile: typeof parsed.selectedFile === "string" ? parsed.selectedFile : "",
-      commitSha: typeof parsed.commitSha === "string" ? parsed.commitSha : undefined,
-    };
-  } catch {
-    return DEFAULT_SELECTION;
-  }
-}
-
-function saveSelection(selection: BrowserSelection) {
-  if (typeof window === "undefined" || !window.localStorage) {
-    return;
-  }
-  try {
-    window.localStorage.setItem(SELECTION_STORAGE_KEY, JSON.stringify(selection));
-  } catch {
-    // Selection persistence is best-effort and non-secret.
-  }
+  return {
+    projectSlug: saved.projectSlug,
+    repoSlug: saved.repoSlug,
+    branch: saved.branch,
+    mode: saved.mode === "history" ? "history" : "files",
+    treePath: saved.treePath,
+    selectedFile: saved.selectedFile,
+    commitSha: saved.commitSha,
+  };
 }
 
 function describeError(error: unknown, fallback: string): BrowserErrorView {
@@ -180,15 +156,22 @@ function ErrorAlert({ error }: { error: BrowserErrorView }) {
 export interface BrowserWorkspaceProps {
   connection: AuthConnectionRequest;
   authenticated: boolean;
+  currentUsername?: string;
   scope?: {
     project: BrowseProject;
     repository: BrowseRepository;
   };
 }
 
-export function BrowserWorkspace({ connection, authenticated, scope }: BrowserWorkspaceProps) {
+export function BrowserWorkspace({
+  connection,
+  authenticated,
+  currentUsername,
+  scope,
+}: BrowserWorkspaceProps) {
+  const identity = connectionKey(connection.baseUrl, currentUsername);
   const [selection, setSelection] = useState<BrowserSelection>(() => {
-    const loaded = loadSelection();
+    const loaded = loadSelection(identity);
     if (!scope) {
       return loaded;
     }
@@ -235,8 +218,11 @@ export function BrowserWorkspace({ connection, authenticated, scope }: BrowserWo
   const [commitDetailError, setCommitDetailError] = useState<BrowserErrorView | null>(null);
 
   useEffect(() => {
-    saveSelection(selection);
-  }, [selection]);
+    // Without a signed-in user the selection belongs to nobody.
+    if (authenticated && currentUsername) {
+      updateStudioState({ browserSelection: { ...selection, connectionKey: identity } });
+    }
+  }, [authenticated, currentUsername, identity, selection]);
 
   const selectedProject = useMemo(
     () =>

@@ -67,7 +67,7 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   empty state for new repositories; see ADR 0017.
   WorkspacePanel checks out whole repositories into
   `<workspaceFolder>/<project>/<repo>` via the typed repo-scope command,
-  maintains the local Working on list, shows active lock holders/expiry,
+  maintains the local Working on list (`state.json`, ADR 0027), shows active lock holders/expiry,
   renews locks in the background, pauses server actions offline, and returns
   files to read-only after repo-scope check-in/release; see ADR 0018.
   Workspace change detection uses a centralized CAD-backup ignore helper

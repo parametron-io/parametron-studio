@@ -81,6 +81,7 @@ export function RepositoryPage({
             key={`files-${repository.id}`}
             connection={connection}
             authenticated={authenticated}
+            currentUsername={currentUsername}
             scope={browserScope}
           />
         )}

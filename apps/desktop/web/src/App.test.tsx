@@ -52,6 +52,11 @@ vi.mock("./lib/diagnostics", () => ({
   reportFrontendError: vi.fn(),
 }));
 
+vi.mock("./lib/studioState", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./lib/studioState")>()),
+  loadStudioState: vi.fn(),
+}));
+
 vi.mock("./lib/projects", () => ({
   createProject: vi.fn(),
 }));
@@ -129,6 +134,7 @@ import {
   type SettingsSaveRequest,
   type StudioSettingsIpc,
 } from "./lib/settings";
+import { loadStudioState } from "./lib/studioState";
 import { STUDIO_SESSION_ERROR_EVENT } from "./lib/requestStatus";
 import { pdmHealth, studioVersion, type PdmHealthResponse } from "./lib/versions";
 import { LEGACY_THEME_STORAGE_KEY, THEME_STORAGE_KEY } from "./theme/theme";
@@ -262,6 +268,7 @@ describe("App shell and PDM connection/auth boundary", () => {
       ...loadedFrom,
       settings: defaultSettings,
     });
+    vi.mocked(loadStudioState).mockResolvedValue(undefined);
     mockedSettingsSave.mockImplementation(async (request) => settingsFromRequest(request));
     mockedSettingsMigrateLegacy.mockResolvedValue({
       settings: defaultSettings,
@@ -359,6 +366,19 @@ describe("App shell and PDM connection/auth boundary", () => {
     mockedNotificationsStreamStop.mockResolvedValue({ stopped: true });
     mockedWorkItemsList.mockResolvedValue({ workItems: [], total: 0, limit: 50, offset: 0 });
     mockedPullRequestsList.mockResolvedValue({ pullRequests: [], total: 0, limit: 50, offset: 0 });
+  });
+
+  it("reads the remembered state before the first screen", async () => {
+    const state = deferred<void>();
+    vi.mocked(loadStudioState).mockReturnValue(state.promise);
+    render(<App />);
+    await waitFor(() => expect(mockedSettingsLoad).toHaveBeenCalled());
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole("heading", { name: "Projects" })).not.toBeInTheDocument();
+    state.resolve();
+    expect(await screen.findByRole("heading", { name: "Projects" })).toBeVisible();
   });
 
   it("renders the top bar, projects page, PDM status, and no dead search/technical text", async () => {
