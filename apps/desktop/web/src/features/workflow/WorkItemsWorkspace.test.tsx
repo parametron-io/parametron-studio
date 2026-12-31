@@ -968,6 +968,34 @@ describe("WorkItemsWorkspace WorkItem, attachment, and pull-request flows", () =
     expect(await screen.findByLabelText("PDM error details")).toHaveTextContent("checkout-empty");
   });
 
+  it("shows the real state when a merge got no answer", async () => {
+    vi.mocked(pullRequestRelease).mockRejectedValueOnce({
+      code: "merge_unanswered",
+      message: "The server did not answer the merge. Pull request #5 is closed.",
+    });
+    render(
+      <WorkItemsWorkspace connection={connection} authenticated scope={{ projectSlug: "alpha", repository: repositories[0] }} />,
+    );
+    await screen.findByText("Bearing overheating");
+    fireEvent.click(screen.getByRole("tab", { name: "Pull requests" }));
+    const merge = await screen.findByRole("button", { name: "Merge into main" });
+    vi.mocked(pullRequestDetail).mockResolvedValue({
+      pullRequest: pullRequest({ state: "closed" }),
+      reviews: [],
+    });
+    const listCalls = vi.mocked(pullRequestsList).mock.calls.length;
+    fireEvent.click(merge);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The server did not answer the merge. Pull request #5 is closed.",
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Merge into main" })).not.toBeInTheDocument(),
+    );
+    expect(vi.mocked(pullRequestsList).mock.calls.length).toBeGreaterThan(listCalls);
+    expect(pullRequestRelease).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Merged pull request #5 into main.")).not.toBeInTheDocument();
+  });
+
   it("ignores stale review/merge responses after session or server change", async () => {
     vi.mocked(pullRequestDetail).mockResolvedValue({
       pullRequest: pullRequest({

@@ -72,6 +72,19 @@ pub enum WorkflowError {
         operation: &'static str,
         kind: std::io::ErrorKind,
     },
+    /// No answer to a merge, and the pull request has this state now.
+    MergeUnanswered {
+        number: i64,
+        state: String,
+    },
+    /// No answer to a merge, and the server still works on it.
+    MergeRunning {
+        number: i64,
+    },
+    /// No answer to a merge, and the pull request could not be read.
+    MergeResultUnknown {
+        number: i64,
+    },
 }
 
 impl WorkflowError {
@@ -82,6 +95,9 @@ impl WorkflowError {
             Self::Cache(error) => error.code(),
             Self::InvalidInput { code, .. } => code,
             Self::Io { .. } => "workflow_io_failed",
+            Self::MergeUnanswered { .. } => "merge_unanswered",
+            Self::MergeRunning { .. } => "merge_in_progress",
+            Self::MergeResultUnknown { .. } => "merge_result_unknown",
         }
     }
 
@@ -105,6 +121,21 @@ impl fmt::Display for WorkflowError {
             Self::Io { operation, kind } => {
                 write!(f, "workflow I/O failed during {operation}: {kind}")
             }
+            Self::MergeUnanswered { number, state } => {
+                let still = if state == "open" { "still " } else { "" };
+                write!(
+                    f,
+                    "The server did not answer the merge. Pull request #{number} is {still}{state}."
+                )
+            }
+            Self::MergeRunning { number } => write!(
+                f,
+                "The server did not answer yet. It is still working on the merge of pull request #{number}."
+            ),
+            Self::MergeResultUnknown { number } => write!(
+                f,
+                "The server did not answer the merge. Pull request #{number} may be merged. Look at it again before you try again."
+            ),
         }
     }
 }
@@ -657,6 +688,8 @@ impl WorkflowService {
     /// Release a pull request. Merge conflicts return PDM `merge_conflict` with
     /// structured conflict entries; callers retry with `resolution` source or
     /// target. Config-repo approval/workflow policy errors retain details.
+    /// A merge has no idempotency key: when no answer comes, the state of the
+    /// pull request decides what is reported.
     pub async fn release_pull_request(
         &self,
         repo_id: i64,
@@ -672,12 +705,48 @@ impl WorkflowService {
                 });
             }
         }
-        let mut work_item = self
+        let mut work_item = match self
             .client
             .release_pull_request(repo_id, number, &ReleasePullRequestRequest { resolution })
-            .await?;
+            .await
+        {
+            Err(error) if error.is_unanswered() => {
+                self.state_after_unanswered_merge(repo_id, number).await?
+            }
+            answer => answer?,
+        };
         strip_work_item_urls(&mut work_item);
         Ok(work_item)
+    }
+
+    /// The pull request when it is merged, or an error with its real state.
+    async fn state_after_unanswered_merge(
+        &self,
+        repo_id: i64,
+        number: i64,
+    ) -> Result<WorkItem, WorkflowError> {
+        let pull_request = self
+            .client
+            .get_pull_request(repo_id, number)
+            .await
+            .map_err(|_| WorkflowError::MergeResultUnknown { number })?;
+        if pull_request.state == "released" {
+            return Ok(pull_request);
+        }
+        let running = pull_request.mergeability.is_some_and(|mergeability| {
+            mergeability
+                .blockers
+                .iter()
+                .any(|blocker| blocker.code == "merge_in_progress")
+        });
+        Err(if running {
+            WorkflowError::MergeRunning { number }
+        } else {
+            WorkflowError::MergeUnanswered {
+                number,
+                state: pull_request.state,
+            }
+        })
     }
 }
 
@@ -1331,6 +1400,118 @@ mod tests {
             state_error.safe_details().expect("state")["state"],
             "released"
         );
+    }
+
+    /// Merge pull request 5 when the server gives `answer` to the merge and
+    /// `after` to the question for its state.
+    async fn merge_with(
+        answer: FakeResponse,
+        after: FakeResponse,
+    ) -> (FakeServer, Result<WorkItem, WorkflowError>) {
+        let server = FakeServer::start(move |request| {
+            match (request.method.as_str(), request.path.as_str()) {
+                ("POST", "/api/v1/repos/7/pull-requests/5/release") => answer.clone(),
+                ("GET", "/api/v1/repos/7/pull-requests/5") => after.clone(),
+                _ => FakeResponse::text(404, "not found"),
+            }
+        });
+        let dir = TestDir::new("merge-answer");
+        let config = PdmClientConfig::builder(&server.base_url)
+            .allow_insecure_http(true)
+            .request_timeout(Duration::from_secs(2))
+            .long_answer_timeout(Duration::from_millis(200))
+            .retry_policy(0, Duration::from_millis(1))
+            .build()
+            .expect("config");
+        let client =
+            PdmClient::new(config, static_token_provider("pdp_sess_merge")).expect("client");
+        let cache = ContentCache::with_root(dir.path.join("cache")).expect("cache");
+        let result = WorkflowService::new(client, cache)
+            .release_pull_request(7, 5, None)
+            .await;
+        (server, result)
+    }
+
+    fn no_answer() -> FakeResponse {
+        FakeResponse::text(200, "").delayed(Duration::from_millis(500))
+    }
+
+    fn pull_request_in(state: &str, blockers: serde_json::Value) -> FakeResponse {
+        FakeResponse::json(
+            200,
+            json!({
+                "id": 201, "repo_id": 7, "number": 5, "kind": "pr", "title": "Brake fix",
+                "source_branch": "feature/brake", "target_branch": "main", "state": state,
+                "mergeability": {"mergeable": true, "blockers": blockers}
+            }),
+        )
+    }
+
+    fn requested(server: &FakeServer) -> Vec<String> {
+        let requests = server.requests();
+        requests
+            .iter()
+            .map(|request| request.method.clone())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_merge_without_an_answer_that_was_done_is_a_success() {
+        // The limit is over, a proxy gave up, or the answer was cut off.
+        for answer in [
+            no_answer(),
+            FakeResponse::text(504, "<html>Gateway Timeout</html>"),
+            FakeResponse::text(200, ""),
+        ] {
+            let (server, result) = merge_with(answer, pull_request_in("released", json!([]))).await;
+            assert_eq!(result.expect("merged").state, "released");
+            assert_eq!(requested(&server), ["POST", "GET"]);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_merge_without_an_answer_reports_the_real_state() {
+        let running = json!([{"code": "merge_in_progress", "message": "merge in progress"}]);
+        for (after, code, text) in [
+            (
+                pull_request_in("open", json!([])),
+                "merge_unanswered",
+                "still open",
+            ),
+            (
+                pull_request_in("closed", json!([])),
+                "merge_unanswered",
+                "is closed",
+            ),
+            (
+                pull_request_in("open", running),
+                "merge_in_progress",
+                "still working",
+            ),
+            (
+                FakeResponse::text(503, "down"),
+                "merge_result_unknown",
+                "may be merged",
+            ),
+        ] {
+            let (server, result) = merge_with(no_answer(), after).await;
+            let error = result.expect_err("not merged");
+            assert_eq!(error.code(), code);
+            assert!(error.to_string().contains(text), "{error}");
+            assert_eq!(requested(&server), ["POST", "GET"]);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_merge_does_not_ask_for_the_state() {
+        let refusal = json!({"error": {"code": "approval_required", "message": "needs approval"}});
+        let (server, result) = merge_with(
+            FakeResponse::json(409, refusal),
+            pull_request_in("open", json!([])),
+        )
+        .await;
+        assert_eq!(result.expect_err("refused").code(), "approval_required");
+        assert_eq!(requested(&server), ["POST"]);
     }
 
     #[test]

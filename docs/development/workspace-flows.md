@@ -34,7 +34,8 @@ WorkspaceService::append(root, paths, partial)
 - Files are downloaded through `ContentCache::ensure_downloaded` using PDM
   presigned download URLs and copied into the working tree with verified
   SHA-256/size, fsync, and atomic rename. Presigned URLs are used transiently
-  in Rust only.
+  in Rust only. A URL that storage refuses because it is too old is replaced
+  once; see [ADR 0034](../decisions/0034-long-check-ins-and-checkouts.md).
 - Existing local files are never silently overwritten: identical content is
   reused (`already_materialized`); different content is preserved
   (`preserved_modified`) and reported as `local_conflicts`.
@@ -64,7 +65,8 @@ WorkspaceService::check_in(root, WorkspaceCheckinOptions { idempotency_key? })
   persisted before the request: retries with the same base/changes reuse the
   same key (temporary failures, network errors); changed content generates a
   new key. PDM computes `request_hash`. Success updates metadata base/files and
-  clears pending state.
+  clears pending state. The answer may take 5 minutes; see
+  [ADR 0034](../decisions/0034-long-check-ins-and-checkouts.md).
 - PDM stale-base, lock-conflict, permission, and idempotency errors propagate
   with stable codes and are mapped to deterministic UI messages.
 

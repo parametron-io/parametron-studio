@@ -249,6 +249,20 @@ impl PdmClient {
         .await
     }
 
+    /// Send an authenticated POST whose answer may take long, because the server
+    /// works on it. Without an answer the result is unknown.
+    async fn post_json_long<T: DeserializeOwned, B: Serialize + ?Sized>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> Result<T, PdmError> {
+        let url = self.config.endpoint_url(path, &[])?;
+        let body = serde_json::to_vec(body).map_err(|_| PdmError::RequestEncoding)?;
+        let limit = Some(self.config.long_answer_timeout());
+        self.send_once(&Method::POST, url, Some(&body), RequestAuth::Bearer, limit)
+            .await
+    }
+
     /// Send an authenticated POST without a body.
     pub async fn post_no_body<T: DeserializeOwned>(&self, path: &str) -> Result<T, PdmError> {
         self.send_json(
@@ -344,7 +358,7 @@ impl PdmClient {
                 }
             }
             match self
-                .send_once::<T>(&method, url.clone(), encoded_body.as_deref(), auth)
+                .send_once::<T>(&method, url.clone(), encoded_body.as_deref(), auth, None)
                 .await
             {
                 Ok(value) => return Ok(value),
@@ -360,14 +374,19 @@ impl PdmClient {
         Err(last_error)
     }
 
+    /// `limit` replaces the usual limit for the total time of the request.
     async fn send_once<T: DeserializeOwned>(
         &self,
         method: &Method,
         url: Url,
         body: Option<&[u8]>,
         auth: RequestAuth,
+        limit: Option<Duration>,
     ) -> Result<T, PdmError> {
         let mut request = self.inner.request(method.clone(), url);
+        if let Some(limit) = limit {
+            request = request.timeout(limit);
+        }
         request = request.header(reqwest::header::ACCEPT, "application/json");
         if let Some(body) = body {
             request = request
@@ -1069,7 +1088,7 @@ impl PdmClient {
         repo_id: i64,
         request: &CheckinRequest,
     ) -> Result<CheckinResult, PdmError> {
-        self.post_json(&format!("{}/checkin", repo_path(repo_id)), request)
+        self.post_json_long(&format!("{}/checkin", repo_path(repo_id)), request)
             .await
     }
 
@@ -1738,7 +1757,7 @@ impl PdmClient {
         number: i64,
         request: &ReleasePullRequestRequest,
     ) -> Result<WorkItem, PdmError> {
-        self.post_json(
+        self.post_json_long(
             &format!("{}/pull-requests/{number}/release", repo_path(repo_id)),
             request,
         )
