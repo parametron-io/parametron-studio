@@ -66,6 +66,10 @@ The default suite is hermetic with no external services:
   of the contract, an old server, a server that is not PDM, bad logos, no
   repeated POST, a locked credential store, and no code, password or token in
   errors.
+- Runner tests with the fake PDM server: every request and error code of the
+  contract, an old server, an unknown `phase`, more than one page, and no join key
+  in errors or debug output. The text of every command, and server addresses that
+  a shell could read as something else.
 - Cache tests using temporary cache roots and a local fake PDM server: canonical
   path contract, atomic put/lookup/read verification, checksum/size mismatch
   rejection without final/temp residue, corruption detection/removal/repair,

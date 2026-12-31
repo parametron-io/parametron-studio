@@ -272,6 +272,146 @@ impl fmt::Debug for SetupCompleteRequest {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunnerPhaseIpc {
+    Waiting,
+    JoinExpired,
+    Offline,
+    UpdateNeeded,
+    Checking,
+    Problem,
+    Working,
+    Ready,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunnerCheckIpc {
+    pub status: String,
+    pub code: String,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunnerProjectIpc {
+    pub id: i64,
+    pub slug: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunnerJobPlaceIpc {
+    pub slug: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunnerCurrentJobIpc {
+    pub id: i64,
+    pub project: RunnerJobPlaceIpc,
+    pub repo: RunnerJobPlaceIpc,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunnerIpc {
+    pub id: i64,
+    pub name: String,
+    pub phase: RunnerPhaseIpc,
+    pub os: String,
+    pub version: String,
+    pub cad_version: String,
+    /// Runs commands written in repositories.
+    pub allows_commands: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<RunnerCheckIpc>,
+    /// Absent when the runner works for all projects.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<RunnerProjectIpc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_job: Option<RunnerCurrentJobIpc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub joined_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub join_expires_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_heartbeat_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revoked_at: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunnersListResponse {
+    pub runners: Vec<RunnerIpc>,
+    pub runner_image: String,
+    /// Absent when the server keeps the files itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage_origin: Option<String>,
+}
+
+/// For the commands about one existing runner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunnerRequest {
+    pub connection: AuthConnectionRequest,
+    pub runner_id: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunnerCreateRequest {
+    pub connection: AuthConnectionRequest,
+    pub name: String,
+    /// Absent for all projects.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<i64>,
+    /// Address of the server as the computer of the runner reaches it.
+    pub server_address: String,
+    pub allow_commands: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunnerReconnectRequest {
+    pub connection: AuthConnectionRequest,
+    pub runner_id: i64,
+    pub server_address: String,
+    pub allow_commands: bool,
+}
+
+/// The command holds the join key, because a person has to copy it. It is
+/// returned once and never persisted or logged; Debug output redacts it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunnerConnectResponse {
+    pub runner: RunnerIpc,
+    pub command: String,
+    pub expires_at: String,
+}
+
+impl fmt::Debug for RunnerConnectResponse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RunnerConnectResponse")
+            .field("runner", &self.runner)
+            .field("command", &"[REDACTED]")
+            .field("expires_at", &self.expires_at)
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunnerUpdateCommandResponse {
+    pub command: String,
+}
+
 /// Credential-free user summary returned by auth commands.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

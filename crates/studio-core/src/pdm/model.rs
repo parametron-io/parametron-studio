@@ -1751,3 +1751,117 @@ impl DeliveryQuery {
         query
     }
 }
+
+// ---------------------------------------------------------------------------
+// Runners (parametron-pdm#132)
+// ---------------------------------------------------------------------------
+
+/// One page of `GET /api/v1/runners`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct RunnersResponse {
+    pub runners: Vec<Runner>,
+    pub total: u64,
+    /// Missing on servers from before the contract.
+    #[serde(default)]
+    pub runner_image: Option<String>,
+    /// `null` when the server keeps the files itself.
+    #[serde(default)]
+    pub storage_origin: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Runner {
+    pub id: i64,
+    pub name: String,
+    /// Missing on servers from before the contract.
+    #[serde(default)]
+    pub phase: Option<RunnerPhase>,
+    #[serde(default)]
+    pub os: String,
+    #[serde(default)]
+    pub version: String,
+    #[serde(default)]
+    pub cad_version: String,
+    /// What the runner reported when it registered, such as `engine` and `shell`.
+    #[serde(default)]
+    pub capabilities: Vec<String>,
+    #[serde(default)]
+    pub check: Option<RunnerCheck>,
+    #[serde(default)]
+    pub project: Option<RunnerProject>,
+    #[serde(default)]
+    pub current_job: Option<RunnerCurrentJob>,
+    #[serde(default)]
+    pub joined_at: Option<String>,
+    #[serde(default)]
+    pub join_expires_at: Option<String>,
+    #[serde(default)]
+    pub last_heartbeat_at: Option<String>,
+    #[serde(default)]
+    pub revoked_at: Option<String>,
+    #[serde(default)]
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunnerPhase {
+    Waiting,
+    JoinExpired,
+    Offline,
+    UpdateNeeded,
+    Checking,
+    Problem,
+    Working,
+    Ready,
+    /// A phase from a newer server.
+    #[serde(other)]
+    Unknown,
+}
+
+/// Last check a runner made of itself.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct RunnerCheck {
+    /// `pending`, `passed` or `failed`.
+    pub status: String,
+    /// `freecad_failed`, `storage_unreachable`, or empty.
+    #[serde(default)]
+    pub code: String,
+    #[serde(default)]
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct RunnerProject {
+    pub id: i64,
+    pub slug: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct RunnerCurrentJob {
+    pub id: i64,
+    pub project: RunnerJobPlace,
+    pub repo: RunnerJobPlace,
+}
+
+/// Project or repository of a job.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct RunnerJobPlace {
+    pub slug: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CreateRunnerJoinKeyRequest {
+    pub name: String,
+    /// `null` for all projects.
+    pub project_id: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct RunnerJoinKeyResponse {
+    pub runner: Runner,
+    pub join_key: SecretString,
+    pub expires_at: String,
+}
