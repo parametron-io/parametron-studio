@@ -9,6 +9,7 @@ pub mod auth;
 pub mod browse;
 pub mod cache;
 pub mod cad_launch;
+pub mod certificates;
 pub mod config;
 pub mod credentials;
 pub mod diagnostics;
@@ -39,6 +40,7 @@ pub use cad_launch::{
     CadCommandConfig, CadLaunchConfig, CadLaunchError, CadLaunchOutcome, CadLaunchService,
     ALLOWED_CHILD_ENVIRONMENT_KEYS,
 };
+pub use certificates::TrustedAuthorities;
 pub use config::{ConfigError, PdmClientConfig, PdmClientConfigBuilder};
 pub use credentials::{
     shared_credential_store, CredentialStore, CredentialStoreError, InMemoryCredentialStore,

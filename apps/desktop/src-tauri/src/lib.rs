@@ -3388,6 +3388,30 @@ fn install_diagnostics_panic_hook(state: DiagnosticsState) {
     }));
 }
 
+/// Read the certificate authorities of the computer, away from the window, and
+/// log how many entries were skipped.
+fn read_trusted_authorities(state: DiagnosticsState) {
+    std::thread::spawn(move || {
+        record_skipped_authorities(
+            &state,
+            studio_core::TrustedAuthorities::of_this_computer().skipped(),
+        );
+    });
+}
+
+fn record_skipped_authorities(state: &DiagnosticsState, skipped: usize) {
+    if skipped > 0 {
+        let message = format!("Skipped certificate authorities of this computer: {skipped}");
+        state.record(
+            "warning",
+            "certificates",
+            "certificate_authorities_skipped",
+            Some(&message),
+            None,
+        );
+    }
+}
+
 fn map_diagnostic_entry(entry: DiagnosticEntry) -> DiagnosticsEntryIpc {
     DiagnosticsEntryIpc {
         sequence: entry.sequence,
@@ -3477,6 +3501,7 @@ fn diagnostics_export(
 pub fn run() {
     let diagnostics_state = DiagnosticsState::default();
     install_diagnostics_panic_hook(diagnostics_state.clone());
+    read_trusted_authorities(diagnostics_state.clone());
     if let Err(error) = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(diagnostics_state)
@@ -5149,6 +5174,21 @@ mod tests {
         let homeless = StateFileState { path: None };
         let error = state_load_impl(&homeless).expect_err("no home");
         assert_eq!(error.code, "state_home_unavailable");
+    }
+
+    #[test]
+    fn skipped_certificate_authorities_are_logged() {
+        let state = DiagnosticsState::default();
+        record_skipped_authorities(&state, 0);
+        assert!(state.entries().is_empty());
+        record_skipped_authorities(&state, 2);
+        let entries = state.entries();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].code, "certificate_authorities_skipped");
+        assert_eq!(
+            entries[0].message.as_deref(),
+            Some("Skipped certificate authorities of this computer: 2")
+        );
     }
 
     #[test]

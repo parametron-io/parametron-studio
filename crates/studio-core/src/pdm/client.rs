@@ -16,6 +16,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::auth::{no_token_provider, static_token_provider, SecretString, SharedTokenProvider};
+use crate::certificates::TrustedAuthorities;
 use crate::config::{ConfigError, PdmClientConfig};
 use crate::error::{ApiErrorEnvelope, PdmError, TransportErrorKind};
 
@@ -38,7 +39,7 @@ enum RequestAuth {
 #[derive(Clone)]
 pub struct PdmClient {
     inner: reqwest::Client,
-    /// For signed URLs only: no limit for the total time of a request.
+    /// For signed URLs and the notification stream: no limit for the total time.
     transfers: reqwest::Client,
     config: PdmClientConfig,
     tokens: SharedTokenProvider,
@@ -162,8 +163,17 @@ impl NotificationSseStream {
 impl PdmClient {
     /// Construct a client using validated configuration and a token provider.
     pub fn new(config: PdmClientConfig, tokens: SharedTokenProvider) -> Result<Self, PdmError> {
-        let inner = build_http_client(&config, Some(config.request_timeout()))?;
-        let transfers = build_http_client(&config, None)?;
+        Self::with_authorities(config, tokens, TrustedAuthorities::of_this_computer())
+    }
+
+    /// Same, but `trusted` is used in place of the list of this computer.
+    pub(crate) fn with_authorities(
+        config: PdmClientConfig,
+        tokens: SharedTokenProvider,
+        trusted: &TrustedAuthorities,
+    ) -> Result<Self, PdmError> {
+        let inner = build_http_client(&config, trusted, Some(config.request_timeout()))?;
+        let transfers = build_http_client(&config, trusted, None)?;
         Ok(Self {
             inner,
             transfers,
@@ -1350,8 +1360,8 @@ impl PdmClient {
         let url = self
             .config
             .endpoint_url("/api/v1/notifications/stream", &[])?;
-        let stream_client = build_http_client(&self.config, None)?;
-        let response = stream_client
+        let response = self
+            .transfers
             .get(url)
             .bearer_auth(token.expose_secret())
             .header(reqwest::header::ACCEPT, "text/event-stream")
@@ -1863,14 +1873,19 @@ impl PdmClient {
     }
 }
 
+/// The settings of every connection of Studio.
 fn build_http_client(
     config: &PdmClientConfig,
+    trusted: &TrustedAuthorities,
     total_timeout: Option<Duration>,
 ) -> Result<reqwest::Client, PdmError> {
     let mut builder = reqwest::Client::builder()
         .connect_timeout(config.connect_timeout())
         .user_agent(config.user_agent())
         .redirect(reqwest::redirect::Policy::none());
+    for authority in trusted.certificates() {
+        builder = builder.add_root_certificate(authority.clone());
+    }
     if let Some(timeout) = total_timeout {
         builder = builder.timeout(timeout);
     }
