@@ -22,7 +22,7 @@ server. The approved design is [mockup.html](../design/first-setup/mockup.html).
   "Not found", because CAD is never required.
 - **Read-only settings file without a work folder:** the folder is created and
   checked, and used until Studio closes. The next start asks again. FreeCAD can
-  only come from the file, so its button is disabled.
+  only come from the file, so its button is disabled and a line says why.
 - **Company:** a server without a company, or without an answer, is named by its
   host.
 - **No projects yet:** the title appears only after the server answered with an
