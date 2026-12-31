@@ -12,13 +12,13 @@ use studio_core::pdm::model::{
 };
 use studio_core::{
     default_diagnostics_export_path, discover_freecad_executable, home_directory,
-    settings_path_in_home, state_path_in_home, AuthError, AuthManager, AuthStatus,
-    AuthStatusReason, AuthTokenKind, BrowseError, BrowseService, BrowserSelection, CacheConfig,
-    CadApplicationConfig, CadCommandConfig, CadLaunchConfig, CadLaunchError, CadLaunchService,
-    ContentCache, CredentialStore, DiagnosticEntry, DiagnosticsLog, LegacySettings,
-    MaterializeStatus, NotificationError, NotificationService, NotificationStreamEvent,
-    NotificationStreamOptions, OsKeychainCredentialStore, PdmClientConfig, SecretString,
-    SettingsError, SettingsLoad, SettingsUpdate, SetupError, SetupStatus, StateError,
+    settings_path_in_home, state_path_in_home, validate_workspace_folder, AuthError, AuthManager,
+    AuthStatus, AuthStatusReason, AuthTokenKind, BrowseError, BrowseService, BrowserSelection,
+    CacheConfig, CadApplicationConfig, CadCommandConfig, CadLaunchConfig, CadLaunchError,
+    CadLaunchService, ContentCache, CredentialStore, DiagnosticEntry, DiagnosticsLog,
+    LegacySettings, MaterializeStatus, NotificationError, NotificationService,
+    NotificationStreamEvent, NotificationStreamOptions, OsKeychainCredentialStore, PdmClientConfig,
+    SecretString, SettingsError, SettingsLoad, SettingsUpdate, SetupError, SetupStatus, StateError,
     StudioSettings, StudioState, ThemePreference, WorkflowError, WorkflowService, WorkingOnEntry,
     Workspace, WorkspaceCheckinOptions, WorkspaceError, WorkspaceLabels, WorkspaceMetadata,
     WorkspaceService,
@@ -3011,6 +3011,15 @@ fn settings_migrate_legacy_impl(
     })
 }
 
+/// Create and check a work folder that a read-only settings file cannot keep.
+fn settings_prepare_workspace_folder_impl(
+    state: &SettingsState,
+    folder: &str,
+) -> Result<(), IpcError> {
+    validate_workspace_folder(state.home()?, folder, true).map_err(map_settings_error)?;
+    Ok(())
+}
+
 fn settings_discover_freecad_impl() -> FreecadDiscoverResponse {
     FreecadDiscoverResponse {
         path: discover_freecad_executable().map(|path| path.to_string_lossy().to_string()),
@@ -3036,6 +3045,14 @@ fn settings_migrate_legacy(
     request: SettingsMigrateLegacyRequest,
 ) -> Result<SettingsMigrateLegacyResponse, IpcError> {
     settings_migrate_legacy_impl(&state, request)
+}
+
+#[tauri::command]
+fn settings_prepare_workspace_folder(
+    state: tauri::State<'_, SettingsState>,
+    folder: String,
+) -> Result<(), IpcError> {
+    settings_prepare_workspace_folder_impl(&state, &folder)
 }
 
 #[tauri::command]
@@ -3522,6 +3539,7 @@ pub fn run() {
             settings_load,
             settings_save,
             settings_migrate_legacy,
+            settings_prepare_workspace_folder,
             settings_discover_freecad,
             state_load,
             state_save,
@@ -4840,6 +4858,25 @@ mod tests {
         .expect_err("relative workspace");
         assert_eq!(relative.code, "workspace_path_must_be_absolute");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_work_folder_is_prepared_without_touching_the_settings_file() {
+        let root = std::env::temp_dir().join(format!(
+            "parametron-studio-desktop-work-folder-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("home");
+        std::fs::write(root.join("file"), b"x").expect("file");
+        let settings_path = root.join("settings.toml");
+        let state = SettingsState::at(settings_path.clone(), root.clone());
+        settings_prepare_workspace_folder_impl(&state, "~/Work").expect("prepared");
+        assert!(root.join("Work").is_dir());
+        let error = settings_prepare_workspace_folder_impl(&state, "~/file").expect_err("file");
+        assert_eq!(error.code, "workspace_folder_not_directory");
+        assert!(!settings_path.exists());
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

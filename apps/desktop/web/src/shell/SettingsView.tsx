@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 
-import { cadConfigGet, type CadLaunchConfigIpc } from "../lib/cad";
+import { cadConfigGet, configuredFreecadPath } from "../lib/cad";
 import { errorMessageOf } from "../lib/errors";
 import { errorCodeOf } from "../lib/requestStatus";
 import {
@@ -31,31 +31,6 @@ export interface SettingsViewProps {
   onExportDiagnostics: () => void;
   studioVersion?: string;
   pdmVersion?: string;
-}
-
-function configuredFreecadPath(config: CadLaunchConfigIpc): string {
-  const application =
-    config.applications.find((candidate) => candidate.id.toLowerCase() === "freecad") ??
-    config.applications.find((candidate) =>
-      candidate.extensions.some(
-        (extension) => extension.trim().replace(/^\./, "").toLowerCase() === "fcstd",
-      ),
-    );
-  if (!application) {
-    return "";
-  }
-  const platforms = application.platforms;
-  const keys =
-    typeof navigator !== "undefined" && /win/i.test(navigator.platform)
-      ? ["windows", "default"]
-      : ["linux", "macos", "default"];
-  for (const key of keys) {
-    if (platforms[key]?.command) {
-      return platforms[key].command;
-    }
-  }
-  const first = Object.values(platforms).find((command) => command.command);
-  return first?.command ?? "";
 }
 
 function fieldForError(code: string): "server" | "workspace" | "freecad" | "generic" {

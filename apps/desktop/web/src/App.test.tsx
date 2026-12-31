@@ -101,7 +101,8 @@ vi.mock("./lib/workflow", () => ({
   workItemsList: vi.fn(),
 }));
 
-vi.mock("./lib/cad", () => ({
+vi.mock("./lib/cad", async (original) => ({
+  ...(await original<typeof import("./lib/cad")>()),
   cadConfigGet: vi.fn(),
   cadConfigSave: vi.fn(),
   cadOpenWorkspaceFile: vi.fn(),
@@ -116,6 +117,7 @@ vi.mock("./lib/settings", async (importOriginal) => {
     settingsSave: vi.fn(),
     settingsMigrateLegacy: vi.fn(),
     settingsDiscoverFreecad: vi.fn(),
+    settingsPrepareWorkspaceFolder: vi.fn(),
     pickDirectory: vi.fn(),
     pickFile: vi.fn(),
   };
@@ -135,6 +137,7 @@ import {
   pickDirectory,
   pickFile,
   settingsDiscoverFreecad,
+  settingsPrepareWorkspaceFolder,
   settingsLoad,
   settingsMigrateLegacy,
   settingsSave,
@@ -291,6 +294,7 @@ describe("App shell and PDM connection/auth boundary", () => {
       migrated: false,
     });
     mockedSettingsDiscoverFreecad.mockResolvedValue({ path: "/usr/bin/freecad" });
+    vi.mocked(settingsPrepareWorkspaceFolder).mockReset();
     mockedPickDirectory.mockResolvedValue(null);
     mockedSetupStatus.mockResolvedValue({ state: "unsupported" });
     mockedPickFile.mockResolvedValue(null);
@@ -914,19 +918,17 @@ describe("App shell and PDM connection/auth boundary", () => {
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "secret" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
-    expect(await screen.findByRole("heading", { name: "Welcome to Parametron Studio" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Set up this computer" })).toBeVisible();
     expect(screen.getByLabelText("Work folder")).toHaveValue("~/Parametron");
-    expect(await screen.findByText(/FreeCAD was not found on this computer/)).toBeInTheDocument();
-    fireEvent.click(screen.getAllByRole("button", { name: "Browse..." })[0]);
+    expect(await screen.findByText("Not found")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Browse" }));
     await waitFor(() => {
       expect(screen.getByLabelText("Work folder")).toHaveValue("/tmp/studio-work");
     });
-    fireEvent.click(screen.getByRole("button", { name: "Skip FreeCAD" }));
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start working" }));
     expect(await screen.findByRole("heading", { name: "Projects" })).toBeVisible();
     expect(mockedSettingsSave).toHaveBeenLastCalledWith({
       workspaceFolder: "/tmp/studio-work",
-      freecadPath: undefined,
     });
   });
 
@@ -955,9 +957,9 @@ describe("App shell and PDM connection/auth boundary", () => {
     });
     render(<App />);
     await waitFor(() => {
-      expect(screen.getByLabelText("FreeCAD location")).toHaveValue("/usr/bin/freecad");
+      expect(screen.getByText("/usr/bin/freecad")).toBeVisible();
     });
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start working" }));
     await waitFor(() => {
       expect(mockedSettingsSave).toHaveBeenCalledWith({
         workspaceFolder: "~/Parametron",
@@ -1239,11 +1241,86 @@ describe("App shell and PDM connection/auth boundary", () => {
       message: "workspace folder is not writable",
     });
     render(<App />);
-    expect(await screen.findByRole("heading", { name: "Welcome to Parametron Studio" })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByText("workspace folder is not writable")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Set up this computer" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Start working" }));
+    expect(await screen.findByText("Choose a writable work folder.")).toBeInTheDocument();
     expect(screen.getByLabelText("Work folder")).toHaveAttribute("aria-invalid", "true");
-    expect(screen.getByRole("heading", { name: "Welcome to Parametron Studio" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Set up this computer" })).toBeVisible();
+  });
+
+  it("uses the work folder until Studio closes when the settings file is read-only", async () => {
+    mockedSettingsLoad.mockResolvedValue({
+      ...loadedFrom,
+      managed: true,
+      settings: { ...emptySettings, serverUrl: "http://127.0.0.1:8080" },
+    });
+    vi.mocked(settingsPrepareWorkspaceFolder)
+      .mockRejectedValueOnce({
+        code: "workspace_folder_unwritable",
+        message: "workspace folder is not writable",
+      })
+      .mockResolvedValueOnce(undefined);
+    render(<App />);
+    expect(await screen.findByText("Managed by a file")).toBeVisible();
+    expect(screen.getByText(settingsPath)).toBeVisible();
+    const start = screen.getByRole("button", { name: "Start working" });
+    fireEvent.click(start);
+    expect(await screen.findByText("Choose a writable work folder.")).toBeVisible();
+    fireEvent.change(screen.getByLabelText("Work folder"), { target: { value: "~/Work" } });
+    fireEvent.click(screen.getByRole("button", { name: "Start working" }));
+    expect(await screen.findByRole("heading", { name: "Projects" })).toBeVisible();
+    expect(settingsPrepareWorkspaceFolder).toHaveBeenLastCalledWith("~/Work");
+    expect(mockedSettingsSave).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(await screen.findByLabelText("Workspace folder")).toHaveValue("~/Work");
+  });
+
+  it("names the company, or the host when the server has none", async () => {
+    mockedSettingsLoad.mockResolvedValue({
+      ...loadedFrom,
+      settings: { ...emptySettings, serverUrl: "http://127.0.0.1:8080" },
+    });
+    mockedSetupStatus.mockResolvedValue({ state: "done", company: { name: "Acme $& Co" } });
+    const first = render(<App />);
+    expect(
+      await screen.findByText(/^You are signed in to Acme \$& Co as alice\. One last thing/),
+    ).toBeVisible();
+    first.unmount();
+    mockedSetupStatus.mockRejectedValue({ code: "connect_failed", message: "no answer" });
+    render(<App />);
+    expect(await screen.findByText(/^You are signed in to 127\.0\.0\.1:8080 as alice\./)).toBeVisible();
+  });
+
+  it("never asks a computer that already has a work folder", async () => {
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Projects" })).toBeVisible();
+    expect(screen.queryByText("Set up this computer")).not.toBeInTheDocument();
+    expect(mockedSetupStatus).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [true, "Your server is ready. Start with a project."],
+    [
+      false,
+      "You are not in a project yet. Ask your administrator to add you, or create your own.",
+    ],
+  ])("says that there are no projects yet (administrator: %s)", async (isInstanceAdmin, lead) => {
+    const signedIn = {
+      authenticated: true,
+      baseUrl: "http://127.0.0.1:8080",
+      user: { ...alice, isInstanceAdmin },
+    };
+    mockedAuthStatus.mockResolvedValue(signedIn);
+    mockedAuthValidateSession.mockResolvedValue(signedIn);
+    const answer = deferred<{ projects: typeof projects }>();
+    mockedBrowseProjects.mockReturnValue(answer.promise);
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Projects" })).toBeVisible();
+    answer.resolve({ projects: [] });
+    expect(await screen.findByRole("heading", { level: 1, name: "No projects yet" })).toBeVisible();
+    expect(screen.getByText(lead)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
   });
   it("removes the shell on manual logout and loads fresh data for the next user", async () => {
     let currentUser = "alice";
@@ -1504,9 +1581,9 @@ describe("App shell and PDM connection/auth boundary", () => {
       message: "Folder picker unavailable",
     });
     const second = render(<App />);
-    expect(await screen.findByRole("heading", { name: "Welcome to Parametron Studio" })).toBeVisible();
-    fireEvent.click(screen.getAllByRole("button", { name: "Browse..." })[0]);
-    expect(await screen.findByText("Folder picker unavailable")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Set up this computer" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Browse" }));
+    expect(await screen.findByText("Folder picker unavailable.")).toBeInTheDocument();
     second.unmount();
 
     mockedSettingsLoad.mockResolvedValue({ ...loadedFrom, settings: defaultSettings });
@@ -1539,26 +1616,6 @@ describe("App shell and PDM connection/auth boundary", () => {
   });
 
   it("shows FreeCAD field errors and clears the saved FreeCAD path from Settings", async () => {
-    mockedSettingsSave.mockRejectedValueOnce({
-      code: "freecad_not_found",
-      message: "FreeCAD executable was not found at the selected path",
-    });
-    mockedSettingsLoad.mockResolvedValue({
-      ...loadedFrom,
-      settings: { ...emptySettings, serverUrl: "http://127.0.0.1:8080" },
-    });
-    const first = render(<App />);
-    expect(await screen.findByRole("heading", { name: "Welcome to Parametron Studio" })).toBeVisible();
-    fireEvent.change(screen.getByLabelText("FreeCAD location"), {
-      target: { value: "/missing/freecad" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    expect(
-      await screen.findByText("FreeCAD executable was not found at the selected path"),
-    ).toBeInTheDocument();
-    expect(screen.getByLabelText("FreeCAD location")).toHaveAttribute("aria-invalid", "true");
-    first.unmount();
-
     mockedSettingsLoad.mockResolvedValue({ ...loadedFrom, settings: defaultSettings });
     mockedAuthStatus.mockResolvedValue({
       authenticated: true,

@@ -417,3 +417,46 @@ fn unwritable_workspace_folder_is_rejected() {
     assert_eq!(error.code(), "workspace_folder_unwritable");
     let _ = fs::set_permissions(&folder, fs::Permissions::from_mode(0o755));
 }
+
+#[test]
+fn a_work_folder_that_cannot_be_created_is_a_problem_of_the_folder() {
+    let home = Home::new("not-created");
+    fs::create_dir_all(&home.root).expect("home");
+    fs::write(home.root.join("file"), b"x").expect("file");
+    for (folder, code) in [
+        ("~/file", "workspace_folder_not_directory"),
+        ("~/file/below", "workspace_folder_unwritable"),
+    ] {
+        let error = home
+            .update(SettingsUpdate {
+                workspace_folder: Some(folder.to_string()),
+                ..SettingsUpdate::default()
+            })
+            .expect_err("folder");
+        assert_eq!(error.code(), code);
+    }
+    assert!(!home.path().exists());
+}
+
+#[test]
+fn work_folder_and_freecad_are_saved_together_or_not_at_all() {
+    let home = Home::new("together");
+    fs::create_dir_all(&home.root).expect("home");
+    fs::write(home.root.join("file"), b"x").expect("file");
+    let freecad = home.root.join("freecad");
+    fs::write(&freecad, b"stub").expect("freecad");
+    let save = |folder: &str, freecad: &Path| {
+        home.update(SettingsUpdate {
+            workspace_folder: Some(folder.to_string()),
+            freecad_path: Some(freecad.to_string_lossy().to_string()),
+            ..SettingsUpdate::default()
+        })
+    };
+    let error = save("~/Work", &home.root.join("missing")).expect_err("missing FreeCAD");
+    assert_eq!(error.code(), "freecad_not_found");
+    save("~/file", &freecad).expect_err("not a folder");
+    assert!(!home.path().exists());
+    save("~/Work", &freecad).expect("both");
+    let text = home.text();
+    assert!(text.contains("folder = \"~/Work\"") && text.contains("[cad.freecad]"));
+}

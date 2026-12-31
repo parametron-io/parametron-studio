@@ -3,8 +3,10 @@
 ## Status
 
 Accepted. The setup of a new server is added by
-[ADR 0030](0030-first-server-setup-screens.md). Replaces the server question of the first run and the "Change" form of
-sign-in in [ADR 0015](0015-first-run-setup-settings-and-sign-in.md).
+[ADR 0030](0030-first-server-setup-screens.md), the work folder page is replaced
+by [ADR 0031](0031-set-up-this-computer.md). Replaces the server question of the
+first run and the "Change" form of sign-in in
+[ADR 0015](0015-first-run-setup-settings-and-sign-in.md).
 
 ## Context
 
@@ -14,9 +16,8 @@ address without asking the server. The approved design is
 
 ## Decision
 
-- **Order:** server address, sign-in, then the work folder. The work folder and
-  FreeCAD stay on the old first-run page, now after sign-in, until #62 replaces
-  it.
+- **Order:** server address, sign-in, then the work folder. See
+  [ADR 0031](0031-set-up-this-computer.md) for the last one.
 - **Connect:** `setup_status` is asked first. The address is saved only after an
   answer. Errors are chosen by code. A redirect counts as "not a Parametron
   server", because PDM never answers with one.

@@ -29,10 +29,12 @@ import {
   readLegacyLocalStorageSettings,
   settingsLoad,
   settingsMigrateLegacy,
+  settingsPrepareWorkspaceFolder,
   isSetUp,
   settingsSave,
   type StudioSettingsIpc,
 } from "./lib/settings";
+import { hostOf } from "./lib/serverAddress";
 import { setupStatus, type SetupStatusResponse } from "./lib/setup";
 import type { SetupEntries } from "./lib/serverSetup";
 import { loadStudioState } from "./lib/studioState";
@@ -56,7 +58,6 @@ import {
   type NotificationStreamStateKind,
 } from "./lib/ipc";
 import { ConnectScreen, type ServerChoice } from "./shell/ConnectScreen";
-import { FirstRunScreen, type FirstRunValues } from "./shell/FirstRunScreen";
 import { ProfileDialog } from "./shell/ProfileDialog";
 import { ProjectPage } from "./shell/ProjectPage";
 import { ProjectsPage } from "./shell/ProjectsPage";
@@ -64,6 +65,7 @@ import { RepositoryPage } from "./shell/RepositoryPage";
 import { SettingsView, type SettingsValues } from "./shell/SettingsView";
 import { SetupScreen } from "./shell/SetupScreen";
 import { SignInScreen } from "./shell/SignInScreen";
+import { ThisComputerScreen, type ThisComputerValues } from "./shell/ThisComputerScreen";
 import { TopBar } from "./shell/TopBar";
 import {
   routeFromHistoryState,
@@ -170,6 +172,7 @@ export function App() {
     entries: SetupEntries;
   } | null>(null);
   const [diagnosticsBusy, setDiagnosticsBusy] = useState(false);
+  const [noProjects, setNoProjects] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [unreadCountCapped, setUnreadCountCapped] = useState(false);
@@ -658,7 +661,11 @@ export function App() {
   }, [connection, settingsReady, validateSessionNow]);
 
   const companyNeeded =
-    settingsReady && authChecked && !authenticated && !choosingServer && !setupOfServer;
+    settingsReady &&
+    authChecked &&
+    (!authenticated || !settings?.workspaceFolder) &&
+    !choosingServer &&
+    !setupOfServer;
   useEffect(() => {
     if (!companyNeeded) {
       return;
@@ -670,7 +677,7 @@ export function App() {
           setServerSetup({ serverUrl: connection.baseUrl, status });
         }
       })
-      // Sign-in works without the company.
+      // The screens work without the company.
       .catch((error: unknown) => reportFrontendError("setup-status", error));
     return () => {
       active = false;
@@ -912,7 +919,13 @@ export function App() {
     setRoute({ name: "projects" });
   };
 
-  const completeSetup = async (values: FirstRunValues) => {
+  const setUpThisComputer = async (values: ThisComputerValues) => {
+    if (managedSettingsPath && settings) {
+      // The file cannot be changed, so the folder is used until Studio closes.
+      await settingsPrepareWorkspaceFolder(values.workspaceFolder);
+      setSettings({ ...settings, workspaceFolder: values.workspaceFolder });
+      return;
+    }
     setSettings(await settingsSave(values));
   };
 
@@ -1091,7 +1104,9 @@ export function App() {
   const usernameValue = auth?.user?.username ?? "";
   const heading =
     route.name === "projects"
-      ? catalogue.projects.title
+      ? noProjects
+        ? catalogue.projects.noneTitle
+        : catalogue.projects.title
       : route.name === "project"
         ? route.project.name
         : route.name === "repository"
@@ -1101,7 +1116,11 @@ export function App() {
             : catalogue.settings.title;
   const lead =
     route.name === "projects"
-      ? catalogue.projects.lead
+      ? noProjects
+        ? auth?.user?.isInstanceAdmin
+          ? catalogue.projects.noneLeadAdmin
+          : catalogue.projects.noneLead
+        : catalogue.projects.lead
       : route.name === "notifications"
         ? catalogue.notifications.lead
         : route.name === "settings"
@@ -1175,7 +1194,14 @@ export function App() {
       );
     }
     if (!isSetUp(settings)) {
-      return <FirstRunScreen initialSettings={settings} onSave={completeSetup} />;
+      return (
+        <ThisComputerScreen
+          company={setupOfServer?.company?.name ?? hostOf(connection.baseUrl)}
+          username={auth?.user?.username ?? ""}
+          managedPath={managedSettingsPath}
+          onSave={setUpThisComputer}
+        />
+      );
     }
     return null;
   })();
@@ -1244,6 +1270,7 @@ export function App() {
               authError={authError}
               onOpenProject={(project) => navigate({ name: "project", project })}
               onOpenSettings={() => navigate({ name: "settings" })}
+              onEmptyChange={setNoProjects}
             />
           )}
           {route.name === "project" && (

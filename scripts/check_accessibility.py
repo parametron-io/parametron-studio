@@ -91,7 +91,7 @@ REQUIRED_MARKERS = [
         ["parametron-studio:theme", "prefers-color-scheme: light", "dataset.theme", "colorScheme"],
     ),
     ("apps/desktop/web/src/shell/SettingsView.tsx", ["catalogue.settings", "catalogue.settings.saveSettings", "catalogue.settings.workspaceFolder", "catalogue.settings.freecadLocation"]),
-    ("apps/desktop/web/src/shell/FirstRunScreen.tsx", ["catalogue.setup", "settingsDiscoverFreecad", "pickDirectory", "pickFile"]),
+    ("apps/desktop/web/src/shell/ThisComputerScreen.tsx", ["catalogue.thisComputer", "settingsDiscoverFreecad", "pickDirectory", "pickFile", "aria-labelledby", "role=\"alert\"", "focus()"]),
     ("apps/desktop/web/src/shell/SignInScreen.tsx", ["catalogue.signIn", "credentialStoreUnavailable", "useAnotherServer", "focus()"]),
     ("apps/desktop/web/src/shell/ConnectScreen.tsx", ["catalogue.connect", "setupStatus", "errorMessageOf", "role=\"alert\"", "focus()"]),
     ("apps/desktop/web/src/shell/SetupScreen.tsx", ["catalogue.serverSetup", "aria-current", "aria-labelledby", "role=\"alert\"", "focus()"]),
@@ -117,7 +117,7 @@ REQUIRED_MARKERS = [
     ("apps/desktop/web/src/lib/projects.ts", ["create_project", "ProjectVisibility"]),
     ("apps/desktop/web/src/lib/errors.ts", ["errorMessageOf"]),
     ("apps/desktop/web/src/lib/invoke.ts", ["reportSessionError", "@tauri-apps/api/core"]),
-    ("apps/desktop/web/src/lib/settings.ts", ["settings_load", "settings_save", "settings_migrate_legacy", "settings_discover_freecad"]),
+    ("apps/desktop/web/src/lib/settings.ts", ["settings_load", "settings_save", "settings_migrate_legacy", "settings_prepare_workspace_folder", "settings_discover_freecad"]),
     ("apps/desktop/src-tauri/capabilities/default.json", ["dialog:allow-open"]),
     ("apps/desktop/web/index.html", ["<script src=\"/theme-init.js\"></script>", "/src/main.tsx"]),
 ]
