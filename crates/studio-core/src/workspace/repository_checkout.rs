@@ -285,8 +285,9 @@ impl FolderUpdate {
                 .get(path)
                 .map_or(repository_locked, |file| file.writable);
             let target = local_path(&self.root, path);
-            // A file the person deleted stays away.
-            if symlink_metadata_optional(&target)?.is_some() {
+            // A file the person deleted stays away. A folder, or a file in
+            // place of its folder, can have the name now.
+            if fs::symlink_metadata(&target).is_ok_and(|found| found.is_file()) {
                 set_file_writable(&target, writable)?;
             }
         }

@@ -467,6 +467,36 @@ async fn a_file_and_a_folder_with_the_same_name() {
     );
 }
 
+/// Both changes are based on what the server still has, so both stay.
+#[tokio::test]
+async fn a_deleted_file_can_be_replaced_by_a_folder_of_the_same_name() {
+    let trial = Trial::new("file-to-folder", &[("a", "a1"), ("d", "d1")]);
+    trial.check_out_and_release().await;
+    trial.delete("d");
+    trial.edit("d/y", "mine");
+
+    let outcome = trial.check_out("main").await;
+
+    trial.assert_files(&[("a", "a1"), ("d/y", "mine")]);
+    assert_eq!(trial.changes(), ["delete d", "add d/y"]);
+    assert_eq!(outcome.kept_files, Vec::new());
+}
+
+#[tokio::test]
+async fn a_deleted_folder_can_be_replaced_by_a_file_of_the_same_name() {
+    let trial = Trial::new("folder-to-file", &[("a", "a1"), ("d/y", "y1")]);
+    trial.check_out_and_release().await;
+    trial.delete("d/y");
+    fs::remove_dir(trial.root().join("d")).expect("empty folder");
+    trial.edit("d", "mine");
+
+    let outcome = trial.check_out("main").await;
+
+    trial.assert_files(&[("a", "a1"), ("d", "mine")]);
+    assert_eq!(trial.changes(), ["add d", "delete d/y"]);
+    assert_eq!(outcome.kept_files, Vec::new());
+}
+
 #[tokio::test]
 async fn an_unchanged_folder_becomes_a_file_and_the_other_way_round() {
     let trial = Trial::new("unchanged-file-folder", &[("x/y", "1"), ("z", "2")]);
