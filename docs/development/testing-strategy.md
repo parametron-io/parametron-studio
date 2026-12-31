@@ -99,6 +99,11 @@ The default suite is hermetic with no external services:
   in [Workspace Flows](workspace-flows.md). Frontend tests cover workspace IPC
   wrappers and WorkspacePanel checkout/append/check-in/heartbeat/transfer/
   release/cleanup/error mapping/sign-in flows.
+- Checking out again (`workspace::repository_checkout::tests`): a fake PDM with
+  branches and one lock covers every row of the table in
+  [ADR 0018](../decisions/0018-repository-checkout-workspace-and-lock-state.md),
+  read-only files, another branch, a checkout that stops while downloading or
+  halfway, and a lock that could not be given back.
 - Certificate tests use local HTTPS servers and an authority that is made during the
   test: every kind of connection is trusted with the authority, and refused without
   it, with an expired certificate, or for another host. They never change the list

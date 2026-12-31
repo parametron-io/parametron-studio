@@ -29,6 +29,11 @@ use crate::pdm::model::{
 };
 use crate::pdm::{FileUploadError, PdmClient};
 
+mod repository_checkout;
+
+pub use repository_checkout::KeptFile;
+use repository_checkout::{forget_progress, PROGRESS_FILE};
+
 const METADATA_FILE: &str = ".parametron-workspace.json";
 const FILES_DIR: &str = "files";
 const METADATA_VERSION: u32 = 1;
@@ -78,6 +83,11 @@ pub enum WorkspaceError {
     LocalFileChanged {
         path: String,
     },
+    /// The checkout stopped after it had moved files of the person.
+    CheckoutStopped {
+        error: Box<WorkspaceError>,
+        kept_files: Vec<KeptFile>,
+    },
     Io {
         operation: &'static str,
         kind: std::io::ErrorKind,
@@ -109,6 +119,7 @@ impl WorkspaceError {
             Self::UploadTargetMismatch => "upload_target_mismatch",
             Self::DownloadTargetMismatch { .. } => "download_target_mismatch",
             Self::LocalFileChanged { .. } => "local_file_changed",
+            Self::CheckoutStopped { error, .. } => error.code(),
             Self::Io { .. } => "workspace_io_failed",
         }
     }
@@ -163,6 +174,17 @@ impl fmt::Display for WorkspaceError {
                     f,
                     "{path} changed during the check-in. Nothing was checked in. Try again."
                 )
+            }
+            Self::CheckoutStopped { error, kept_files } => {
+                write!(
+                    f,
+                    "{error}. The checkout is not finished. Files you changed were kept:"
+                )?;
+                for (index, file) in kept_files.iter().enumerate() {
+                    let separator = if index == 0 { "" } else { "," };
+                    write!(f, "{separator} {}", file.location.display())?;
+                }
+                Ok(())
             }
             Self::Io { operation, kind } => {
                 write!(f, "workspace I/O failed during {operation}: {kind}")
@@ -311,6 +333,8 @@ pub struct WorkspaceCheckoutOutcome {
     pub files: Vec<WorkspaceMaterializedFile>,
     /// Existing local files that differed from PDM content and were preserved.
     pub local_conflicts: Vec<String>,
+    /// Files changed here that were moved out of the repository folder.
+    pub kept_files: Vec<KeptFile>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -574,45 +598,18 @@ impl WorkspaceService {
         request: CheckoutRequest,
         labels: WorkspaceLabels,
     ) -> Result<WorkspaceCheckoutOutcome, WorkspaceError> {
-        self.checkout_with_layout(root.as_ref(), repo_id, request, labels, LAYOUT_FILES_DIR)
-            .await
-    }
-
-    /// Check out a whole repository into `<workspace_folder>/<project>/<repo>`
-    /// with working files directly under that repository folder.
-    pub async fn checkout_repository(
-        &self,
-        workspace_folder: impl AsRef<Path>,
-        project_slug: &str,
-        repo_slug: &str,
-        repo_id: i64,
-        request: CheckoutRequest,
-        labels: WorkspaceLabels,
-    ) -> Result<WorkspaceCheckoutOutcome, WorkspaceError> {
-        validate_slug_component(project_slug)?;
-        validate_slug_component(repo_slug)?;
-        let folder = validate_root(workspace_folder.as_ref())?;
-        let root = folder.join(project_slug).join(repo_slug);
-        self.checkout_with_layout(&root, repo_id, request, labels, LAYOUT_ROOT)
-            .await
-    }
-
-    async fn checkout_with_layout(
-        &self,
-        root: &Path,
-        repo_id: i64,
-        request: CheckoutRequest,
-        labels: WorkspaceLabels,
-        layout: &str,
-    ) -> Result<WorkspaceCheckoutOutcome, WorkspaceError> {
-        let root = validate_root(root)?;
+        let root = validate_root(root.as_ref())?;
         ensure_cache_separation(&root, self.cache.root())?;
         if Workspace::metadata_exists(&root) {
             return Err(WorkspaceError::WorkspaceExists);
         }
         let result = self.client.checkout(repo_id, &request).await?;
-        let metadata =
-            normalize_metadata(metadata_from_checkout_result(&result, labels, None, layout));
+        let metadata = normalize_metadata(metadata_from_checkout_result(
+            &result,
+            labels,
+            None,
+            LAYOUT_FILES_DIR,
+        ));
         Workspace::initialize(&root, metadata.clone())?;
         let workspace = Workspace::load(&root)?;
         let mut local_conflicts = Vec::new();
@@ -627,6 +624,7 @@ impl WorkspaceService {
             metadata,
             files,
             local_conflicts,
+            kept_files: Vec::new(),
         })
     }
 
@@ -680,6 +678,7 @@ impl WorkspaceService {
             metadata,
             files,
             local_conflicts,
+            kept_files: Vec::new(),
         })
     }
 
@@ -888,6 +887,7 @@ impl WorkspaceService {
         let metadata = normalize_metadata(metadata);
         workspace.update_metadata(metadata.clone())?;
         if repo_scope {
+            forget_progress(workspace.root());
             set_tree_read_only(&workspace)?;
         }
         Ok(WorkspaceCheckinOutcome {
@@ -995,6 +995,7 @@ impl WorkspaceService {
         }
         let metadata = normalize_metadata(metadata);
         workspace.update_metadata(metadata.clone())?;
+        forget_progress(workspace.root());
         set_tree_read_only(&workspace)?;
         Ok(WorkspaceReleaseOutcome { metadata, result })
     }
@@ -1174,6 +1175,7 @@ pub fn is_ignored_workspace_path(path: &str) -> bool {
         return false;
     }
     if name == METADATA_FILE
+        || name == PROGRESS_FILE
         || name.starts_with(".tmp-workspace-")
         || name.starts_with(".tmp-materialize-")
     {
@@ -1352,27 +1354,31 @@ fn save_metadata(root: &Path, metadata: &WorkspaceMetadata) -> Result<(), Worksp
     }
     let encoded =
         serde_json::to_vec_pretty(&metadata).map_err(|_| WorkspaceError::InvalidMetadata)?;
-    let target = Workspace::metadata_path(root);
+    write_atomically(root, &Workspace::metadata_path(root), &encoded)
+}
+
+/// Replace a small file of Studio in the workspace folder at once.
+fn write_atomically(root: &Path, target: &Path, encoded: &[u8]) -> Result<(), WorkspaceError> {
     let (mut file, temp_path, mut guard) = create_metadata_temp_file(root)?;
-    file.write_all(&encoded)
+    file.write_all(encoded)
         .map_err(|error| io_error("write metadata", error))?;
     file.write_all(b"\n")
         .map_err(|error| io_error("write metadata", error))?;
     file.sync_all()
         .map_err(|error| io_error("sync metadata", error))?;
     drop(file);
-    match fs::rename(&temp_path, &target) {
+    match fs::rename(&temp_path, target) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-            fs::remove_file(&target)
+            fs::remove_file(target)
                 .map_err(|remove_error| io_error("replace metadata", remove_error))?;
-            fs::rename(&temp_path, &target)
+            fs::rename(&temp_path, target)
                 .map_err(|rename_error| io_error("rename metadata", rename_error))?;
         }
         Err(error) => return Err(io_error("rename metadata", error)),
     }
     guard.armed = false;
-    sync_parent_dir(&target);
+    sync_parent_dir(target);
     Ok(())
 }
 
@@ -1934,11 +1940,11 @@ mod tests {
     use std::sync::Arc;
     use std::sync::Mutex;
 
-    struct TestDir {
-        path: PathBuf,
+    pub(super) struct TestDir {
+        pub(super) path: PathBuf,
     }
     impl TestDir {
-        fn new(tag: &str) -> Self {
+        pub(super) fn new(tag: &str) -> Self {
             let path = std::env::temp_dir().join(format!(
                 "parametron-studio-workspace-{tag}-{}-{}",
                 std::process::id(),
@@ -1955,7 +1961,7 @@ mod tests {
         }
     }
 
-    fn sha(content: &[u8]) -> String {
+    pub(super) fn sha(content: &[u8]) -> String {
         hex::encode(Sha256::digest(content))
     }
 
@@ -1976,7 +1982,7 @@ mod tests {
 
     use std::time::Duration;
 
-    fn service(server: &FakeServer, root: &Path) -> WorkspaceService {
+    pub(super) fn service(server: &FakeServer, root: &Path) -> WorkspaceService {
         let cache = ContentCache::with_root(root.join("cache")).expect("cache");
         WorkspaceService::new(client(server), cache)
     }

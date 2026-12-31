@@ -259,9 +259,11 @@ export const catalogue = {
     offlineBadge: "Offline",
     offlineCheckedOutBadge: "Offline · checked out",
     hasIt: "has it",
+    readOnlyNow: "The files are read-only now. Check out starts the next change.",
+    keptFiles:
+      "The server has another version of these files, or does not have them any more. The files of this computer were kept here:",
     release: "Release",
     heartbeat: "Heartbeat locks",
-    cleanup: "Clean up metadata",
     workingFiles: "Working files",
     noWorkingFiles: "No tracked working files.",
     localChanges: "Local changes",

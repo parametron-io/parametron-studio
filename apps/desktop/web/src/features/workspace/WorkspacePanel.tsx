@@ -11,12 +11,12 @@ import { connectionKey, type WorkingOnEntry } from "../../lib/studioState";
 import { addWorkingOn, loadWorkingOn, removeWorkingOn } from "../../lib/workingOn";
 import {
   workspaceCheckin,
-  workspaceCleanupMetadata,
   workspaceHeartbeat,
   workspaceLocks,
   workspaceLoad,
   workspaceReleaseLocks,
   type WorkspaceCheckoutResponse,
+  type WorkspaceKeptFileIpc,
   type WorkspaceLoadResponse,
   type WorkspaceMetadataIpc,
   type WorkspaceRepositoryLockIpc,
@@ -183,7 +183,7 @@ export function WorkspacePanel({
   const [busy, setBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<WorkspaceErrorView | null>(null);
-  const [localConflicts, setLocalConflicts] = useState<string[]>([]);
+  const [keptFiles, setKeptFiles] = useState<WorkspaceKeptFileIpc[]>([]);
   const [cadBusyPath, setCadBusyPath] = useState<string | null>(null);
   const [cadSettingsOpen, setCadSettingsOpen] = useState(false);
   const [cadConfigText, setCadConfigText] = useState("");
@@ -200,6 +200,7 @@ export function WorkspacePanel({
   const runningRefreshesRef = useRef(new Map<string, { outdated: boolean }>());
   const heartbeatInFlightRef = useRef(false);
   const busyRef = useRef(busy);
+  const checkoutOpenRef = useRef(checkoutOpen);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -226,6 +227,9 @@ export function WorkspacePanel({
   useLayoutEffect(() => {
     busyRef.current = busy;
   }, [busy]);
+  useLayoutEffect(() => {
+    checkoutOpenRef.current = checkoutOpen;
+  }, [checkoutOpen]);
 
   useEffect(() => {
     setCheckoutOpen(false);
@@ -268,9 +272,6 @@ export function WorkspacePanel({
     shownScopeRef.current = currentScope();
     setSnapshot(loaded.exists ? loaded : null);
     setLoadedWorkspacePath(loaded.exists ? root : "");
-    if (!loaded.exists) {
-      setLocalConflicts([]);
-    }
   };
 
   /** Show the workspace at once, before its files are checked. */
@@ -324,7 +325,7 @@ export function WorkspacePanel({
     setLocks([]);
     setError(null);
     setStatusMessage(null);
-    setLocalConflicts([]);
+    setKeptFiles([]);
     if (shownScopeRef.current !== currentScope()) {
       shownScopeRef.current = null;
       setSnapshot(null);
@@ -412,7 +413,8 @@ export function WorkspacePanel({
   useEffect(() => {
     if (!authenticated || !repositoryScope || !workspacePath) return;
     const refreshFromDisk = () => {
-      if (!authenticatedRef.current || busyRef.current) return;
+      // A checkout changes the files: do not read them meanwhile.
+      if (!authenticatedRef.current || busyRef.current || checkoutOpenRef.current) return;
       void refreshLocalWorkspace();
     };
     const onFocusOrVisible = () => {
@@ -440,6 +442,10 @@ export function WorkspacePanel({
   const metadata: WorkspaceMetadataIpc | null = snapshot?.exists ? (snapshot.metadata ?? null) : null;
   // `null` while the files of this workspace are being checked.
   const changes = snapshot?.exists ? (snapshot.changes ?? null) : [];
+
+  // After a check-in or a release the folder has no lock: the next change
+  // starts with a new checkout.
+  const hasLock = Boolean(metadata?.lockGroupId.trim());
 
   const repoLocks = locks.filter((lock) => lock.scope === "repo");
   const ownLock = repoLocks.find((lock) => lock.holder.username === (currentUsername ?? ""));
@@ -470,7 +476,7 @@ export function WorkspacePanel({
   };
 
   const openCheckout = () => {
-    if (!online || blockingLock || snapshot?.exists) return;
+    if (!online || blockingLock || hasLock) return;
     setCheckoutOpen(true);
     setBranches([]);
     setBranchesError(null);
@@ -494,6 +500,7 @@ export function WorkspacePanel({
     showSnapshot({ exists: true, metadata: response.metadata });
     setLoadedWorkspacePath(targetPath);
     setCheckoutOpen(false);
+    setKeptFiles(response.keptFiles);
     setStatusMessage(`${catalogue.workspace.checkedOutStatus}: ${branch}`);
     const nextWorkingOn = addWorkingOn({
       connectionKey: identityRef.current,
@@ -618,20 +625,6 @@ export function WorkspacePanel({
       setStatusMessage(`Released ${response.result.releasedPaths.length} lock(s).`);
       void refreshLocalWorkspace();
       void loadLocks(capturedConnection, capturedIdentity);
-    });
-
-  const handleCleanup = () =>
-    runServerAction(async (_capturedConnection, capturedRoot, capturedIdentity) => {
-      const response = await workspaceCleanupMetadata({ workspaceRoot: capturedRoot });
-      if (!isCurrent(capturedIdentity, connectionRef.current.baseUrl)) return;
-      if (response.removed) {
-        showSnapshot(null);
-        setLoadedWorkspacePath("");
-        setLocalConflicts([]);
-        setStatusMessage("Workspace metadata removed; working files were preserved.");
-      } else {
-        setStatusMessage("No workspace metadata was present.");
-      }
     });
 
   const openInCad = async (filePath: string) => {
@@ -778,10 +771,10 @@ export function WorkspacePanel({
           <button
             type="button"
             className="workspace-button"
-            disabled={busy || !online || Boolean(blockingLock) || Boolean(snapshot?.exists)}
+            disabled={busy || !online || Boolean(blockingLock) || hasLock}
             onClick={openCheckout}
           >
-            {snapshot?.exists ? catalogue.workspace.checkedOut : catalogue.workspace.checkOut}
+            {hasLock ? catalogue.workspace.checkedOut : catalogue.workspace.checkOut}
           </button>
           <button
             type="button"
@@ -792,6 +785,7 @@ export function WorkspacePanel({
             {catalogue.workspace.refresh}
           </button>
         </div>
+        {metadata && !hasLock && <p className="workspace-muted">{catalogue.workspace.readOnlyNow}</p>}
       </section>
 
       {error && (
@@ -802,10 +796,17 @@ export function WorkspacePanel({
           {statusMessage}
         </p>
       )}
-      {localConflicts.length > 0 && (
-        <p className="workspace-warning" role="status">
-          Preserved existing local modifications (not overwritten): {localConflicts.join(", ")}
-        </p>
+      {keptFiles.length > 0 && (
+        <div className="workspace-warning" role="status">
+          <p>{catalogue.workspace.keptFiles}</p>
+          <ul className="workspace-kept-files">
+            {keptFiles.map((file) => (
+              <li key={file.location}>
+                {file.path}: <span className="workspace-mono">{file.location}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       {snapshot?.exists && metadata && (
@@ -855,14 +856,6 @@ export function WorkspacePanel({
               onClick={() => void handleRelease()}
             >
               {catalogue.workspace.release}
-            </button>
-            <button
-              type="button"
-              className="workspace-button workspace-button-secondary"
-              disabled={busy || Boolean(metadata.lockGroupId)}
-              onClick={() => void handleCleanup()}
-            >
-              {catalogue.workspace.cleanup}
             </button>
             <button
               type="button"
@@ -1000,6 +993,7 @@ export function WorkspacePanel({
           repoSlug={repoSlug}
           repoId={repoId}
           defaultBranch={repository.defaultBranch}
+          lastBranch={metadata?.branch}
           branches={branches}
           branchesLoading={branchesLoading}
           branchesError={branchesError}

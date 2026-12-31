@@ -12,7 +12,6 @@ import {
   workspaceAppend,
   workspaceCheckin,
   workspaceCheckout,
-  workspaceCleanupMetadata,
   workspaceHeartbeat,
   workspaceLoad,
   workspaceReleaseLocks,
@@ -121,7 +120,7 @@ describe("typed workspace IPC wrappers", () => {
     });
   });
 
-  it("forwards local workspace load and metadata cleanup requests", async () => {
+  it("forwards local workspace load requests", async () => {
     await workspaceLoad({ workspaceRoot: "/tmp/ws" });
     expect(mockedInvoke).toHaveBeenLastCalledWith("workspace_load", {
       request: { workspaceRoot: "/tmp/ws" },
@@ -129,10 +128,6 @@ describe("typed workspace IPC wrappers", () => {
     await workspaceLoad({ workspaceRoot: "/tmp/ws", metadataOnly: true });
     expect(mockedInvoke).toHaveBeenLastCalledWith("workspace_load", {
       request: { workspaceRoot: "/tmp/ws", metadataOnly: true },
-    });
-    await workspaceCleanupMetadata({ workspaceRoot: "/tmp/ws" });
-    expect(mockedInvoke).toHaveBeenLastCalledWith("workspace_cleanup_metadata", {
-      request: { workspaceRoot: "/tmp/ws" },
     });
   });
 });

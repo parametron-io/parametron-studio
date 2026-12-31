@@ -3,7 +3,8 @@
 ## Status
 
 Accepted. The storage of the Working on list is replaced by
-[ADR 0027](0027-remembered-state-in-state-json.md).
+[ADR 0027](0027-remembered-state-in-state-json.md). **Check out again** was
+added with Studio #91.
 
 ## Context
 
@@ -43,6 +44,38 @@ while offline.
   read-only on disk immediately. After a repo-scope check-in, PDM clears the
   repo lock (PDM #107), Studio clears lock metadata for the workspace and sets
   working files read-only; explicit release also returns files to read-only.
+- **Check out again:** A check-in or a release gives the lock back, and the
+  files are read-only. **Check out** is on whenever the folder has no lock, also
+  when it was checked out before, and the dialog starts with the last branch.
+  One sentence says that the files are read-only and that **Check out** starts
+  the next change. **Clean up metadata** is removed from the screen: it made
+  Studio forget which version the files are, so the next checkout took old files
+  for changes. The record of the last checkout (`.parametron-workspace.json`)
+  now decides what happens to each file:
+
+  | File on this computer | Checkout does |
+  |---|---|
+  | not changed since the last checkout or check-in | takes the server's version, or removes the file when the branch does not have it |
+  | changed, new or deleted here, and the server's version is still the one it was based on | keeps it, it shows under **Local changes** |
+  | changed here, and the server has another version or deleted it | takes the server's state, and keeps the person's file outside the repository folder |
+  | deleted here, and the server has another version | takes the server's version |
+  | new here, and the server now has another file with that name | as in the third row |
+
+  - Without a record, or with the record of another repository, a file that
+    differs from the server is handled as in the third row. Files that the server
+    does not have stay and show as new.
+  - A file and a folder cannot have the same name. When the person's file or
+    folder is in the way of a file of the server, it is kept outside too.
+  - Kept files go to
+    `<workspaceFolder>/Kept files/<project>/<repo>/<UTC date and time>/`. Every
+    checkout has its own folder, so kept files never replace each other. The
+    screen names each file and where it is.
+- **A checkout that stops halfway:** All downloads are in the cache before the
+  first file in the folder changes, and the record is replaced last. Until then
+  `.parametron-checkout.json` holds what Studio wrote, removed and moved, so that
+  the next try, also of another branch, does not take that for changes of the
+  person. The lock is given back when a checkout stops, because PDM gives no
+  second lock, not even to the same person. If that fails, the next try does it.
 - **Working on:** Non-secret local entries are persisted in
   `localStorage` under `parametron-studio:working-on` keyed by
   server URL + username, storing project/repo slugs, branch, workspace path and
@@ -82,12 +115,15 @@ while offline.
   layout under `<workspaceFolder>/<project>/<repo>`, writable/read-only disk
   permissions, repo-scope check-in clearing locks and making files read-only,
   and release making files read-only.
+- Core tests cover every row of the table, with read-only files and with another
+  branch, and a checkout that stops while downloading or halfway and starts again.
 - Desktop Tauri test covers `workspace_checkout_repository`, `workspace_locks`,
   and `browse_branches` mapping and workspace path creation.
 - Frontend tests cover branch-only checkout dialog (existing and atomic new
   branch), Enter/double-click single request, lock holder+expiry and disabled
   double checkout, background heartbeat interval, offline preservation,
-  check-in/release read-only cleanup and Working on removal, and late responses
+  check-in/release read-only cleanup and Working on removal, checking out again
+  after a check-in and after a release, kept files, and late responses
   ignored after session/user/server changes.
 - Screenshots: checkout dialog, checked-out workspace/Working on, read-only
   files view, other-holder lock state, and offline state in dark/light themes

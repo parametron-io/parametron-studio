@@ -239,8 +239,8 @@ server:
   behavior; append locks uses PDM server-side dependency resolution.
 - Edit local files, refresh changes, append locks for new paths, then check in;
   presigned uploads and downloads remain entirely in Rust without bearer
-  leakage. Heartbeat, transfer, release, lease expiry, and metadata cleanup are
-  available from the same view.
+  leakage. Heartbeat and release are available from the same view. After a
+  check-in or a release, **Check out** starts the next change.
 - See [Workspace Flows](workspace-flows.md) for the full contract, error codes,
   fake-PDM coverage, and the opt-in real PDM test environment variables.
 

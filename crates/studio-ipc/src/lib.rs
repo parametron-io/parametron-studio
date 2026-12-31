@@ -1083,12 +1083,6 @@ pub struct WorkspaceLoadRequest {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WorkspaceCleanupRequest {
-    pub workspace_root: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct WorkspaceLockConflictIpc {
     pub path: String,
     pub owner_id: i64,
@@ -1169,7 +1163,17 @@ pub struct WorkspaceCheckoutResponse {
     pub metadata: WorkspaceMetadataIpc,
     pub files: Vec<WorkspaceMaterializedFileIpc>,
     pub local_conflicts: Vec<String>,
+    /// Files changed here that were moved out of the repository folder.
+    pub kept_files: Vec<WorkspaceKeptFileIpc>,
     pub workspace_path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceKeptFileIpc {
+    pub path: String,
+    /// Where the file is now.
+    pub location: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1321,12 +1325,6 @@ pub struct WorkspaceLoadResponse {
     /// Missing when the working files were not checked.
     pub changes: Option<Vec<WorkspaceChangeIpc>>,
     pub lock_state: Option<WorkspaceLockStateIpc>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkspaceCleanupResponse {
-    pub removed: bool,
 }
 
 // ---------------------------------------------------------------------------

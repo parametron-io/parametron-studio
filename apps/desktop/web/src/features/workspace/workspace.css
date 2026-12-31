@@ -228,6 +228,15 @@
   color: var(--warn);
 }
 
+.workspace-warning > p,
+.workspace-kept-files {
+  margin: 0;
+}
+
+.workspace-kept-files {
+  overflow-wrap: anywhere;
+}
+
 .workspace-empty {
   padding: 2rem;
   border: 1px dashed var(--line);
