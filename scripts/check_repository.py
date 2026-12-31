@@ -154,6 +154,7 @@ REQUIRED_FILES = (
     "docs/decisions/0024-project-teams-management-and-pr-notification-presentation.md",
     "docs/decisions/0025-brand-kit-icons-and-version-mismatch-warning.md",
     "docs/decisions/0029-connect-to-a-server-and-company-sign-in.md",
+    "docs/decisions/0030-first-server-setup-screens.md",
     "docs/development/cad-application-launch.md",
     "docs/development/notifications.md",
     "docs/development/future-viewers-and-approvals.md",

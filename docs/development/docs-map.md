@@ -58,6 +58,7 @@ design manifest live in `parametron-docs`:
 | Remembered state: Working on, last browser selection | [ADR 0027](../decisions/0027-remembered-state-in-state-json.md) |
 | Requests for the first setup of a server | [ADR 0028](../decisions/0028-first-server-setup-requests.md) |
 | Connect to a server, company on sign-in | [ADR 0029](../decisions/0029-connect-to-a-server-and-company-sign-in.md) |
+| Set up a new server | [ADR 0030](../decisions/0030-first-server-setup-screens.md) |
 | Phase closure audit checklist and validation evidence | [Phase Closure Audit](phase-closure-audit.md) |
 | Future 3D/Office/PDF viewer and PR approval extension boundaries | [Future Viewer and Approval Boundaries](future-viewers-and-approvals.md) |
 
