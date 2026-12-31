@@ -15,6 +15,7 @@ hex = { workspace = true }
 http-body = { workspace = true }
 percent-encoding = { workspace = true }
 reqwest = { workspace = true }
+rustls = { workspace = true }
 sha2 = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -22,6 +23,12 @@ thiserror = { workspace = true }
 time = { workspace = true }
 tokio = { workspace = true }
 toml_edit = { workspace = true }
+
+[target.'cfg(not(windows))'.dependencies]
+rustls-native-certs = "0.8"
+
+[target.'cfg(windows)'.dependencies]
+schannel = "0.1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3", features = ["crypto-rust", "sync-secret-service"] }
@@ -31,3 +38,7 @@ keyring = { version = "3", features = ["apple-native"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
+
+[dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["pem", "ring"] }
+rustls = { workspace = true, features = ["ring"] }

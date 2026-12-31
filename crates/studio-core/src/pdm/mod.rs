@@ -5,6 +5,8 @@ pub mod model;
 mod upload;
 
 #[cfg(test)]
+mod certificate_tests;
+#[cfg(test)]
 pub(crate) mod tests;
 #[cfg(test)]
 mod transfer_tests;

@@ -92,6 +92,10 @@ The default suite is hermetic with no external services:
   in [Workspace Flows](workspace-flows.md). Frontend tests cover workspace IPC
   wrappers and WorkspacePanel checkout/append/check-in/heartbeat/transfer/
   release/cleanup/error mapping/sign-in flows.
+- Certificate tests use local HTTPS servers and an authority that is made during the
+  test: every kind of connection is trusted with the authority, and refused without
+  it, with an expired certificate, or for another host. They never change the list
+  of the computer.
 - First-run/settings/sign-in hermetic tests: Rust settings round-trip/version/
   atomic write, damaged settings backup+defaults, one-time legacy migration,
   unwritable workspace folder, server URL validation, FreeCAD discovery

@@ -111,6 +111,24 @@ Secure-store behavior and fallback/error policy:
   there is no bootstrap command; one-time admin bootstrap remains outside
   normal Studio login through the PDM admin/operator flow.
 
+## Servers with a company certificate
+
+Studio trusts the certificate authorities that are installed on the computer. Install
+the certificate of the **authority**, not the one of the server, then start Studio
+again:
+
+- **Windows:** open the `.crt` file, "Install Certificate", and choose the store
+  "Trusted Root Certification Authorities". For many computers, use a group policy.
+- **macOS:** add the file to the "System" keychain in Keychain Access, open it there,
+  and set "Trust" to "Always Trust".
+- **Debian and Ubuntu:** copy it as a `.crt` file to
+  `/usr/local/share/ca-certificates/` and run `sudo update-ca-certificates`.
+- **Fedora and RHEL:** copy it to `/etc/pki/ca-trust/source/anchors/` and run
+  `sudo update-ca-trust`.
+
+The server certificate must name the host in its "Subject Alternative Name". See
+[ADR 0035](../decisions/0035-certificate-authorities-of-the-computer.md).
+
 ## PDM client usage
 
 `studio-core` exposes the typed PDM client used by Studio backend commands.
