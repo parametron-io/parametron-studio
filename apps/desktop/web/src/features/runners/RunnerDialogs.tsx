@@ -4,7 +4,7 @@ import { reportFrontendError } from "../../lib/diagnostics";
 import { errorMessageOf } from "../../lib/errors";
 import type { AuthConnectionRequest } from "../../lib/ipc";
 import { errorCodeOf, reportNetworkError } from "../../lib/requestStatus";
-import { defaultRunnerAddress, hasConnected } from "../../lib/runnerView";
+import { defaultRunnerAddress } from "../../lib/runnerView";
 import {
   runnerReconnect,
   runnerRemove,
@@ -150,8 +150,8 @@ export function RenewRunnerDialog({
   const addressRef = useRef<HTMLInputElement>(null);
   const [values, setValues] = useState<StartValues>(() => ({
     address: issued?.address ?? defaultRunnerAddress(connection.baseUrl),
-    // The server knows the setting only after the first connection.
-    allowCommands: issued && !hasConnected(runner) ? issued.allowCommands : runner.allowsCommands,
+    // Until the runner connects with the new command, the server has the setting from before.
+    allowCommands: issued && !runner.joinedAt ? issued.allowCommands : runner.allowsCommands,
   }));
   const [addressError, setAddressError] = useState<string>();
   const { busy, error, run } = useRequest("runner-reconnect", text.createFailed);

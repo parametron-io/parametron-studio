@@ -603,6 +603,36 @@ describe("runner", () => {
     expect(screen.getByText(/The runner that is connected now stops working/)).toBeInTheDocument();
   });
 
+  it.each([
+    ["on to off", true],
+    ["off to on", false],
+  ])("a second new command keeps the permission changed from %s", async (_name, before) => {
+    // The server clears the times for a new command, but not what the runner said before.
+    const renewed = runner("waiting", {
+      allowsCommands: before,
+      joinedAt: undefined,
+      lastHeartbeatAt: undefined,
+    });
+    server([runner("ready", { allowsCommands: before })]);
+    vi.mocked(runnerReconnect).mockResolvedValue({
+      runner: renewed,
+      command: COMMAND,
+      expiresAt: "",
+    });
+    await open(RUNNER);
+    click("New command");
+    const box = () => screen.getByRole<HTMLInputElement>("checkbox", { name: /Also run commands/ });
+    expect(box().checked).toBe(before);
+    fireEvent.click(box());
+    server([renewed]);
+    fireEvent.submit(box().closest("form")!);
+    await pass();
+    expect(vi.mocked(runnerReconnect).mock.lastCall?.[0].allowCommands).toBe(!before);
+    await pass(5 * 60_000);
+    click("Create a new command");
+    expect(box().checked).toBe(!before);
+  });
+
   it("does not know the permission of a runner that never connected", async () => {
     server([fresh("unknown")]);
     await open(RUNNER);
