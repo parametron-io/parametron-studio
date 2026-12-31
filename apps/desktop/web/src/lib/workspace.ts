@@ -87,10 +87,6 @@ export interface WorkspaceLoadRequest {
   metadataOnly?: boolean;
 }
 
-export interface WorkspaceCleanupRequest {
-  workspaceRoot: string;
-}
-
 export interface WorkspaceLockConflictIpc {
   path: string;
   ownerId: number;
@@ -155,10 +151,18 @@ export interface WorkspaceMaterializedFileIpc {
   bytesDownloaded: number;
 }
 
+export interface WorkspaceKeptFileIpc {
+  path: string;
+  /** Where the file is now. */
+  location: string;
+}
+
 export interface WorkspaceCheckoutResponse {
   metadata: WorkspaceMetadataIpc;
   files: WorkspaceMaterializedFileIpc[];
   localConflicts: string[];
+  /** Files changed here that were moved out of the repository folder. */
+  keptFiles: WorkspaceKeptFileIpc[];
   workspacePath?: string;
 }
 
@@ -226,10 +230,6 @@ export interface WorkspaceLoadResponse {
   lockState?: WorkspaceLockStateIpc;
 }
 
-export interface WorkspaceCleanupResponse {
-  removed: boolean;
-}
-
 export async function workspaceCheckout(
   request: WorkspaceCheckoutRequest,
 ): Promise<WorkspaceCheckoutResponse> {
@@ -282,10 +282,4 @@ export async function workspaceLoad(
   request: WorkspaceLoadRequest,
 ): Promise<WorkspaceLoadResponse> {
   return invoke<WorkspaceLoadResponse>("workspace_load", { request });
-}
-
-export async function workspaceCleanupMetadata(
-  request: WorkspaceCleanupRequest,
-): Promise<WorkspaceCleanupResponse> {
-  return invoke<WorkspaceCleanupResponse>("workspace_cleanup_metadata", { request });
 }

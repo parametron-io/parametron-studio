@@ -27,7 +27,6 @@ vi.mock("./lib/workspace", () => ({
   workspaceAppend: vi.fn(),
   workspaceCheckin: vi.fn(),
   workspaceCheckout: vi.fn(),
-  workspaceCleanupMetadata: vi.fn(),
   workspaceHeartbeat: vi.fn(),
   workspaceCheckoutRepository: vi.fn(),
   workspaceLocks: vi.fn(),

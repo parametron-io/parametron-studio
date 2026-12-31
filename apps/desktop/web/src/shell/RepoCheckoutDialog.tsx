@@ -14,6 +14,8 @@ export interface RepoCheckoutDialogProps {
   repoSlug: string;
   repoId: number;
   defaultBranch: string;
+  /** The branch that was checked out last in this folder. */
+  lastBranch?: string;
   branches: BrowseBranch[];
   branchesLoading: boolean;
   branchesError: string | null;
@@ -33,6 +35,7 @@ export function RepoCheckoutDialog({
   repoSlug,
   repoId,
   defaultBranch,
+  lastBranch,
   branches,
   branchesLoading,
   branchesError,
@@ -45,7 +48,10 @@ export function RepoCheckoutDialog({
   onCheckedOut,
 }: RepoCheckoutDialogProps) {
   const [mode, setMode] = useState<"existing" | "new">("existing");
-  const [selectedBranch, setSelectedBranch] = useState(defaultBranch);
+  const [chosenBranch, setChosenBranch] = useState(lastBranch || defaultBranch);
+  // The last branch may be gone from the server.
+  const selectedBranch =
+    branches.length === 0 || branches.some((item) => item.name === chosenBranch) ? chosenBranch : defaultBranch;
   const [newBranch, setNewBranch] = useState("");
   const [branchError, setBranchError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -132,8 +138,8 @@ export function RepoCheckoutDialog({
   const branchOptions =
     branches.length > 0
       ? branches.map((branch) => ({ value: branch.name, label: branch.name }))
-      : defaultBranch
-        ? [{ value: defaultBranch, label: defaultBranch }]
+      : selectedBranch
+        ? [{ value: selectedBranch, label: selectedBranch }]
         : [];
 
   return (
@@ -208,7 +214,7 @@ export function RepoCheckoutDialog({
               error={branchError ?? undefined}
               disabled={busy || branchesLoading}
               options={branchOptions}
-              onChange={(event) => setSelectedBranch(event.target.value)}
+              onChange={(event) => setChosenBranch(event.target.value)}
             />
           </>
         ) : (

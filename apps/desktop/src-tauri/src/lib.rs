@@ -68,14 +68,13 @@ use studio_ipc::{
     WorkItemReviewIpc, WorkItemsListRequest, WorkItemsListResponse, WorkingOnEntryIpc,
     WorkspaceAppendRequest, WorkspaceChangeIpc, WorkspaceCheckinRequest, WorkspaceCheckinResponse,
     WorkspaceCheckinResultIpc, WorkspaceCheckoutRequest, WorkspaceCheckoutResponse,
-    WorkspaceCleanupRequest, WorkspaceCleanupResponse, WorkspaceFileIpc, WorkspaceFileLockIpc,
-    WorkspaceHeartbeatRequest, WorkspaceHeartbeatResponse, WorkspaceHeartbeatResultIpc,
-    WorkspaceLoadRequest, WorkspaceLoadResponse, WorkspaceLockConflictIpc, WorkspaceLockHolderIpc,
-    WorkspaceLockReleaseResultIpc, WorkspaceLockStateIpc, WorkspaceLocksRequest,
-    WorkspaceLocksResponse, WorkspaceMaterializedFileIpc, WorkspaceMetadataIpc,
-    WorkspaceReleaseLocksRequest, WorkspaceReleaseResponse, WorkspaceRepositoryCheckoutRequest,
-    WorkspaceRepositoryLockIpc, WorkspaceTransferLockRequest, WorkspaceTransferResponse,
-    EVENT_CHANNEL,
+    WorkspaceFileIpc, WorkspaceFileLockIpc, WorkspaceHeartbeatRequest, WorkspaceHeartbeatResponse,
+    WorkspaceHeartbeatResultIpc, WorkspaceKeptFileIpc, WorkspaceLoadRequest, WorkspaceLoadResponse,
+    WorkspaceLockConflictIpc, WorkspaceLockHolderIpc, WorkspaceLockReleaseResultIpc,
+    WorkspaceLockStateIpc, WorkspaceLocksRequest, WorkspaceLocksResponse,
+    WorkspaceMaterializedFileIpc, WorkspaceMetadataIpc, WorkspaceReleaseLocksRequest,
+    WorkspaceReleaseResponse, WorkspaceRepositoryCheckoutRequest, WorkspaceRepositoryLockIpc,
+    WorkspaceTransferLockRequest, WorkspaceTransferResponse, EVENT_CHANNEL,
 };
 use tauri::Emitter;
 
@@ -1676,6 +1675,14 @@ fn map_workspace_checkout_outcome(
             })
             .collect(),
         local_conflicts: outcome.local_conflicts,
+        kept_files: outcome
+            .kept_files
+            .into_iter()
+            .map(|file| WorkspaceKeptFileIpc {
+                path: file.path,
+                location: file.location.to_string_lossy().to_string(),
+            })
+            .collect(),
         workspace_path,
     }
 }
@@ -1968,14 +1975,6 @@ fn workspace_load_impl(
     })
 }
 
-fn workspace_cleanup_impl(
-    request: WorkspaceCleanupRequest,
-) -> Result<WorkspaceCleanupResponse, IpcError> {
-    let root = resolve_workspace_root(&request.workspace_root)?;
-    let removed = Workspace::cleanup_metadata(&root).map_err(map_workspace_error)?;
-    Ok(WorkspaceCleanupResponse { removed })
-}
-
 #[tauri::command]
 async fn workspace_checkout(
     auth_state: tauri::State<'_, AuthState>,
@@ -2070,13 +2069,6 @@ async fn workspace_load(
                 "the workspace could not be checked",
             )
         })?
-}
-
-#[tauri::command]
-fn workspace_cleanup_metadata(
-    request: WorkspaceCleanupRequest,
-) -> Result<WorkspaceCleanupResponse, IpcError> {
-    workspace_cleanup_impl(request)
 }
 
 fn map_notification(notification: Notification) -> NotificationIpc {
@@ -3788,7 +3780,6 @@ pub fn run() {
             workspace_transfer_lock,
             workspace_release_locks,
             workspace_load,
-            workspace_cleanup_metadata,
             notifications_list,
             notifications_mark_read,
             notifications_stream_start,
@@ -4416,7 +4407,7 @@ mod tests {
     }
 
     #[test]
-    fn workspace_load_and_cleanup_reject_missing_or_active_metadata_safely() {
+    fn workspace_load_rejects_missing_metadata_and_relative_paths() {
         let root = std::env::temp_dir().join(format!(
             "parametron-studio-desktop-workspace-{}",
             std::process::id()
@@ -4444,18 +4435,6 @@ mod tests {
             relative.expect_err("relative").code,
             "workspace_path_must_be_absolute"
         );
-        let cleanup = workspace_cleanup_impl(WorkspaceCleanupRequest {
-            workspace_root: "relative/path".to_string(),
-        });
-        assert_eq!(
-            cleanup.expect_err("relative").code,
-            "workspace_path_must_be_absolute"
-        );
-
-        let root_cleanup = workspace_cleanup_impl(WorkspaceCleanupRequest {
-            workspace_root: root.to_string_lossy().to_string(),
-        });
-        assert!(!root_cleanup.expect("cleanup missing").removed);
         let _ = std::fs::remove_dir_all(&root);
     }
 

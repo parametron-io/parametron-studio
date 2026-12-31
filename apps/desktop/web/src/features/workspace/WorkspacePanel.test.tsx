@@ -16,7 +16,6 @@ vi.mock("../../lib/cad", () => ({
 vi.mock("../../lib/workspace", () => ({
   workspaceCheckoutRepository: vi.fn(),
   workspaceCheckin: vi.fn(),
-  workspaceCleanupMetadata: vi.fn(),
   workspaceHeartbeat: vi.fn(),
   workspaceLocks: vi.fn(),
   workspaceLoad: vi.fn(),
@@ -28,7 +27,6 @@ import { cadConfigGet, cadOpenWorkspaceFile } from "../../lib/cad";
 import {
   workspaceCheckin,
   workspaceCheckoutRepository,
-  workspaceCleanupMetadata,
   workspaceHeartbeat,
   workspaceLocks,
   workspaceLoad,
@@ -45,7 +43,6 @@ const mockedCadConfigGet = vi.mocked(cadConfigGet);
 const mockedCadOpen = vi.mocked(cadOpenWorkspaceFile);
 const mockedCheckout = vi.mocked(workspaceCheckoutRepository);
 const mockedCheckin = vi.mocked(workspaceCheckin);
-const mockedCleanup = vi.mocked(workspaceCleanupMetadata);
 const mockedHeartbeat = vi.mocked(workspaceHeartbeat);
 const mockedLocks = vi.mocked(workspaceLocks);
 const mockedLoad = vi.mocked(workspaceLoad);
@@ -154,6 +151,7 @@ function checkoutResponse(branch = "main"): WorkspaceCheckoutResponse {
       },
     ],
     localConflicts: [],
+    keptFiles: [],
     workspacePath,
   };
 }
@@ -223,7 +221,6 @@ describe("WorkspacePanel repository checkout and locks", () => {
       metadata: readonlyMetadata,
       result: { repoId: 7, lockGroupId: "group-1", releasedPaths: ["*"] },
     });
-    mockedCleanup.mockResolvedValue({ removed: true });
     mockedCadConfigGet.mockResolvedValue({ version: 1, applications: [] });
     mockedCadOpen.mockResolvedValue({
       applicationId: "freecad",
@@ -370,6 +367,71 @@ describe("WorkspacePanel repository checkout and locks", () => {
     expect(screen.queryByText("writable")).not.toBeInTheDocument();
     expect(screen.getAllByText("read-only").length).toBeGreaterThanOrEqual(2);
     expect(screen.getByRole("button", { name: "Check in" })).toBeDisabled();
+  });
+
+  it.each(["Check in", "Release"])("can check out again after: %s", async (action) => {
+    const onBranch = (from: WorkspaceMetadataIpc) => ({ ...from, branch: "feature-x" });
+    let current: WorkspaceLoadResponse = { ...loadedResponse, metadata: onBranch(metadata) };
+    mockedLoad.mockImplementation(async () => current);
+    const giveBackLock = async <T extends { metadata: WorkspaceMetadataIpc }>(answer: T): Promise<T> => {
+      current = { ...loadedResponse, metadata: onBranch(readonlyMetadata), lockState: undefined };
+      return { ...answer, metadata: onBranch(readonlyMetadata) };
+    };
+    const sentence = "The files are read-only now. Check out starts the next change.";
+    const checkin = await workspaceCheckin({ connection, workspaceRoot: workspacePath });
+    const release = await workspaceReleaseLocks({ connection, workspaceRoot: workspacePath });
+    mockedCheckin.mockImplementation(() => giveBackLock(checkin));
+    mockedRelease.mockImplementation(() => giveBackLock(release));
+    renderPanel();
+
+    // With a lock.
+    expect(await screen.findByRole("button", { name: "Checked out" })).toBeDisabled();
+    expect(screen.queryByText(sentence)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clean up metadata" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: action }));
+    if (action === "Check in") {
+      const checkinDialog = await screen.findByRole("dialog", { name: "Check in changes" });
+      fireEvent.click(within(checkinDialog).getByRole("button", { name: "Check in" }));
+    }
+
+    // Without one.
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Check out" })).toBeEnabled());
+    expect(screen.queryByRole("button", { name: "Clean up metadata" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Check out" }));
+    const dialog = await screen.findByRole("dialog", { name: "Check out repository" });
+    await waitFor(() => expect(within(dialog).getByLabelText("Branch")).toBeEnabled());
+    expect(within(dialog).getByLabelText("Branch")).toHaveValue("feature-x");
+
+    // The checkout works in the folder: do not look at the files meanwhile.
+    await act(async () => undefined);
+    mockedLoad.mockClear();
+    fireEvent.focus(window);
+    expect(mockedLoad).not.toHaveBeenCalled();
+
+    const location = `${folder}/Kept files/alpha/part/2026-12-31 14-05-09/parts/a.FCStd`;
+    mockedCheckout.mockImplementation(async (request) => {
+      current = { ...loadedResponse, metadata: onBranch(metadata) };
+      return { ...checkoutResponse(request.branch), keptFiles: [{ path: "parts/a.FCStd", location }] };
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Check out" }));
+    expect(await screen.findByText(location)).toBeInTheDocument();
+    expect(mockedCheckout).toHaveBeenCalledWith(expect.objectContaining({ branch: "feature-x", createBranch: false }));
+    expect(screen.getByText(/The files of this computer were kept here/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Checked out" })).toBeDisabled();
+    expect(screen.queryByText(sentence)).not.toBeInTheDocument();
+  });
+
+  it("selects the default branch when the last one is gone from the server", async () => {
+    mockedLoad.mockResolvedValue({ ...loadedResponse, metadata: { ...readonlyMetadata, branch: "gone" } });
+    renderPanel();
+    expect(await screen.findByText("Checked out repository")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Check out" }));
+    const dialog = await screen.findByRole("dialog", { name: "Check out repository" });
+    await waitFor(() => expect(within(dialog).getByLabelText("Branch")).toHaveValue("main"));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Check out" }));
+    await waitFor(() => expect(mockedCheckout).toHaveBeenCalledWith(expect.objectContaining({ branch: "main" })));
   });
 
   it("releases locks, clears Working on, and disables server actions when offline preserves local work", async () => {

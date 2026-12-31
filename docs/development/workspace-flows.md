@@ -36,10 +36,36 @@ WorkspaceService::append(root, paths, partial)
   SHA-256/size, fsync, and atomic rename. Presigned URLs are used transiently
   in Rust only. A URL that storage refuses because it is too old is replaced
   once; see [ADR 0034](../decisions/0034-long-check-ins-and-checkouts.md).
-- Existing local files are never silently overwritten: identical content is
+- `checkout` is for the file and dependency scopes and an unused folder. Existing
+  local files are never silently overwritten: identical content is
   reused (`already_materialized`); different content is preserved
   (`preserved_modified`) and reported as `local_conflicts`.
 - Read-only files from partial/excluded states remain `writable=false`.
+
+## Check out a repository, also again
+
+```text
+WorkspaceService::checkout_repository(workspace_folder, project, repo, repo_id, request, labels)
+```
+
+This is what the Workspace tab uses. The folder may have been checked out before,
+but must not have a lock (`workspace_exists`).
+
+1. Give back the lock of an earlier checkout that stopped, if there is one.
+2. Ask PDM for the checkout and the lock.
+3. Compare every file with the record of the last checkout and with the server.
+   [ADR 0018](../decisions/0018-repository-checkout-workspace-and-lock-state.md)
+   has the table.
+4. Download everything that is missing into the cache, and look at the folder
+   again.
+5. Write `.parametron-checkout.json`, move the person's files that must make room
+   to `Kept files`, remove and write files, and replace the record.
+6. Remove `.parametron-checkout.json`.
+
+When a step fails, the lock is given back, the record is still the old one, and
+the same checkout or one of another branch can be started. The error names files
+that were moved already (`CheckoutStopped`, with the code of its cause), and
+`kept_files` of the next checkout names them again.
 
 ## Local changes, uploads, and check-in
 
@@ -82,21 +108,23 @@ WorkspaceService::check_in(root, WorkspaceCheckinOptions { idempotency_key? })
   metadata, and preserves working files.
 - `Workspace::cleanup_metadata(root)` removes safe metadata only when no lock
   group is active (`active_lock_group` otherwise); working files are preserved.
-  Stale metadata temp files older than the cache temp age are cleaned.
+  Stale metadata temp files older than the cache temp age are cleaned. Studio's
+  screens do not use it.
 
 ## UI usage
 
-Open **Workspace flows** in the Studio desktop navigation:
+Open the **Workspace** tab of a repository:
 
-1. Enter the workspace folder (starts with the work folder from Settings), choose a
-   project/repository, branch, lock scope, paths, and optional partial checkout;
-   click **Checkout**.
-2. Edit files in the local working folder (outside Studio, e.g. with a CAD/editor
-   application). **Refresh changes** shows detected add/modify/delete changes.
-3. Use **Append locks** for newly needed paths, **Heartbeat locks** to extend
-   leases, **Transfer lock** with a lock id + target username, **Check in** to
-   upload and commit changes, **Release locks** to drop the group, and **Clean up
-   metadata** after release.
+1. Click **Check out**, choose a branch or enter the name of a new one, and
+   confirm. The files go to `<workspace folder>/<project>/<repository>`, and the
+   whole repository is locked for you.
+2. Edit the files outside Studio, e.g. with FreeCAD. **Local changes** shows what
+   was added, modified and deleted.
+3. **Check in** uploads the changes and gives the lock back. **Release** gives it
+   back without a check-in. The files are read-only after both.
+4. Click **Check out** again to start the next change from what is on the server.
+   When a file you changed is not based on the server's version any more, the
+   screen says where your file was kept.
 
 ## Verification
 
