@@ -5,7 +5,8 @@
 Accepted. Settings storage is replaced by
 [ADR 0026](0026-local-settings-in-settings-toml.md). The server question and the
 sign-in screen are replaced by
-[ADR 0029](0029-connect-to-a-server-and-company-sign-in.md).
+[ADR 0029](0029-connect-to-a-server-and-company-sign-in.md). The first-run page is
+replaced by [ADR 0031](0031-set-up-this-computer.md).
 
 ## Context
 

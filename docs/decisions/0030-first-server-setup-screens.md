@@ -35,7 +35,8 @@ parametron-io/parametron-pdm#122.
 
 - The limits of the server are also checked in Studio, so most mistakes show
   before anything is sent. The server still decides.
-- After the setup the old work folder page opens until #62 replaces it.
+- After the setup, "Set up this computer" opens on a computer without a work
+  folder. See [ADR 0031](0031-set-up-this-computer.md).
 
 ## Verification
 

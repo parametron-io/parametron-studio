@@ -101,6 +101,18 @@ describe("ProjectsPage", () => {
     expect(screen.getByText("No project matches")).toBeInTheDocument();
   });
 
+  it("reports an empty list only after the server answered", async () => {
+    const pending = deferred<{ projects: BrowseProject[] }>();
+    mockedBrowseProjects.mockReturnValueOnce(pending.promise);
+    const onEmptyChange = vi.fn();
+    const page = renderPage({ onEmptyChange });
+    expect(onEmptyChange).not.toHaveBeenCalledWith(true);
+    pending.resolve({ projects: [archived] });
+    await waitFor(() => expect(onEmptyChange).toHaveBeenLastCalledWith(true));
+    page.unmount();
+    expect(onEmptyChange).toHaveBeenLastCalledWith(false);
+  });
+
   it("covers loading, empty, error, offline states and empty-state New project", async () => {
     const pending = deferred<{ projects: BrowseProject[] }>();
     mockedBrowseProjects.mockReturnValueOnce(pending.promise);
@@ -110,7 +122,8 @@ describe("ProjectsPage", () => {
 
     mockedBrowseProjects.mockResolvedValueOnce({ projects: [] });
     const second = renderPage();
-    expect(await screen.findByText("No projects available")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Create a project" })).toBeVisible();
+    expect(screen.queryByLabelText("Find a project")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "New project" }));
     expect(await screen.findByRole("heading", { name: "New project" })).toBeVisible();
     second.unmount();

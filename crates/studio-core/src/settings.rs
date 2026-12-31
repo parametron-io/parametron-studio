@@ -293,12 +293,8 @@ pub fn validate_workspace_folder(
             return Err(SettingsError::WorkspaceFolderNotDirectory);
         }
     } else if create {
-        fs::create_dir_all(&path).map_err(|error| match error.kind() {
-            std::io::ErrorKind::PermissionDenied
-            | std::io::ErrorKind::ReadOnlyFilesystem
-            | std::io::ErrorKind::AlreadyExists => SettingsError::WorkspaceFolderUnwritable,
-            _ => io_error("create workspace folder", error),
-        })?;
+        // Any other reason, such as a missing drive, is a problem of the folder too.
+        fs::create_dir_all(&path).map_err(|_| SettingsError::WorkspaceFolderUnwritable)?;
     } else {
         return Ok(path);
     }

@@ -70,6 +70,11 @@ export async function settingsMigrateLegacy(
   return invoke<SettingsMigrateLegacyResponse>("settings_migrate_legacy", { request });
 }
 
+/** Create and check a work folder without saving it, for a read-only settings file. */
+export async function settingsPrepareWorkspaceFolder(folder: string): Promise<void> {
+  return invoke<void>("settings_prepare_workspace_folder", { folder });
+}
+
 export async function settingsDiscoverFreecad(): Promise<FreecadDiscoverResponse> {
   return invoke<FreecadDiscoverResponse>("settings_discover_freecad");
 }

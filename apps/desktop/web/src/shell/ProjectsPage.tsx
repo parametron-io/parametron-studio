@@ -16,6 +16,8 @@ export interface ProjectsPageProps {
   authError?: string | null;
   onOpenProject: (project: BrowseProject) => void;
   onOpenSettings: () => void;
+  /** The page title says "No projects yet" when the list is loaded and empty. */
+  onEmptyChange?: (empty: boolean) => void;
 }
 
 function sortProjects(items: BrowseProject[]): BrowseProject[] {
@@ -31,9 +33,11 @@ export function ProjectsPage({
   authError = null,
   onOpenProject,
   onOpenSettings,
+  onEmptyChange,
 }: ProjectsPageProps) {
   const [projects, setProjects] = useState<BrowseProject[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [networkError, setNetworkError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -65,6 +69,7 @@ export function ProjectsPage({
     }
     let active = true;
     setLoading(true);
+    setLoaded(false);
     setError(null);
     setNetworkError(null);
     browseProjects({ connection, includeArchived: false })
@@ -73,6 +78,7 @@ export function ProjectsPage({
           return;
         }
         setProjects(sortProjects(response.projects));
+        setLoaded(true);
         setLoading(false);
       })
       .catch((listError: unknown) => {
@@ -116,12 +122,21 @@ export function ProjectsPage({
     const sorted = sortProjects(response.projects);
     if (mountedRef.current) {
       setProjects(sorted);
+      setLoaded(true);
       setLoading(false);
       setError(null);
       setNetworkError(null);
     }
     return sorted;
   };
+
+  const offline = !online || Boolean(networkError);
+  const loadedEmpty = authenticated && loaded && !offline && !error && projects.length === 0;
+
+  useEffect(() => {
+    onEmptyChange?.(loadedEmpty);
+    return () => onEmptyChange?.(false);
+  }, [loadedEmpty, onEmptyChange]);
 
   if (!authenticated) {
     return (
@@ -140,26 +155,26 @@ export function ProjectsPage({
   const filteredProjects = trimmedQuery
     ? projects.filter((project) => project.name.toLowerCase().includes(trimmedQuery))
     : projects;
-  const offline = !online || Boolean(networkError);
-  const loadedEmpty = !loading && !offline && !error && projects.length === 0;
 
   return (
     <section className="studio-page" aria-label={catalogue.projects.title}>
       {authError && <ErrorMessage message={authError} />}
-      <div className="studio-projects-toolbar">
-        <input
-          type="text"
-          className="ui-input studio-projects-filter"
-          aria-label={catalogue.projects.filterLabel}
-          placeholder={catalogue.projects.filterPlaceholder}
-          value={query}
-          disabled={offline}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-        {!loadedEmpty && !offline && (
-          <Button onClick={() => setCreateOpen(true)}>{catalogue.projects.newProject}</Button>
-        )}
-      </div>
+      {!loadedEmpty && (
+        <div className="studio-projects-toolbar">
+          <input
+            type="text"
+            className="ui-input studio-projects-filter"
+            aria-label={catalogue.projects.filterLabel}
+            placeholder={catalogue.projects.filterPlaceholder}
+            value={query}
+            disabled={offline}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          {!offline && (
+            <Button onClick={() => setCreateOpen(true)}>{catalogue.projects.newProject}</Button>
+          )}
+        </div>
+      )}
       {loading && (
         <p className="studio-status" role="status">
           {catalogue.projects.loading}
@@ -190,14 +205,11 @@ export function ProjectsPage({
           </div>
         </>
       )}
-      {!offline && loadedEmpty && (
-        <EmptyState
-          title={catalogue.projects.emptyTitle}
-          description={catalogue.projects.emptyDescription}
-          action={
-            <Button onClick={() => setCreateOpen(true)}>{catalogue.projects.newProject}</Button>
-          }
-        />
+      {loadedEmpty && (
+        <div className="studio-projects-none">
+          <h2>{catalogue.projects.noneCreateTitle}</h2>
+          <Button onClick={() => setCreateOpen(true)}>{catalogue.projects.newProject}</Button>
+        </div>
       )}
       {!offline && !error && projects.length > 0 && filteredProjects.length === 0 && (
         <EmptyState

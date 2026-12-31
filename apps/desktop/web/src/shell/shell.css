@@ -995,6 +995,72 @@ header + .studio-setup-row {
   padding: 0 18px;
 }
 
+.studio-computer-folder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 8px;
+}
+
+.studio-computer-folder .ui-field {
+  display: contents;
+}
+
+.studio-computer-folder :is(.ui-field-label, .ui-field-hint, .ui-field-error) {
+  grid-column: 1 / -1;
+}
+
+.studio-computer-folder .ui-input {
+  grid-area: 2 / 1;
+}
+
+.studio-computer-folder > .ui-button {
+  grid-area: 2 / 2;
+  align-self: center;
+}
+
+.studio-computer-cad {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.studio-computer-cad ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-computer-cad .studio-setup-row {
+  align-items: center;
+}
+
+.studio-auth-card .studio-computer-folder > .ui-button {
+  padding: 0 13px;
+}
+
+.studio-computer-cad .studio-setup-row p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.studio-computer-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--mint);
+}
+
+.studio-computer-dot-off {
+  border: 2px solid var(--muted);
+  background: none;
+}
+
+.studio-computer-cad .studio-computer-path {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
 .studio-auth-path-field {
   display: flex;
   align-items: flex-end;
@@ -1055,6 +1121,23 @@ header + .studio-setup-row {
   justify-content: flex-end;
   gap: 0.5rem;
   margin-bottom: 0.85rem;
+}
+
+.studio-projects-none {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.studio-projects-none h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
 }
 
 .studio-projects-filter {

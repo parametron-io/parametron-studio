@@ -35,6 +35,32 @@ export interface CadOpenWorkspaceFileResponse {
   pid: number;
 }
 
+/** Command of FreeCAD saved for this computer, or an empty string. */
+export function configuredFreecadPath(config: CadLaunchConfigIpc): string {
+  const application =
+    config.applications.find((candidate) => candidate.id.toLowerCase() === "freecad") ??
+    config.applications.find((candidate) =>
+      candidate.extensions.some(
+        (extension) => extension.trim().replace(/^\./, "").toLowerCase() === "fcstd",
+      ),
+    );
+  if (!application) {
+    return "";
+  }
+  const platforms = application.platforms;
+  const keys =
+    typeof navigator !== "undefined" && /win/i.test(navigator.platform)
+      ? ["windows", "default"]
+      : ["linux", "macos", "default"];
+  for (const key of keys) {
+    if (platforms[key]?.command) {
+      return platforms[key].command;
+    }
+  }
+  const first = Object.values(platforms).find((command) => command.command);
+  return first?.command ?? "";
+}
+
 export async function cadConfigGet(): Promise<CadLaunchConfigIpc> {
   return invoke<CadLaunchConfigIpc>("cad_config_get");
 }

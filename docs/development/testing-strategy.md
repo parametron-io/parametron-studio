@@ -93,8 +93,9 @@ The default suite is hermetic with no external services:
   unwritable workspace folder, server URL validation, FreeCAD discovery
   (Linux PATH/Windows Program Files/not found), CAD config FreeCAD update
   preserving other applications/platforms, and Tauri settings command wiring;
-  frontend tests cover first-run setup (FreeCAD not found+skip, damaged warning,
-  browse), localStorage migration once, unwritable folder/credential-store/
+  frontend tests cover "Set up this computer" (FreeCAD saved, found, not found,
+  chosen and refused, a folder that cannot be written, a read-only settings file
+  without a work folder), the damaged warning, localStorage migration once, unwritable folder/credential-store/
   wrong-password/unreachable/certificate messages, server-problem status
   recovery, same-page session-expiry return with preserved draft text, Projects
   reset on server/user change, keyed shell reset/manual logout removal,

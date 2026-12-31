@@ -59,7 +59,7 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
   notifications unread badge, Settings
   (connection/work folder/FreeCAD/diagnostics), and profile Dialog (user, theme, sign out).
   ProjectsPage lists visible projects with name/visibility and name filter,
-  explicit loading/empty/error/offline states, and a New project Dialog using
+  explicit loading/"No projects yet"/error/offline states, and a New project Dialog using
   the typed `create_project` command; see ADR 0016.
   ProjectPage lists non-config, non-archived repositories with identifier,
   visibility, and default branch, adds New repository through the typed
