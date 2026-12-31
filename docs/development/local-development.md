@@ -377,6 +377,28 @@ production frontend distribution. The Rust shell registers typed commands
 typed `studio://event` events through `studio-ipc`; long-lived credentials
 never cross IPC (see ADR 0003/0012).
 
+### Test build with the browser functions
+
+A released Studio has no browser shortcuts (F5, Ctrl+R, Ctrl+S; only Windows has them)
+and no right-click menu, except in text fields. A test build keeps both, so that a tester
+can attach the current screen to a report. The switch is the cargo feature `test-build`.
+It is off unless a build asks for it, also in `tauri dev`, and a release never uses it.
+
+On Windows, this makes a test build after the frontend dependencies are installed:
+
+```powershell
+cd apps\desktop
+web\node_modules\.bin\tauri.cmd build --no-bundle --features test-build
+```
+
+The program is `target\release\studio-desktop.exe` in the repository. The same command without
+`--features test-build` makes a build like a release, in the same place.
+
+**Save a screen:** press Ctrl+S and choose where the HTML file goes. It can contain
+everything on the screen and in its fields. Do not share one from the sign-in or setup
+screens, or while a runner command is shown: passwords, setup codes and join keys could
+be in it.
+
 ## Configuration and runtime data
 
 Studio is a desktop client, not a server. Non-secret local settings live in

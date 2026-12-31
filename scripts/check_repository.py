@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import re
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -185,6 +186,12 @@ REQUIRED_FILES = (
 
 LINK_PATTERN = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 FENCE_PATTERN = re.compile(r"^```", re.MULTILINE)
+RELEASE_FILES = (
+    ".github/workflows/release.yml",
+    "apps/desktop/src-tauri/tauri.conf.json",
+    "scripts/build_release.py",
+)
+TEST_BUILD_PATTERN = re.compile(r"test-build|--(all-)?features|[\"']-f[\"']|\"features\"")
 
 
 def main() -> int:
@@ -226,6 +233,17 @@ def main() -> int:
                 errors.append(
                     f"broken local link in {path.relative_to(ROOT)}: {target}"
                 )
+
+    # A release never has the browser functions of a test build.
+    for relative in RELEASE_FILES:
+        path = ROOT / relative
+        if path.is_file() and TEST_BUILD_PATTERN.search(path.read_text(encoding="utf-8")):
+            errors.append(f"{relative} must not turn on cargo features such as test-build")
+    manifest = tomllib.loads(
+        (ROOT / "apps/desktop/src-tauri/Cargo.toml").read_text(encoding="utf-8")
+    )
+    if manifest["features"].get("default"):
+        errors.append("apps/desktop/src-tauri/Cargo.toml must not have default features")
 
     if errors:
         for error in errors:
