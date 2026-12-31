@@ -12,6 +12,11 @@ workspace = true
 name = "studio_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+# Keeps the shortcuts and the right-click menu of the browser, for testers.
+# Never part of a release; scripts/check_repository.py checks that.
+test-build = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

@@ -3697,12 +3697,36 @@ fn diagnostics_export(
     diagnostics_export_impl(&state, request)
 }
 
+/// The configuration of the app. A test build keeps the browser shortcuts that
+/// `tauri.conf.json` turns off.
+fn app_context() -> tauri::Context {
+    let mut context = tauri::generate_context!();
+    if cfg!(feature = "test-build") {
+        for window in &mut context.config_mut().app.windows {
+            window.browser_accelerator_keys = true;
+        }
+    }
+    context
+}
+
+/// Tells the page that this is a test build, see `lib/browserMenu.ts`.
+fn mark_test_build(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    if !cfg!(feature = "test-build") {
+        return builder;
+    }
+    builder.plugin(
+        tauri::plugin::Builder::<tauri::Wry>::new("test-build")
+            .js_init_script("window.__PARAMETRON_TEST_BUILD__ = true;")
+            .build(),
+    )
+}
+
 /// Tauri desktop application entry point.
 pub fn run() {
     let diagnostics_state = DiagnosticsState::default();
     install_diagnostics_panic_hook(diagnostics_state.clone());
     read_trusted_authorities(diagnostics_state.clone());
-    if let Err(error) = tauri::Builder::default()
+    if let Err(error) = mark_test_build(tauri::Builder::default())
         .plugin(tauri_plugin_dialog::init())
         .manage(diagnostics_state)
         .manage(AuthState::os_keychain())
@@ -3811,7 +3835,7 @@ pub fn run() {
             );
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .run(app_context())
     {
         eprintln!("error while running Parametron Studio: {error}");
         std::process::exit(1);
@@ -3825,6 +3849,19 @@ mod tests {
     use std::net::TcpListener;
     use std::thread;
     use studio_core::InMemoryCredentialStore;
+
+    #[test]
+    fn browser_shortcuts_are_on_only_in_a_test_build() {
+        let context = app_context();
+        let windows = &context.config().app.windows;
+        assert!(!windows.is_empty());
+        for window in windows {
+            assert_eq!(
+                window.browser_accelerator_keys,
+                cfg!(feature = "test-build")
+            );
+        }
+    }
 
     fn start_server(
         mut responder: impl FnMut(&str, &str) -> (u16, String) + Send + 'static,

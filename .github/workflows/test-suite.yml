@@ -84,6 +84,8 @@ jobs:
           nix develop --command cargo fmt --check
           nix develop --command cargo clippy --workspace --all-targets -- -D warnings
           nix develop --command cargo test --workspace
+          nix develop --command cargo clippy --workspace --all-targets --features studio-desktop/test-build -- -D warnings
+          nix develop --command cargo test --workspace --features studio-desktop/test-build
           nix develop --command cargo build --workspace
 
       - name: Verify toolchain availability
@@ -158,3 +160,11 @@ jobs:
       - name: Run Clippy
         if: ${{ !cancelled() && steps.scope.outputs.run_tests == 'true' }}
         run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run Rust tests of a test build
+        if: ${{ !cancelled() && steps.scope.outputs.run_tests == 'true' }}
+        run: cargo test --workspace --no-fail-fast --features studio-desktop/test-build
+
+      - name: Run Clippy on a test build
+        if: ${{ !cancelled() && steps.scope.outputs.run_tests == 'true' }}
+        run: cargo clippy --workspace --all-targets --features studio-desktop/test-build -- -D warnings
