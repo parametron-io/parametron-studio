@@ -11,6 +11,8 @@ pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 pub const DEFAULT_TRANSFER_STALL_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long the answer may take after the last byte of an upload.
 pub const DEFAULT_UPLOAD_ANSWER_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+/// How long the server may work on a check-in or a merge before it answers.
+pub const DEFAULT_LONG_ANSWER_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 pub const DEFAULT_MAX_RETRIES: u32 = 1;
 pub const DEFAULT_RETRY_BASE_DELAY: Duration = Duration::from_millis(100);
 pub const MAX_RETRIES_LIMIT: u32 = 5;
@@ -65,6 +67,7 @@ pub struct PdmClientConfig {
     request_timeout: Duration,
     transfer_stall_timeout: Duration,
     upload_answer_timeout: Duration,
+    long_answer_timeout: Duration,
     user_agent: String,
     allow_insecure_http: bool,
     max_retries: u32,
@@ -79,6 +82,7 @@ impl fmt::Debug for PdmClientConfig {
             .field("request_timeout", &self.request_timeout)
             .field("transfer_stall_timeout", &self.transfer_stall_timeout)
             .field("upload_answer_timeout", &self.upload_answer_timeout)
+            .field("long_answer_timeout", &self.long_answer_timeout)
             .field("user_agent", &self.user_agent)
             .field("allow_insecure_http", &self.allow_insecure_http)
             .field("max_retries", &self.max_retries)
@@ -97,6 +101,7 @@ impl PdmClientConfig {
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
             transfer_stall_timeout: DEFAULT_TRANSFER_STALL_TIMEOUT,
             upload_answer_timeout: DEFAULT_UPLOAD_ANSWER_TIMEOUT,
+            long_answer_timeout: DEFAULT_LONG_ANSWER_TIMEOUT,
             user_agent: format!("parametron-studio/{}", crate::foundation_version()),
             allow_insecure_http: false,
             max_retries: DEFAULT_MAX_RETRIES,
@@ -136,6 +141,13 @@ impl PdmClientConfig {
     #[must_use]
     pub fn upload_answer_timeout(&self) -> Duration {
         self.upload_answer_timeout
+    }
+
+    /// Longest wait for the answer to a check-in or a merge, in place of
+    /// [`Self::request_timeout`].
+    #[must_use]
+    pub fn long_answer_timeout(&self) -> Duration {
+        self.long_answer_timeout
     }
 
     #[must_use]
@@ -197,6 +209,7 @@ pub struct PdmClientConfigBuilder {
     request_timeout: Duration,
     transfer_stall_timeout: Duration,
     upload_answer_timeout: Duration,
+    long_answer_timeout: Duration,
     user_agent: String,
     allow_insecure_http: bool,
     max_retries: u32,
@@ -229,6 +242,12 @@ impl PdmClientConfigBuilder {
     }
 
     #[must_use]
+    pub fn long_answer_timeout(mut self, timeout: Duration) -> Self {
+        self.long_answer_timeout = timeout;
+        self
+    }
+
+    #[must_use]
     pub fn user_agent(mut self, user_agent: impl Into<String>) -> Self {
         self.user_agent = user_agent.into();
         self
@@ -254,6 +273,7 @@ impl PdmClientConfigBuilder {
             || self.request_timeout.is_zero()
             || self.transfer_stall_timeout.is_zero()
             || self.upload_answer_timeout.is_zero()
+            || self.long_answer_timeout.is_zero()
         {
             return Err(ConfigError::InvalidTimeout);
         }
@@ -296,6 +316,7 @@ impl PdmClientConfigBuilder {
             request_timeout: self.request_timeout,
             transfer_stall_timeout: self.transfer_stall_timeout,
             upload_answer_timeout: self.upload_answer_timeout,
+            long_answer_timeout: self.long_answer_timeout,
             user_agent: self.user_agent,
             allow_insecure_http: self.allow_insecure_http,
             max_retries: self.max_retries,
@@ -317,6 +338,7 @@ mod tests {
         assert_eq!(config.request_timeout(), DEFAULT_REQUEST_TIMEOUT);
         assert_eq!(config.transfer_stall_timeout(), Duration::from_secs(60));
         assert_eq!(config.upload_answer_timeout(), Duration::from_secs(300));
+        assert_eq!(config.long_answer_timeout(), Duration::from_secs(300));
         assert_eq!(config.max_retries(), DEFAULT_MAX_RETRIES);
         assert!(!config.allow_insecure_http());
         assert!(config.user_agent().starts_with("parametron-studio/"));
@@ -383,6 +405,12 @@ mod tests {
         assert_eq!(
             PdmClientConfig::builder("https://example.test")
                 .upload_answer_timeout(Duration::ZERO)
+                .build(),
+            Err(ConfigError::InvalidTimeout)
+        );
+        assert_eq!(
+            PdmClientConfig::builder("https://example.test")
+                .long_answer_timeout(Duration::ZERO)
                 .build(),
             Err(ConfigError::InvalidTimeout)
         );

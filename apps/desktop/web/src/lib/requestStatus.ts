@@ -23,6 +23,7 @@ const NETWORK_ERROR_CODES = new Set([
   "certificate_verify_failed",
   "stream_closed",
   "presigned_transfer_failed",
+  "merge_result_unknown",
   ]);
 
 const SESSION_ERROR_CODES = new Set([

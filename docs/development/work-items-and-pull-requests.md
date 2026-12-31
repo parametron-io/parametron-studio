@@ -21,7 +21,9 @@ those rules and never exposes presigned URLs or tokens to the webview.
   `GET .../pull-requests/{number}`,
   `GET/POST .../pull-requests/{number}/reviews`,
   `POST .../pull-requests/{number}/release` (optional `resolution` source/target
-  after `merge_conflict`).
+  after `merge_conflict`). Without an answer, Studio reads the pull request and
+  reports its real state; see
+  [ADR 0034](../decisions/0034-long-check-ins-and-checkouts.md).
 
 ## Backend behavior (`WorkflowService`)
 

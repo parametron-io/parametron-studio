@@ -22,7 +22,8 @@ upload also held the whole file in memory twice.
   | No answer after the last byte of an upload | 5 minutes | `upload_answer_timeout` |
 
   The limits are in `PdmClientConfig`, so tests can use short ones. All other
-  requests keep the limit of the application.
+  requests keep the limit of the application, except the two in
+  [ADR 0034](0034-long-check-ins-and-checkouts.md).
 - **What "moves" means for an upload:** the network takes the next piece of 64 KiB.
   The last pieces may still wait in a buffer of the operating system when the
   5 minutes begin.
@@ -40,9 +41,8 @@ upload also held the whole file in memory twice.
 ## Consequences
 
 - A signed URL has a lifetime set by the server. It must not be over when a
-  transfer starts. A checkout gets the URLs of all files at once, so a checkout
-  that takes longer than this lifetime fails for the files that are left. The
-  next checkout uses the files that are already in the cache.
+  transfer starts. A checkout gets the URLs of all files at once; how it replaces
+  one that is too old is in [ADR 0034](0034-long-check-ins-and-checkouts.md).
 - An object that was uploaded before a check-in stopped stays on the server
   without a commit, as before.
 

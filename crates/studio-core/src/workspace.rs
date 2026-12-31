@@ -25,7 +25,7 @@ use crate::error::PdmError;
 use crate::pdm::model::{
     CheckinChange, CheckinRequest, CheckoutAppendRequest, CheckoutFile, CheckoutRequest,
     CheckoutResult, FileLock, LockConflict, LockHeartbeatRequest, LockHeartbeatResult,
-    LockReleaseResult, LockTransferRequest, ObjectUploadTargetRequest,
+    LockReleaseResult, LockTransferRequest, ObjectUploadTargetRequest, RepoFileQuery,
 };
 use crate::pdm::{FileUploadError, PdmClient};
 
@@ -71,6 +71,10 @@ pub enum WorkspaceError {
     InvalidIdempotencyKey,
     InvalidMessage,
     UploadTargetMismatch,
+    /// A new download URL is for other content than the checkout.
+    DownloadTargetMismatch {
+        path: String,
+    },
     LocalFileChanged {
         path: String,
     },
@@ -103,6 +107,7 @@ impl WorkspaceError {
             Self::InvalidIdempotencyKey => "invalid_idempotency_key",
             Self::InvalidMessage => "invalid_message",
             Self::UploadTargetMismatch => "upload_target_mismatch",
+            Self::DownloadTargetMismatch { .. } => "download_target_mismatch",
             Self::LocalFileChanged { .. } => "local_file_changed",
             Self::Io { .. } => "workspace_io_failed",
         }
@@ -149,6 +154,9 @@ impl fmt::Display for WorkspaceError {
             }
             Self::UploadTargetMismatch => {
                 f.write_str("upload target does not match the local object")
+            }
+            Self::DownloadTargetMismatch { path } => {
+                write!(f, "the new download target of {path} is for other content")
             }
             Self::LocalFileChanged { path } => {
                 write!(
@@ -1035,14 +1043,8 @@ impl WorkspaceService {
                 ..base
             });
         }
-        let download: CacheDownloadOutcome = self
-            .cache
-            .ensure_downloaded(
-                &self.client,
-                &expected_sha,
-                Some(expected_size),
-                &file.download_url,
-            )
+        let download = self
+            .download_checkout_file(&workspace.metadata, file)
             .await?;
         let files_root = workspace.files_root();
         let copy_target = target.clone();
@@ -1067,6 +1069,46 @@ impl WorkspaceService {
             bytes_downloaded: download.bytes_downloaded,
             ..base
         })
+    }
+
+    /// Load a file into the cache. A checkout gets all its URLs at the start, so
+    /// the last ones may be too old when their turn comes: when storage refuses
+    /// one, ask once for a new URL of the same path and commit.
+    async fn download_checkout_file(
+        &self,
+        metadata: &WorkspaceMetadata,
+        file: &CheckoutFile,
+    ) -> Result<CacheDownloadOutcome, WorkspaceError> {
+        let size = file.size_bytes.max(0) as u64;
+        let refused = match self
+            .cache
+            .ensure_downloaded(&self.client, &file.sha256, Some(size), &file.download_url)
+            .await
+        {
+            Err(CacheError::Download(error)) if error.status() == Some(403) => error,
+            result => return Ok(result?),
+        };
+        let commit = [&file.base_commit_sha, &metadata.base_commit_sha]
+            .into_iter()
+            .find(|commit| !commit.is_empty())
+            .ok_or(CacheError::Download(refused))?;
+        let query = RepoFileQuery {
+            branch: None,
+            commit: Some(commit.clone()),
+        };
+        let target = self
+            .client
+            .get_repository_file_download_target(metadata.repo_id, &file.path, &query)
+            .await?;
+        if target.sha256 != file.sha256 || target.size_bytes != file.size_bytes {
+            return Err(WorkspaceError::DownloadTargetMismatch {
+                path: file.path.clone(),
+            });
+        }
+        Ok(self
+            .cache
+            .ensure_downloaded(&self.client, &file.sha256, Some(size), &target.download_url)
+            .await?)
     }
 }
 
@@ -1918,9 +1960,14 @@ mod tests {
     }
 
     fn client(server: &FakeServer) -> PdmClient {
+        client_with(server, Duration::from_secs(2))
+    }
+
+    fn client_with(server: &FakeServer, answer_limit: Duration) -> PdmClient {
         let config = PdmClientConfig::builder(&server.base_url)
             .allow_insecure_http(true)
             .request_timeout(Duration::from_secs(2))
+            .long_answer_timeout(answer_limit)
             .retry_policy(0, Duration::from_millis(1))
             .build()
             .expect("config");
@@ -2457,10 +2504,193 @@ mod tests {
         assert!(!metadata_text.contains("upload_url"));
     }
 
+    const FRESH_TARGET: &str =
+        "/api/v1/repos/7/file-download?commit=base-commit-1&path=parts%2Fa.FCStd";
+
+    /// Check out the standard files while the first URL of `parts/a.FCStd` is
+    /// too old. A new URL is given for `new_content`, and storage answers it
+    /// with `fresh`.
+    async fn check_out_with_expired_url(
+        tag: &str,
+        new_content: &'static [u8],
+        fresh: FakeResponse,
+    ) -> (
+        TestDir,
+        FakeServer,
+        Result<WorkspaceCheckoutOutcome, WorkspaceError>,
+    ) {
+        let dir = TestDir::new(tag);
+        let server = FakeServer::start(move |request| {
+            match (request.method.as_str(), request.path.as_str()) {
+                ("POST", "/api/v1/repos/7/checkout") => {
+                    FakeResponse::json(200, standard_checkout_payload())
+                }
+                ("GET", FRESH_TARGET) => FakeResponse::json(
+                    200,
+                    json!({
+                        "repo_id": 7,
+                        "commit_sha": "base-commit-1",
+                        "path": "parts/a.FCStd",
+                        "sha256": sha(new_content),
+                        "size_bytes": new_content.len(),
+                        "binary": true,
+                        "download_url": "/api/v1/objects/a?signature=fresh-secret",
+                        "expires_at": "2099-01-01T00:00:00Z"
+                    }),
+                ),
+                ("GET", "/api/v1/objects/a?signature=secret") => {
+                    FakeResponse::text(403, "Request has expired")
+                }
+                ("GET", "/api/v1/objects/a?signature=fresh-secret") => fresh.clone(),
+                ("GET", "/api/v1/objects/bolt?signature=secret") => FakeResponse::text(200, "bolt"),
+                ("GET", "/api/v1/objects/readme?signature=secret") => {
+                    FakeResponse::text(200, "readme v1")
+                }
+                _ => FakeResponse::text(404, "not found"),
+            }
+        });
+        let result = service(&server, &dir.path)
+            .checkout(
+                dir.path.join("workspace"),
+                7,
+                checkout_request(&["parts/a.FCStd"], "dependencies", false),
+                WorkspaceLabels::default(),
+            )
+            .await;
+        (dir, server, result)
+    }
+
+    fn times_requested(server: &FakeServer, path: &str) -> usize {
+        let requests = server.requests();
+        requests
+            .iter()
+            .filter(|request| request.path == path)
+            .count()
+    }
+
+    fn assert_no_signed_url_kept(dir: &TestDir, error: Option<&WorkspaceError>) {
+        let metadata = fs::read_to_string(Workspace::metadata_path(&dir.path.join("workspace")))
+            .expect("metadata");
+        for text in [metadata, format!("{error:?}"), {
+            error.map(ToString::to_string).unwrap_or_default()
+        }] {
+            assert!(!text.contains("signature"), "{text}");
+            assert!(!text.contains("secret"), "{text}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_expired_download_url_is_replaced_once() {
+        let (dir, server, result) = check_out_with_expired_url(
+            "expired-url",
+            b"binary-a",
+            FakeResponse::text(200, "binary-a"),
+        )
+        .await;
+        let outcome = result.expect("checkout");
+        assert_eq!(outcome.files.len(), 3);
+        let file = dir.path.join("workspace/files/parts/a.FCStd");
+        assert_eq!(fs::read(file).expect("file"), b"binary-a");
+        assert_eq!(times_requested(&server, FRESH_TARGET), 1);
+        // The other files are not asked for or loaded again.
+        assert_eq!(server.requests().len(), 6);
+        assert_no_signed_url_kept(&dir, None);
+    }
+
+    #[tokio::test]
+    async fn a_second_refusal_stops_the_checkout() {
+        let (dir, server, result) = check_out_with_expired_url(
+            "refused-url",
+            b"binary-a",
+            FakeResponse::text(403, "Access denied"),
+        )
+        .await;
+        let error = result.expect_err("refused twice");
+        assert_eq!(error.code(), "presigned_transfer_failed");
+        assert_eq!(times_requested(&server, FRESH_TARGET), 1);
+        let fresh = "/api/v1/objects/a?signature=fresh-secret";
+        assert_eq!(times_requested(&server, fresh), 1);
+        assert!(!dir.path.join("workspace/files/parts/a.FCStd").exists());
+        assert_no_signed_url_kept(&dir, Some(&error));
+    }
+
+    #[tokio::test]
+    async fn a_new_url_for_other_content_stops_the_checkout() {
+        let (dir, server, result) = check_out_with_expired_url(
+            "other-content",
+            b"binary-b",
+            FakeResponse::text(200, "binary-b"),
+        )
+        .await;
+        let error = result.expect_err("other content");
+        assert_eq!(error.code(), "download_target_mismatch");
+        assert_eq!(times_requested(&server, FRESH_TARGET), 1);
+        let fresh = "/api/v1/objects/a?signature=fresh-secret";
+        assert_eq!(times_requested(&server, fresh), 0);
+        assert!(!dir.path.join("workspace/files/parts/a.FCStd").exists());
+        assert_no_signed_url_kept(&dir, Some(&error));
+    }
+
+    #[tokio::test]
+    async fn a_checkin_without_an_answer_keeps_its_idempotency_key() {
+        let mut answers = 0;
+        let (dir, server, result) = check_in_two_files_with(
+            "unanswered",
+            Duration::from_millis(300),
+            move |method, path, _| {
+                if (method, path) != ("POST", "/api/v1/repos/7/checkin") {
+                    return;
+                }
+                answers += 1;
+                if answers == 1 {
+                    std::thread::sleep(Duration::from_millis(600));
+                }
+            },
+        )
+        .await;
+        assert_eq!(result.expect_err("no answer").code(), "request_timeout");
+        let root = dir.path.join("workspace");
+        let pending = Workspace::load(&root)
+            .expect("load")
+            .metadata
+            .pending_checkin
+            .expect("pending");
+        let outcome = service(&server, &dir.path)
+            .check_in(&root, WorkspaceCheckinOptions::default())
+            .await
+            .expect("next try");
+        assert_eq!(outcome.result.commit_sha, "commit-2");
+        assert!(outcome.metadata.pending_checkin.is_none());
+        let keys: Vec<serde_json::Value> = server
+            .requests()
+            .iter()
+            .filter(|request| request.path.ends_with("/checkin"))
+            .map(|request| serde_json::from_str::<serde_json::Value>(&request.body).expect("json"))
+            .map(|body| body["idempotency_key"].clone())
+            .collect();
+        assert_eq!(
+            keys,
+            [pending.idempotency_key.clone(), pending.idempotency_key]
+        );
+    }
+
     /// Check in two edited files. `during` runs in the server on every request
     /// and may change the workspace while the check-in is under way.
     async fn check_in_two_files(
         tag: &str,
+        during: impl FnMut(&str, &str, &Path) + Send + 'static,
+    ) -> (
+        TestDir,
+        FakeServer,
+        Result<WorkspaceCheckinOutcome, WorkspaceError>,
+    ) {
+        check_in_two_files_with(tag, Duration::from_secs(2), during).await
+    }
+
+    /// Same, with a limit for the answer to the check-in.
+    async fn check_in_two_files_with(
+        tag: &str,
+        answer_limit: Duration,
         mut during: impl FnMut(&str, &str, &Path) + Send + 'static,
     ) -> (
         TestDir,
@@ -2510,7 +2740,10 @@ mod tests {
                 _ => FakeResponse::text(404, "not found"),
             }
         });
-        let service = service(&server, &dir.path);
+        let service = WorkspaceService::new(
+            client_with(&server, answer_limit),
+            ContentCache::with_root(dir.path.join("cache")).expect("cache"),
+        );
         service
             .checkout(
                 &workspace_root,

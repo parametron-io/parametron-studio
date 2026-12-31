@@ -1,5 +1,6 @@
 //! Time rules of uploads and downloads with signed URLs, against a local server
-//! that is slow, stands still, or refuses.
+//! that is slow, stands still, or refuses. Also the longer limit for the answer
+//! to a check-in and a merge.
 
 use std::collections::HashMap;
 use std::fs;
@@ -16,6 +17,8 @@ use crate::auth::static_token_provider;
 use crate::cache::ContentCache;
 use crate::config::PdmClientConfig;
 use crate::error::PdmError;
+use crate::pdm::model::{CheckinRequest, CheckoutRequest, ReleasePullRequestRequest};
+use crate::pdm::tests::{FakeResponse, FakeServer};
 use crate::pdm::{FileUploadError, PdmClient};
 
 const REQUEST_LIMIT: Duration = Duration::from_millis(300);
@@ -103,6 +106,7 @@ fn client(base_url: &str) -> PdmClient {
         .request_timeout(REQUEST_LIMIT)
         .transfer_stall_timeout(STALL_LIMIT)
         .upload_answer_timeout(ANSWER_LIMIT)
+        .long_answer_timeout(ANSWER_LIMIT)
         .build()
         .expect("config");
     PdmClient::new(config, static_token_provider("pdp_api_transfer")).expect("client")
@@ -398,6 +402,82 @@ fn peak_memory() -> u64 {
         .and_then(|value| value.parse().ok())
         .expect("KiB");
     kib * 1024
+}
+
+/// Answers every request after `delay`, as a server that works on it.
+fn slow_server(delay: Duration) -> FakeServer {
+    FakeServer::start(move |request| {
+        let body = if request.path.ends_with("/checkin") {
+            serde_json::json!({
+                "repo_id": 7, "branch": "main", "base_commit_sha": "base-1",
+                "commit_sha": "commit-2", "request_hash": "hash",
+                "idempotency_key": "key", "changed_paths": ["a.FCStd"]
+            })
+        } else {
+            serde_json::json!({
+                "id": 201, "repo_id": 7, "number": 5, "kind": "pr",
+                "title": "Brake fix", "state": "released"
+            })
+        };
+        FakeResponse::json(200, body).delayed(delay)
+    })
+}
+
+fn checkin_request() -> CheckinRequest {
+    CheckinRequest {
+        branch: Some("main".to_string()),
+        base_commit_sha: "base-1".to_string(),
+        idempotency_key: "key".to_string(),
+        changes: Vec::new(),
+        request_hash: None,
+        message: None,
+    }
+}
+
+#[tokio::test]
+async fn slow_answers_to_a_checkin_and_a_merge_are_waited_for() {
+    let server = slow_server(REQUEST_LIMIT * 3);
+    let client = client(&server.base_url);
+    let checkin = client.checkin(7, &checkin_request()).await;
+    assert_eq!(checkin.expect("slow check-in").commit_sha, "commit-2");
+    let merge = client
+        .release_pull_request(7, 5, &ReleasePullRequestRequest { resolution: None })
+        .await;
+    assert_eq!(merge.expect("slow merge").state, "released");
+}
+
+#[tokio::test]
+async fn a_checkin_without_an_answer_ends_at_its_own_limit() {
+    let server = slow_server(ANSWER_LIMIT * 2);
+    let started = Instant::now();
+    let error = client(&server.base_url)
+        .checkin(7, &checkin_request())
+        .await
+        .expect_err("no answer");
+    assert_eq!(error.code(), "request_timeout");
+    assert!(started.elapsed() >= ANSWER_LIMIT);
+    assert!(started.elapsed() < ANSWER_LIMIT * 2);
+    assert_eq!(server.requests().len(), 1);
+}
+
+#[tokio::test]
+async fn other_requests_keep_the_short_limit() {
+    let server = slow_server(REQUEST_LIMIT * 3);
+    let request = CheckoutRequest {
+        scope: None,
+        branch: None,
+        paths: Vec::new(),
+        partial: None,
+        create_branch: None,
+        start_point: None,
+    };
+    let started = Instant::now();
+    let error = client(&server.base_url)
+        .checkout(7, &request)
+        .await
+        .expect_err("short limit");
+    assert_eq!(error.code(), "request_timeout");
+    assert!(started.elapsed() < REQUEST_LIMIT * 3);
 }
 
 /// Run alone and optimized; see docs/development/testing-strategy.md.

@@ -161,6 +161,23 @@ impl PdmError {
         }
     }
 
+    /// True when the request may have reached the server, but no answer from PDM
+    /// came back: the limit was over, the connection broke, or a proxy answered.
+    #[must_use]
+    pub fn is_unanswered(&self) -> bool {
+        match self {
+            Self::Transport { kind, .. } => matches!(
+                kind,
+                TransportErrorKind::Timeout
+                    | TransportErrorKind::Protocol
+                    | TransportErrorKind::Other
+            ),
+            Self::InvalidResponse { .. } => true,
+            Self::UnexpectedStatus { status, .. } => *status >= 500,
+            _ => false,
+        }
+    }
+
     #[must_use]
     pub fn is_unauthorized(&self) -> bool {
         matches!(self, Self::Api { status: 401, .. })

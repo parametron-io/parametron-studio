@@ -676,6 +676,15 @@ export function PullRequestsTab({
           return;
         }
       }
+      if (view.code === "merge_unanswered" || view.code === "merge_in_progress") {
+        // The error tells the state of the pull request: show the same state.
+        setConflictDialogOpen(false);
+        setConflicts([]);
+        setActionError(view);
+        await refreshDetailSilently({ ...context, number: prNumber });
+        setListRefresh((value) => value + 1);
+        return;
+      }
       if (conflictDialogOpen || resolution) {
         setConflictError(view);
       } else {
@@ -816,6 +825,7 @@ export function PullRequestsTab({
                     </>
                   )}
                 </section>
+                {selected.state !== "open" && actionError && <PRErrorPanel error={actionError} />}
                 {selected.state === "open" && (
                   <section className="pr-actions" aria-label="Pull request review and merge">
                     <h3>Review and merge</h3>
