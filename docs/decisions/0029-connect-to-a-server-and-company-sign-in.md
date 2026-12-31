@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted. Replaces the server question of the first run and the "Change" form of
+Accepted. The setup of a new server is added by
+[ADR 0030](0030-first-server-setup-screens.md). Replaces the server question of the first run and the "Change" form of
 sign-in in [ADR 0015](0015-first-run-setup-settings-and-sign-in.md).
 
 ## Context
@@ -20,8 +21,7 @@ address without asking the server. The approved design is
   answer. Errors are chosen by code. A redirect counts as "not a Parametron
   server", because PDM never answers with one.
 - **Without encryption:** the permission is saved only for an `http://` address.
-- **A server that is not set up:** its address is saved. Studio says so and offers
-  another server until #61 adds the setup.
+- **A server that is not set up:** its address is saved and the setup opens.
 - **Company:** kept together with the address it came from, and shown only while
   that address is in use. When it cannot be asked, sign-in shows the host.
 - **Change of server:** clears the user name, the password and the open page.

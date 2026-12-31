@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from "react";
 
 import { errorMessageOf } from "../lib/errors";
 import type { AuthConnectionRequest } from "../lib/ipc";
-import { errorCodeOf, isCertificateError, isNetworkError } from "../lib/requestStatus";
-import { completeServerAddress, hostOf, isHttpAddress, isServerAddress } from "../lib/serverAddress";
+import { errorCodeOf } from "../lib/requestStatus";
+import { completeServerAddress, isHttpAddress, isServerAddress } from "../lib/serverAddress";
 import { setupStatus, type SetupStatusResponse } from "../lib/setup";
 import { Button, Input, catalogue } from "../ui";
 import { AuthCard, BusyLabel } from "./AuthCard";
+import { connectFailureNote } from "./connectFailure";
 
 export interface ServerChoice {
   serverUrl: string;
@@ -35,27 +36,13 @@ const WRONG_ADDRESS_CODES = new Set([
 ]);
 
 function failureOf(error: unknown, address: string): ConnectFailure {
-  const text = catalogue.connect;
-  const code = errorCodeOf(error);
-  const note = (title: string, message: string): ConnectFailure => ({
-    kind: "note",
-    title: title.replace("{host}", hostOf(address)),
-    message: message.replace("{host}", hostOf(address)),
-  });
-  if (WRONG_ADDRESS_CODES.has(code)) {
-    return { kind: "field", message: text.wrongAddress };
+  if (WRONG_ADDRESS_CODES.has(errorCodeOf(error))) {
+    return { kind: "field", message: catalogue.connect.wrongAddress };
   }
-  if (isCertificateError(error)) {
-    return note(text.certificateTitle, text.certificateText);
-  }
-  // A PDM server never answers with a redirect.
-  if (code === "not_a_pdm_server" || code === "redirect_rejected") {
-    return note(text.notPdmTitle, text.notPdmText);
-  }
-  if (isNetworkError(error)) {
-    return note(text.noAnswerTitle, text.noAnswerText);
-  }
-  return { kind: "note", message: errorMessageOf(error, catalogue.errors.defaultTitle) };
+  const note = connectFailureNote(error, address) ?? {
+    message: errorMessageOf(error, catalogue.errors.defaultTitle),
+  };
+  return { kind: "note", ...note };
 }
 
 export function ConnectScreen({

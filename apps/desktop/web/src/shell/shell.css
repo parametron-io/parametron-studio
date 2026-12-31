@@ -466,7 +466,7 @@
   display: block;
 }
 
-.studio-auth-card h1 {
+:is(.studio-auth-card, .studio-setup-form) h1 {
   margin: 0;
   font-size: 30px;
   font-weight: 600;
@@ -480,11 +480,11 @@
   font-size: 15px;
 }
 
-.studio-auth-card .ui-field {
+:is(.studio-auth-card, .studio-setup-form) .ui-field {
   gap: 5px;
 }
 
-.studio-auth-card .ui-field-label {
+:is(.studio-auth-card, .studio-setup-form) .ui-field-label {
   color: var(--ink);
   font-family: var(--font-sans);
   font-size: 14px;
@@ -492,31 +492,31 @@
   letter-spacing: normal;
 }
 
-.studio-auth-card .ui-input {
+:is(.studio-auth-card, .studio-setup-form) .ui-input {
   width: 100%;
   min-height: 42px;
   padding: 6px 10px;
   font-size: 15px;
 }
 
-.studio-auth-card .ui-field-hint,
-.studio-auth-card .ui-field-error {
+:is(.studio-auth-card, .studio-setup-form) .ui-field-hint,
+:is(.studio-auth-card, .studio-setup-form) .ui-field-error {
   font-size: 13px;
   font-weight: 400;
 }
 
-.studio-auth-card .ui-button {
+:is(.studio-auth-card, .studio-setup-form) .ui-button {
   min-height: 40px;
   padding: 0 18px;
   font-size: 14px;
   font-weight: 400;
 }
 
-.studio-auth-card .ui-button-primary {
+:is(.studio-auth-card, .studio-setup-form) .ui-button-primary {
   font-weight: 600;
 }
 
-.studio-auth-card :focus-visible {
+:is(.studio-auth-card, .studio-setup-form) :focus-visible {
   outline-offset: 1px;
 }
 
@@ -607,6 +607,392 @@
   .studio-auth-spinner {
     animation-duration: 4s;
   }
+}
+
+.studio-setup {
+  display: grid;
+  grid-template-columns: 264px minmax(0, 1fr);
+  height: 100vh;
+  overflow: hidden;
+  background: var(--void);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+/* Between "Back" and "Continue", so it covers neither. */
+.studio-setup ~ .toast-region {
+  right: auto;
+  bottom: 22px;
+  left: 50%;
+  width: auto;
+  transform: translateX(-50%);
+}
+
+.studio-setup-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  padding: 26px 22px;
+  overflow: auto;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.studio-setup-rail .studio-auth-brand {
+  margin: 0;
+}
+
+.studio-setup-rail ol {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-setup-rail li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  color: var(--muted);
+}
+
+.studio-setup-rail li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 34px;
+  left: 10px;
+  height: 24px;
+  border-left: 2px solid var(--line);
+}
+
+.studio-setup-rail i {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--line);
+  border-radius: 50%;
+}
+
+.studio-setup-rail .current {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.studio-setup-rail .current i {
+  border-color: var(--acid);
+  background: var(--acid);
+}
+
+.studio-setup-rail .done i {
+  border-color: var(--mint);
+}
+
+.studio-setup-rail .done i::after {
+  content: "";
+  width: 10px;
+  height: 5px;
+  border: solid var(--mint);
+  border-width: 0 0 2px 2px;
+  transform: rotate(-45deg) translate(1px, -1px);
+}
+
+.studio-setup-rail footer {
+  margin-top: auto;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.studio-setup-pane {
+  min-width: 0;
+  padding: 44px 40px 40px;
+  overflow: auto;
+}
+
+.studio-setup-form {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-width: 940px;
+  min-height: 100%;
+}
+
+.studio-setup-form .studio-auth-lead {
+  max-width: 58ch;
+}
+
+.studio-setup-form h1:focus,
+.studio-setup-form .studio-auth-notice:focus {
+  outline: none;
+}
+
+.studio-setup-form .ui-button {
+  min-height: 34px;
+  padding: 0 13px;
+}
+
+/* WebKitGTK draws its own grey list box without this. */
+.studio-setup-form .ui-select {
+  padding-right: 32px;
+  appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--ink) 50%),
+    linear-gradient(-45deg, transparent 50%, var(--ink) 50%);
+  background-position:
+    right 15px center,
+    right 10px center;
+  background-repeat: no-repeat;
+  background-size: 5px 5px;
+}
+
+.studio-setup-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 44px;
+  align-items: start;
+}
+
+.studio-setup-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.studio-setup-narrow {
+  max-width: 440px;
+}
+
+.studio-setup-form .studio-setup-code {
+  min-height: 62px;
+  padding: 8px 16px;
+  font-family: var(--font-mono);
+  font-size: 26px;
+  letter-spacing: 0.08em;
+}
+
+.studio-setup-label {
+  display: block;
+  margin-bottom: 5px;
+  font-weight: 500;
+}
+
+.studio-setup-text,
+.studio-setup-muted {
+  margin: 0;
+}
+
+.studio-setup-muted,
+.studio-setup-second {
+  color: var(--muted);
+}
+
+.studio-setup-second {
+  display: block;
+}
+
+.studio-setup code {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.studio-setup .studio-setup-command {
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--deep);
+  user-select: all;
+}
+
+.studio-setup-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.studio-setup-inline > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.studio-setup-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 26px 22px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--deep);
+  text-align: center;
+}
+
+.studio-setup-preview > strong {
+  max-width: 100%;
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+.studio-setup-preview > strong ~ span {
+  width: 100%;
+  height: 32px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--muted);
+  text-align: left;
+}
+
+.studio-setup-preview > span:last-child {
+  border: 0;
+  background: var(--acid);
+  color: var(--acid-ink);
+  font-weight: 600;
+  text-align: center;
+}
+
+.studio-setup-choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.studio-setup-choices legend {
+  padding: 0 0 10px;
+}
+
+.studio-setup-choices label {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  cursor: pointer;
+}
+
+.studio-setup-choices label:has(:checked) {
+  border-color: var(--mine);
+  box-shadow: inset 0 0 0 1px var(--mine);
+}
+
+.studio-setup-choices label:has(:focus-visible) {
+  outline: 2px solid var(--mint);
+}
+
+.studio-setup-choices svg {
+  width: 100%;
+  height: 58px;
+  fill: none;
+  color: var(--muted);
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.studio-setup-choices input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--mine);
+}
+
+.studio-setup-choices strong {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.studio-setup-box {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.studio-setup-box > header {
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--soft);
+}
+
+.studio-setup-box h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.studio-setup-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 16px;
+  border-top: 1px solid var(--soft);
+}
+
+.studio-setup-row:first-child,
+header + .studio-setup-row {
+  border-top: 0;
+}
+
+.studio-setup-row > span {
+  flex: none;
+  width: 130px;
+  color: var(--muted);
+}
+
+.studio-setup-row > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.studio-setup-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.studio-setup-check i {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--mint);
+}
+
+.studio-setup-check-error i {
+  background: var(--bad);
+}
+
+.studio-setup-check-not_configured i {
+  border: 2px solid var(--muted);
+  background: none;
+}
+
+.studio-setup-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 18px;
+  border-top: 1px solid var(--soft);
+}
+
+.studio-setup-form .studio-setup-actions .ui-button {
+  min-height: 40px;
+  padding: 0 18px;
 }
 
 .studio-auth-path-field {

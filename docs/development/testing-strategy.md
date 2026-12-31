@@ -127,8 +127,12 @@ The default suite is hermetic with no external services:
   errors.
 - Connect and sign-in hermetic tests: every result of the connect screen, `http://`
   permission, saving only after an answer, company with and without a logo, a
-  late answer of another server, a server that is not set up, focus after errors,
-  and the return after an expired session.
+  late answer of another server, focus after errors, and the return after an
+  expired session.
+- Server setup hermetic tests: every answer to the code and to "Finish setup",
+  two quick clicks, a lost connection, a locked password vault, Back and Change,
+  limits of each entry and of the logo, focus, and no code or password left in
+  the page, browser storage, history, settings or diagnostics.
 - Remembered state (`state.json`) hermetic tests: missing/deleted/damaged file,
   one-time move of the Working on list, failed move/read/write with a
   diagnostics record, write order, two users on one server, and a browser

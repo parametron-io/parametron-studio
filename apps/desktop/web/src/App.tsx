@@ -34,6 +34,7 @@ import {
   type StudioSettingsIpc,
 } from "./lib/settings";
 import { setupStatus, type SetupStatusResponse } from "./lib/setup";
+import type { SetupEntries } from "./lib/serverSetup";
 import { loadStudioState } from "./lib/studioState";
 import { showToast } from "./lib/toast";
 import {
@@ -61,7 +62,8 @@ import { ProjectPage } from "./shell/ProjectPage";
 import { ProjectsPage } from "./shell/ProjectsPage";
 import { RepositoryPage } from "./shell/RepositoryPage";
 import { SettingsView, type SettingsValues } from "./shell/SettingsView";
-import { ServerNotSetUpScreen, SignInScreen } from "./shell/SignInScreen";
+import { SetupScreen } from "./shell/SetupScreen";
+import { SignInScreen } from "./shell/SignInScreen";
 import { TopBar } from "./shell/TopBar";
 import {
   routeFromHistoryState,
@@ -161,6 +163,11 @@ export function App() {
   const [serverSetup, setServerSetup] = useState<{
     serverUrl: string;
     status: SetupStatusResponse;
+  } | null>(null);
+  // Typed before the user left the setup of this server.
+  const [setupEntries, setSetupEntries] = useState<{
+    serverUrl: string;
+    entries: SetupEntries;
   } | null>(null);
   const [diagnosticsBusy, setDiagnosticsBusy] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -958,6 +965,26 @@ export function App() {
     setChoosingServer(true);
   };
 
+  // Sign-in asks the server for its new company.
+  const leaveServerSetup = () => {
+    setServerSetup(null);
+    setSetupEntries(null);
+    setAuthError(null);
+    setAuthErrorCode("");
+  };
+
+  const finishServerSetup = (status: AuthStatusResponse) => {
+    if (connectionRef.current !== connection) {
+      return;
+    }
+    leaveServerSetup();
+    setAuth(status);
+    setAuthChecked(true);
+    setSuspendedShellKey(null);
+    setServerStatus("connected");
+    setSessionExpiredNotice(false);
+  };
+
   const submitLogin = async () => {
     setAuthBusy(true);
     setAuthError(null);
@@ -1112,7 +1139,22 @@ export function App() {
     }
     if (!authenticated || !shellKey) {
       if (setupOfServer?.state === "required") {
-        return <ServerNotSetUpScreen overlay={showShell} onUseAnotherServer={openConnect} />;
+        return (
+          <SetupScreen
+            key={connection.baseUrl}
+            connection={connection}
+            initialEntries={
+              setupEntries?.serverUrl === connection.baseUrl ? setupEntries.entries : undefined
+            }
+            overlay={showShell}
+            onBack={(entries) => {
+              setSetupEntries({ serverUrl: connection.baseUrl, entries });
+              openConnect();
+            }}
+            onSignedIn={finishServerSetup}
+            onGoToSignIn={leaveServerSetup}
+          />
+        );
       }
       return (
         <SignInScreen

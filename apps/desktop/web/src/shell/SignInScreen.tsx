@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from "react";
 
 import {
   isCertificateError,
+  isCredentialStoreError,
   isInvalidCredentialsError,
   isNetworkError,
 } from "../lib/requestStatus";
 import { hostOf } from "../lib/serverAddress";
 import type { SetupCompany } from "../lib/setup";
 import { Button, Input, catalogue } from "../ui";
-import { AuthCard, BusyLabel } from "./AuthCard";
+import { AuthCard, BusyLabel, CompanyMark } from "./AuthCard";
 
 export interface SignInScreenProps {
   serverUrl: string;
@@ -25,20 +26,6 @@ export interface SignInScreenProps {
   onPasswordChange: (value: string) => void;
   onSubmit: () => void;
   onUseAnotherServer: () => void;
-}
-
-function isCredentialStoreError(code: string): boolean {
-  return code === "credential_store_unavailable" || code === "credential_store_operation_failed";
-}
-
-function initialsOf(name: string): string {
-  return name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((word) => Array.from(word)[0] ?? "")
-    .join("")
-    .toUpperCase();
 }
 
 export function SignInScreen({
@@ -72,7 +59,7 @@ export function SignInScreen({
   }, [busy]);
 
   const errorText = (() => {
-    if (isCredentialStoreError(errorCode)) {
+    if (isCredentialStoreError({ code: errorCode })) {
       return text.credentialStoreUnavailable;
     }
     if (wrongPassword) {
@@ -107,11 +94,7 @@ export function SignInScreen({
   return (
     <AuthCard label={text.signIn} overlay={overlay} onSubmit={submit}>
       <div className="studio-auth-company">
-        {company && (
-          <span className="studio-auth-logo" aria-hidden="true">
-            {company.logo ? <img src={company.logo} alt="" /> : initialsOf(company.name)}
-          </span>
-        )}
+        {company && <CompanyMark name={company.name} logo={company.logo} />}
         <div>
           <h1>{company ? company.name : host}</h1>
           {company && <p>{host}</p>}
@@ -153,7 +136,7 @@ export function SignInScreen({
       {errorText && (
         <div className="studio-auth-notice studio-auth-notice-bad" role="alert">
           <span>{errorText}</span>
-          {isCredentialStoreError(errorCode) && errorMessage && (
+          {isCredentialStoreError({ code: errorCode }) && errorMessage && (
             <span className="studio-auth-hint">{errorMessage}</span>
           )}
         </div>
@@ -167,23 +150,6 @@ export function SignInScreen({
           {text.useAnotherServer}
         </Button>
       </div>
-    </AuthCard>
-  );
-}
-
-export interface ServerNotSetUpScreenProps {
-  overlay?: boolean;
-  onUseAnotherServer: () => void;
-}
-
-/** Shown until Studio can set up a new server itself (#61). */
-export function ServerNotSetUpScreen({ overlay, onUseAnotherServer }: ServerNotSetUpScreenProps) {
-  return (
-    <AuthCard label={catalogue.connect.notSetUp} overlay={overlay} onSubmit={onUseAnotherServer}>
-      <h1>{catalogue.connect.notSetUp}</h1>
-      <Button type="submit" autoFocus>
-        {catalogue.signIn.useAnotherServer}
-      </Button>
     </AuthCard>
   );
 }

@@ -60,6 +60,8 @@ vi.mock("./lib/studioState", async (importOriginal) => ({
 vi.mock("./lib/setup", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./lib/setup")>()),
   setupStatus: vi.fn(),
+  setupVerify: vi.fn(),
+  setupComplete: vi.fn(),
 }));
 
 vi.mock("./lib/projects", () => ({
@@ -120,7 +122,7 @@ vi.mock("./lib/settings", async (importOriginal) => {
 });
 
 import { App } from "./App";
-import { diagnosticsExport } from "./lib/diagnostics";
+import { diagnosticsExport, reportFrontendError } from "./lib/diagnostics";
 import { browseBranches, browseProjects, browseRepositories, browseTree, type BrowseProject, type BrowseRepository } from "./lib/browse";
 import { createProject } from "./lib/projects";
 import { createRepository } from "./lib/repositories";
@@ -139,7 +141,12 @@ import {
   type SettingsSaveRequest,
   type StudioSettingsIpc,
 } from "./lib/settings";
-import { setupStatus, type SetupStatusResponse } from "./lib/setup";
+import {
+  setupComplete,
+  setupStatus,
+  setupVerify,
+  type SetupStatusResponse,
+} from "./lib/setup";
 import { loadStudioState } from "./lib/studioState";
 import { STUDIO_SESSION_ERROR_EVENT } from "./lib/requestStatus";
 import { pdmHealth, studioVersion, type PdmHealthResponse } from "./lib/versions";
@@ -173,6 +180,8 @@ const mockedCadConfigGet = vi.mocked(cadConfigGet);
 const mockedStudioVersion = vi.mocked(studioVersion);
 const mockedPdmHealth = vi.mocked(pdmHealth);
 const mockedSetupStatus = vi.mocked(setupStatus);
+const mockedSetupVerify = vi.mocked(setupVerify);
+const mockedSetupComplete = vi.mocked(setupComplete);
 
 const defaultSettings: StudioSettingsIpc = {
   serverUrl: "http://127.0.0.1:8080",
@@ -1019,17 +1028,90 @@ describe("App shell and PDM connection/auth boundary", () => {
       expect(screen.getByLabelText("Username")).toHaveValue("");
     });
 
-    it("says that a server is not set up yet and lets the user choose another one", async () => {
-      render(<App />);
-      await screen.findByRole("form", { name: "Sign in" });
-      mockedSetupStatus.mockResolvedValue({ state: "required" });
-      await changeServer("new.example.test");
-      expect(
-        await screen.findByRole("heading", { name: "This server is not set up yet." }),
-      ).toBeVisible();
-      expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "Use another server" }));
-      expect(screen.getByLabelText("Server address")).toHaveValue("https://new.example.test");
+    describe("setup of a new server", () => {
+      const code = () => screen.findByLabelText("Setup code");
+      const next = () => fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+      const type = (label: string, value: string) =>
+        fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+      beforeEach(() => {
+        mockedSetupStatus.mockResolvedValue({ state: "required" });
+        mockedSetupVerify.mockResolvedValue({
+          database: "ok",
+          storage: "ok",
+          email: "not_configured",
+        });
+      });
+
+      it("signs the new administrator in and forgets code and password", async () => {
+        const signedIn = {
+          authenticated: true,
+          baseUrl: "http://127.0.0.1:8080",
+          user: alice,
+        };
+        mockedSetupComplete.mockResolvedValue(signedIn);
+        mockedAuthValidateSession.mockResolvedValue(signedIn);
+        const { container } = render(<App />);
+        fireEvent.change(await code(), { target: { value: "k7qf2m9x" } });
+        next();
+        fireEvent.change(await screen.findByLabelText("Company name"), {
+          target: { value: "Acme" },
+        });
+        next();
+        type("Username", "elif.kaya");
+        type("Email", "elif@acme.example");
+        type("Password", "example-pass");
+        type("Password again", "example-pass");
+        next();
+        fireEvent.click(screen.getByRole("radio", { name: /We are a team/ }));
+        next();
+        fireEvent.click(screen.getByRole("button", { name: "Finish setup" }));
+        expect(await screen.findByRole("heading", { name: "Projects" })).toBeVisible();
+
+        mockedSetupStatus.mockResolvedValue({ state: "done", company: { name: "Acme" } });
+        fireEvent.click(screen.getByRole("button", { name: /Profile/ }));
+        fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+        expect(await screen.findByRole("heading", { name: "Acme" })).toBeVisible();
+        expect(screen.getByLabelText("Password")).toHaveValue("");
+        const kept = JSON.stringify([
+          container.innerHTML,
+          { ...window.localStorage },
+          { ...window.sessionStorage },
+          window.history.state,
+          vi.mocked(reportFrontendError).mock.calls,
+          mockedSettingsSave.mock.calls,
+        ]);
+        expect(kept).not.toMatch(/example-pass|K7QF/i);
+      });
+
+      it("keeps the entries, but not the code, after a look at the server address", async () => {
+        render(<App />);
+        fireEvent.change(await code(), { target: { value: "k7qf2m9x" } });
+        next();
+        fireEvent.change(await screen.findByLabelText("Company name"), {
+          target: { value: "Acme" },
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Back" }));
+        fireEvent.click(screen.getByRole("button", { name: "Back" }));
+        expect(screen.getByLabelText("Server address")).toHaveValue("http://127.0.0.1:8080");
+        fireEvent.click(screen.getByRole("checkbox", { name: /Connect without encryption/ }));
+        fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+        expect(await code()).toHaveValue("");
+        fireEvent.change(await code(), { target: { value: "k7qf2m9x" } });
+        next();
+        expect(await screen.findByLabelText("Company name")).toHaveValue("Acme");
+      });
+
+      it("opens the sign-in of a server that someone else set up", async () => {
+        mockedSetupVerify.mockRejectedValue({ code: "setup_already_done", message: "" });
+        render(<App />);
+        fireEvent.change(await code(), { target: { value: "k7qf2m9x" } });
+        next();
+        mockedSetupStatus.mockResolvedValue({ state: "done", company: { name: "Other" } });
+        fireEvent.click(await screen.findByRole("button", { name: "Go to sign in" }));
+        expect(await screen.findByRole("heading", { name: "Other" })).toBeVisible();
+        expect(screen.getByLabelText("Username")).toHaveValue("");
+      });
     });
 
     it("keeps the old server when the new one does not answer", async () => {

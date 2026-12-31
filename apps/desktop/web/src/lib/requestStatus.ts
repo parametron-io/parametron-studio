@@ -71,6 +71,20 @@ export function isSignedOutError(error: unknown): boolean {
   return SIGNED_OUT_ERROR_CODES.has(errorCodeOf(error));
 }
 
+/** `details` of an error answer, empty without them. */
+export function detailsOf(error: unknown): Record<string, unknown> {
+  const details =
+    typeof error === "object" && error !== null ? (error as { details?: unknown }).details : null;
+  return typeof details === "object" && details !== null
+    ? (details as Record<string, unknown>)
+    : {};
+}
+
+export function isCredentialStoreError(error: unknown): boolean {
+  const code = errorCodeOf(error);
+  return code === "credential_store_unavailable" || code === "credential_store_operation_failed";
+}
+
 export function isInvalidCredentialsError(error: unknown): boolean {
   return errorCodeOf(error) === "invalid_credentials";
 }

@@ -94,6 +94,7 @@ REQUIRED_MARKERS = [
     ("apps/desktop/web/src/shell/FirstRunScreen.tsx", ["catalogue.setup", "settingsDiscoverFreecad", "pickDirectory", "pickFile"]),
     ("apps/desktop/web/src/shell/SignInScreen.tsx", ["catalogue.signIn", "credentialStoreUnavailable", "useAnotherServer", "focus()"]),
     ("apps/desktop/web/src/shell/ConnectScreen.tsx", ["catalogue.connect", "setupStatus", "errorMessageOf", "role=\"alert\"", "focus()"]),
+    ("apps/desktop/web/src/shell/SetupScreen.tsx", ["catalogue.serverSetup", "aria-current", "aria-labelledby", "role=\"alert\"", "focus()"]),
     ("apps/desktop/web/src/shell/ProjectsPage.tsx", ["catalogue.projects", "NewProjectDialog", "includeArchived: false"]),
     ("apps/desktop/web/src/shell/ProjectPage.tsx", ["catalogue.project", "NewRepositoryDialog", "isConfigRepo", "includeArchived: false"]),
     ("apps/desktop/web/src/shell/NewRepositoryDialog.tsx", ["catalogue.project", "createRepository", "refreshRepositories", "visibility_exceeds_project"]),
