@@ -19,9 +19,9 @@ use studio_core::{
     LegacySettings, MaterializeStatus, NotificationError, NotificationService,
     NotificationStreamEvent, NotificationStreamOptions, OsKeychainCredentialStore, PdmClientConfig,
     SecretString, SettingsError, SettingsLoad, SettingsUpdate, SetupError, SetupStatus, StateError,
-    StudioSettings, StudioState, ThemePreference, WorkflowError, WorkflowService, WorkingOnEntry,
-    Workspace, WorkspaceCheckinOptions, WorkspaceError, WorkspaceLabels, WorkspaceMetadata,
-    WorkspaceService,
+    StudioSettings, StudioState, ThemePreference, WorkflowError, WorkflowService,
+    WorkingFileMemory, WorkingOnEntry, Workspace, WorkspaceCheckinOptions, WorkspaceError,
+    WorkspaceLabels, WorkspaceMetadata, WorkspaceService,
 };
 use studio_ipc::{
     ApprovalSettingsGetRequest, ApprovalSettingsPRSummaryIpc, AttachmentDeleteRequest,
@@ -1732,23 +1732,33 @@ async fn workspace_release_locks_impl(
     })
 }
 
-fn workspace_load_impl(request: WorkspaceLoadRequest) -> Result<WorkspaceLoadResponse, IpcError> {
+fn workspace_load_impl(
+    memory: &WorkingFileMemory,
+    request: WorkspaceLoadRequest,
+) -> Result<WorkspaceLoadResponse, IpcError> {
     let root = resolve_workspace_root(&request.workspace_root)?;
     if !Workspace::metadata_exists(&root) {
         return Ok(WorkspaceLoadResponse {
             exists: false,
             metadata: None,
-            changes: Vec::new(),
+            changes: Some(Vec::new()),
             lock_state: None,
         });
     }
     let workspace = Workspace::load(&root).map_err(map_workspace_error)?;
-    let changes = workspace.detect_changes().map_err(map_workspace_error)?;
+    let changes = if request.metadata_only {
+        None
+    } else {
+        let changes = workspace
+            .detect_changes_remembered(memory)
+            .map_err(map_workspace_error)?;
+        Some(map_changes(&changes))
+    };
     let lock_state = workspace.lock_state().map_err(map_workspace_error)?;
     Ok(WorkspaceLoadResponse {
         exists: true,
         metadata: Some(map_workspace_metadata(workspace.metadata())),
-        changes: map_changes(&changes),
+        changes,
         lock_state: Some(WorkspaceLockStateIpc {
             has_lock_group: lock_state.has_lock_group,
             lock_group_id: lock_state.lock_group_id,
@@ -1846,8 +1856,20 @@ async fn workspace_release_locks(
 }
 
 #[tauri::command]
-fn workspace_load(request: WorkspaceLoadRequest) -> Result<WorkspaceLoadResponse, IpcError> {
-    workspace_load_impl(request)
+async fn workspace_load(
+    memory: tauri::State<'_, WorkingFileMemory>,
+    request: WorkspaceLoadRequest,
+) -> Result<WorkspaceLoadResponse, IpcError> {
+    let memory = memory.inner().clone();
+    // Reads whole working files, so never on the main or an async thread.
+    tauri::async_runtime::spawn_blocking(move || workspace_load_impl(&memory, request))
+        .await
+        .map_err(|_| {
+            IpcError::new(
+                "workspace_load_failed",
+                "the workspace could not be checked",
+            )
+        })?
 }
 
 #[tauri::command]
@@ -3460,6 +3482,7 @@ pub fn run() {
         .manage(diagnostics_state)
         .manage(AuthState::os_keychain())
         .manage(CacheState::open_default())
+        .manage(WorkingFileMemory::default())
         .manage(NotificationState::default())
         .manage(SettingsState::open_default())
         .manage(StateFileState::open_default())
@@ -4130,15 +4153,24 @@ mod tests {
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&root);
-        let missing = workspace_load_impl(WorkspaceLoadRequest {
-            workspace_root: root.to_string_lossy().to_string(),
-        })
+        let memory = WorkingFileMemory::default();
+        let missing = workspace_load_impl(
+            &memory,
+            WorkspaceLoadRequest {
+                workspace_root: root.to_string_lossy().to_string(),
+                metadata_only: false,
+            },
+        )
         .expect("missing load");
         assert!(!missing.exists);
 
-        let relative = workspace_load_impl(WorkspaceLoadRequest {
-            workspace_root: "relative/path".to_string(),
-        });
+        let relative = workspace_load_impl(
+            &memory,
+            WorkspaceLoadRequest {
+                workspace_root: "relative/path".to_string(),
+                metadata_only: false,
+            },
+        );
         assert_eq!(
             relative.expect_err("relative").code,
             "workspace_path_must_be_absolute"
@@ -4155,6 +4187,44 @@ mod tests {
             workspace_root: root.to_string_lossy().to_string(),
         });
         assert!(!root_cleanup.expect("cleanup missing").removed);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn workspace_load_answers_without_the_working_files_when_asked() {
+        let root = std::env::temp_dir().join(format!(
+            "parametron-studio-desktop-workspace-metadata-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("files")).expect("files");
+        std::fs::write(root.join("files/new.txt"), b"new").expect("new file");
+        std::fs::write(
+            root.join(".parametron-workspace.json"),
+            serde_json::json!({
+                "version": 1, "project_id": 1, "repo_id": 7, "branch": "main",
+                "base_commit_sha": "base", "lock_scope": "repo", "lock_group_id": "",
+                "partial": false, "files": []
+            })
+            .to_string(),
+        )
+        .expect("metadata");
+        let memory = WorkingFileMemory::default();
+        let load = |metadata_only| {
+            workspace_load_impl(
+                &memory,
+                WorkspaceLoadRequest {
+                    workspace_root: root.to_string_lossy().to_string(),
+                    metadata_only,
+                },
+            )
+            .expect("load")
+        };
+        let metadata = load(true);
+        assert!(metadata.exists);
+        assert!(metadata.metadata.is_some());
+        assert_eq!(metadata.changes, None);
+        assert_eq!(load(false).changes.expect("checked").len(), 1);
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -497,7 +497,16 @@ impl ContentCache {
     ) -> Result<CacheDownloadOutcome, CacheError> {
         validate_digest(digest)?;
         let _guard = self.lock_for(digest).lock_owned().await;
-        let repaired_corrupt = match self.lookup(digest, expected_size)? {
+        // Reads the whole cached file, so it runs away from the async threads.
+        let cache = self.clone();
+        let wanted = digest.to_string();
+        let found = tokio::task::spawn_blocking(move || cache.lookup(&wanted, expected_size))
+            .await
+            .map_err(|_| CacheError::Io {
+                operation: "read entry",
+                kind: std::io::ErrorKind::Other,
+            })??;
+        let repaired_corrupt = match found {
             CacheLookup::Hit(entry) => {
                 return Ok(CacheDownloadOutcome {
                     entry,

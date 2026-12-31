@@ -6,13 +6,14 @@
 //! remain separate, presigned URLs/tokens are never persisted, and local
 //! modified files are never silently overwritten.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -34,6 +35,9 @@ const METADATA_VERSION: u32 = 1;
 const LAYOUT_FILES_DIR: &str = "files";
 const LAYOUT_ROOT: &str = "root";
 const COPY_BUFFER_BYTES: usize = 64 * 1024;
+/// Two changes of a file can have the same change time when they are closer
+/// together than this. FAT has the coarsest clock: 2 seconds.
+const CHANGE_TIME_PRECISION: Duration = Duration::from_secs(2);
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Stable workspace error classification. Presigned URLs and raw credentials
@@ -429,6 +433,21 @@ impl Workspace {
         self.changes_against(&scan_working_files(&self.files_root())?)
     }
 
+    /// Same as [`Self::detect_changes`], but only files that changed since they
+    /// were remembered are read. For showing changes only: a check-in never
+    /// uses remembered values.
+    pub fn detect_changes_remembered(
+        &self,
+        memory: &WorkingFileMemory,
+    ) -> Result<Vec<WorkspaceChange>, WorkspaceError> {
+        let files_root = self.files_root();
+        let folder = memory.folder(&files_root);
+        // Held during the whole check: a second one for the same folder waits
+        // and then finds everything remembered.
+        let mut folder = folder.lock().unwrap_or_else(PoisonError::into_inner);
+        self.changes_against(&folder.scan(&files_root, &SystemTime::now, &hash_file)?)
+    }
+
     fn changes_against(
         &self,
         local: &BTreeMap<String, ScannedFile>,
@@ -675,7 +694,8 @@ impl WorkspaceService {
                     .unwrap_or_default(),
             });
         }
-        let local = scan_working_files(&workspace.files_root())?;
+        let files_root = workspace.files_root();
+        let local = run_blocking(move || scan_working_files(&files_root)).await?;
         let changes = workspace.changes_against(&local)?;
         if let Some(read_only) = changes.iter().find(|change| !change.writable) {
             return Err(WorkspaceError::ReadOnlyPath {
@@ -999,7 +1019,8 @@ impl WorkspaceService {
                     path: file.path.clone(),
                 });
             }
-            let (local_sha, local_size) = hash_file(&target)?;
+            let local_file = target.clone();
+            let (local_sha, local_size) = run_blocking(move || hash_file(&local_file)).await?;
             if local_sha == expected_sha && local_size as u64 == expected_size {
                 set_file_writable(&target, file.writable)?;
                 return Ok(WorkspaceMaterializedFile {
@@ -1023,13 +1044,21 @@ impl WorkspaceService {
                 &file.download_url,
             )
             .await?;
-        copy_cache_to_workspace(
-            workspace,
-            &file.path,
-            &download.entry.path,
-            &expected_sha,
-            expected_size,
-        )?;
+        let files_root = workspace.files_root();
+        let copy_target = target.clone();
+        let repo_path = file.path.clone();
+        let cache_file = download.entry.path.clone();
+        run_blocking(move || {
+            copy_cache_to_workspace(
+                &files_root,
+                &copy_target,
+                &repo_path,
+                &cache_file,
+                &expected_sha,
+                expected_size,
+            )
+        })
+        .await?;
         set_file_writable(&target, file.writable)?;
         Ok(WorkspaceMaterializedFile {
             status: MaterializeStatus::Materialized,
@@ -1481,7 +1510,130 @@ fn ensure_unchanged(
     }
 }
 
+/// Run work that reads whole files away from the async threads.
+async fn run_blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, WorkspaceError> + Send + 'static,
+) -> Result<T, WorkspaceError> {
+    match tokio::task::spawn_blocking(work).await {
+        Ok(result) => result,
+        Err(_) => Err(WorkspaceError::Io {
+            operation: "read workspace files",
+            kind: std::io::ErrorKind::Other,
+        }),
+    }
+}
+
+/// SHA-256 values of the working files Studio has already read, per folder.
+/// Kept in memory only.
+#[derive(Clone, Default)]
+pub struct WorkingFileMemory {
+    folders: Arc<Mutex<HashMap<PathBuf, Arc<Mutex<FolderMemory>>>>>,
+}
+
+impl WorkingFileMemory {
+    fn folder(&self, files_root: &Path) -> Arc<Mutex<FolderMemory>> {
+        self.folders
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(files_root.to_path_buf())
+            .or_default()
+            .clone()
+    }
+}
+
+/// Reads one file and gives its SHA-256 and size.
+type HashFile<'a> = dyn Fn(&Path) -> Result<(String, i64), WorkspaceError> + 'a;
+
+#[derive(Default)]
+struct FolderMemory {
+    files: BTreeMap<String, RememberedFile>,
+}
+
+struct RememberedFile {
+    file: ScannedFile,
+    /// When this stamp was seen for the first time.
+    first_seen: SystemTime,
+    /// The moment before the file was read.
+    read_at: SystemTime,
+}
+
+impl RememberedFile {
+    /// Whether a later change must have another stamp. The first time the stamp
+    /// was seen counts too, for a change time that lies in the future.
+    fn is_settled(&self) -> bool {
+        let long_before_read = |moment: SystemTime| {
+            self.read_at
+                .duration_since(moment)
+                .is_ok_and(|age| age >= CHANGE_TIME_PRECISION)
+        };
+        self.file
+            .stamp
+            .modified
+            .is_some_and(|modified| long_before_read(modified) || long_before_read(self.first_seen))
+    }
+}
+
+impl FolderMemory {
+    fn scan(
+        &mut self,
+        files_root: &Path,
+        now: &dyn Fn() -> SystemTime,
+        hash: &HashFile<'_>,
+    ) -> Result<BTreeMap<String, ScannedFile>, WorkspaceError> {
+        let scanned = walk_working_files(files_root, &mut |relative, path| {
+            let read_at = now();
+            let stamp = FileStamp::read(path)?;
+            let known = self
+                .files
+                .get(relative)
+                .filter(|known| known.file.stamp == stamp);
+            if let Some(known) = known.filter(|known| known.is_settled()) {
+                return Ok(known.file.clone());
+            }
+            let first_seen = known.map_or(read_at, |known| known.first_seen);
+            let (sha256, size_bytes) = hash(path)?;
+            let file = ScannedFile {
+                sha256,
+                size_bytes,
+                stamp,
+            };
+            // Remembered at once, so that a later error does not lose it.
+            self.files.insert(
+                relative.to_string(),
+                RememberedFile {
+                    file: file.clone(),
+                    first_seen,
+                    read_at,
+                },
+            );
+            Ok(file)
+        })?;
+        self.files.retain(|path, _| scanned.contains_key(path));
+        Ok(scanned)
+    }
+}
+
+/// Read every working file, without remembered values.
 fn scan_working_files(files_root: &Path) -> Result<BTreeMap<String, ScannedFile>, WorkspaceError> {
+    walk_working_files(files_root, &mut |_, path| {
+        // Taken before the file is read, so that a later change is seen.
+        let stamp = FileStamp::read(path)?;
+        let (sha256, size_bytes) = hash_file(path)?;
+        Ok(ScannedFile {
+            sha256,
+            size_bytes,
+            stamp,
+        })
+    })
+}
+
+/// Gives the content identity of one working file (repository path, local path).
+type ScanFile<'a> = dyn FnMut(&str, &Path) -> Result<ScannedFile, WorkspaceError> + 'a;
+
+fn walk_working_files(
+    files_root: &Path,
+    scan_file: &mut ScanFile<'_>,
+) -> Result<BTreeMap<String, ScannedFile>, WorkspaceError> {
     let mut files = BTreeMap::new();
     match symlink_metadata_optional(files_root)? {
         None => return Ok(files),
@@ -1492,13 +1644,14 @@ fn scan_working_files(files_root: &Path) -> Result<BTreeMap<String, ScannedFile>
         }
         Some(_) => {}
     }
-    scan_dir_recursive(files_root, files_root, &mut files)?;
+    scan_dir_recursive(files_root, files_root, scan_file, &mut files)?;
     Ok(files)
 }
 
 fn scan_dir_recursive(
     files_root: &Path,
     directory: &Path,
+    scan_file: &mut ScanFile<'_>,
     files: &mut BTreeMap<String, ScannedFile>,
 ) -> Result<(), WorkspaceError> {
     let mut entries: Vec<_> = fs::read_dir(directory)
@@ -1531,19 +1684,10 @@ fn scan_dir_recursive(
         }
         validate_repo_path(&relative)?;
         if file_type.is_dir() {
-            scan_dir_recursive(files_root, &path, files)?;
+            scan_dir_recursive(files_root, &path, scan_file, files)?;
         } else if file_type.is_file() {
-            // Taken before the file is read, so that a later change is seen.
-            let stamp = FileStamp::read(&path)?;
-            let (sha256, size_bytes) = hash_file(&path)?;
-            files.insert(
-                relative,
-                ScannedFile {
-                    sha256,
-                    size_bytes,
-                    stamp,
-                },
-            );
+            let file = scan_file(&relative, &path)?;
+            files.insert(relative, file);
         } else {
             return Err(WorkspaceError::UnsafeWorkspacePath { path: relative });
         }
@@ -1552,16 +1696,15 @@ fn scan_dir_recursive(
 }
 
 fn copy_cache_to_workspace(
-    workspace: &Workspace,
+    files_root: &Path,
+    target: &Path,
     repo_path: &str,
     cache_file: &Path,
     expected_sha: &str,
     expected_size: u64,
 ) -> Result<(), WorkspaceError> {
-    let target = workspace.path_for(repo_path)?;
-    let files_root = workspace.files_root();
-    ensure_safe_parent(&files_root, repo_path)?;
-    if let Some(metadata) = symlink_metadata_optional(&target)? {
+    ensure_safe_parent(files_root, repo_path)?;
+    if let Some(metadata) = symlink_metadata_optional(target)? {
         if !metadata.file_type().is_file() || metadata.file_type().is_symlink() {
             return Err(WorkspaceError::UnsafeWorkspacePath {
                 path: repo_path.to_string(),
@@ -1610,9 +1753,9 @@ fn copy_cache_to_workspace(
             actual,
         }));
     }
-    fs::rename(&temp, &target).map_err(|error| io_error("promote workspace file", error))?;
+    fs::rename(&temp, target).map_err(|error| io_error("promote workspace file", error))?;
     guard.armed = false;
-    sync_parent_dir(&target);
+    sync_parent_dir(target);
     Ok(())
 }
 
@@ -2403,6 +2546,193 @@ mod tests {
             .requests()
             .iter()
             .all(|request| !request.path.ends_with("/checkin")));
+    }
+
+    /// A folder that is scanned with remembered values. It counts which files
+    /// are read and has its own clock.
+    struct RememberedFolder {
+        dir: TestDir,
+        memory: FolderMemory,
+        now: SystemTime,
+    }
+
+    impl RememberedFolder {
+        fn new(tag: &str) -> Self {
+            Self {
+                dir: TestDir::new(tag),
+                memory: FolderMemory::default(),
+                now: UNIX_EPOCH + Duration::from_secs(1_000_000),
+            }
+        }
+
+        /// Write a file that was last changed `age` before now.
+        fn write(&self, name: &str, content: &[u8], age: Duration) {
+            let path = self.dir.path.join(name);
+            fs::write(&path, content).expect("write");
+            self.set_changed(name, self.now - age);
+        }
+
+        fn set_changed(&self, name: &str, moment: SystemTime) {
+            File::options()
+                .write(true)
+                .open(self.dir.path.join(name))
+                .expect("open")
+                .set_modified(moment)
+                .expect("change time");
+        }
+
+        /// The files that were read, and the SHA-256 of all files.
+        fn scan(&mut self) -> (Vec<String>, BTreeMap<String, String>) {
+            let read = std::cell::RefCell::new(Vec::new());
+            let now = self.now;
+            let files = self
+                .memory
+                .scan(&self.dir.path, &|| now, &|path| {
+                    let name = path.file_name().expect("name").to_string_lossy();
+                    read.borrow_mut().push(name.to_string());
+                    hash_file(path)
+                })
+                .expect("scan");
+            let files = files
+                .into_iter()
+                .map(|(path, file)| (path, file.sha256))
+                .collect();
+            (read.into_inner(), files)
+        }
+    }
+
+    const OLD: Duration = Duration::from_secs(60);
+
+    #[test]
+    fn unchanged_file_is_not_read_again() {
+        let mut folder = RememberedFolder::new("remember-unchanged");
+        folder.write("a.FCStd", b"one", OLD);
+        assert_eq!(folder.scan().0, ["a.FCStd"]);
+        let (read, files) = folder.scan();
+        assert!(read.is_empty());
+        assert_eq!(files["a.FCStd"], sha(b"one"));
+    }
+
+    #[test]
+    fn changed_size_or_change_time_is_read_again() {
+        let mut folder = RememberedFolder::new("remember-changed");
+        folder.write("size.FCStd", b"one", OLD);
+        folder.write("time.FCStd", b"one", OLD);
+        folder.write("same.FCStd", b"one", OLD);
+        assert_eq!(folder.scan().0.len(), 3);
+
+        folder.write("size.FCStd", b"longer", OLD);
+        folder.write("time.FCStd", b"two", OLD / 2);
+        let (read, files) = folder.scan();
+        assert_eq!(read, ["size.FCStd", "time.FCStd"]);
+        assert_eq!(files["size.FCStd"], sha(b"longer"));
+        assert_eq!(files["time.FCStd"], sha(b"two"));
+        assert!(folder.scan().0.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replaced_file_is_read_again() {
+        let mut folder = RememberedFolder::new("remember-replaced");
+        folder.write("a.FCStd", b"one", OLD);
+        folder.scan();
+        // Same size and same change time, but another file.
+        folder.write("a.tmp", b"two", OLD);
+        fs::rename(
+            folder.dir.path.join("a.tmp"),
+            folder.dir.path.join("a.FCStd"),
+        )
+        .expect("replace");
+        let (read, files) = folder.scan();
+        assert_eq!(read, ["a.FCStd"]);
+        assert_eq!(files["a.FCStd"], sha(b"two"));
+    }
+
+    #[test]
+    fn second_change_with_the_same_change_time_is_found() {
+        let mut folder = RememberedFolder::new("remember-quick");
+        let changed = folder.now;
+        folder.write("a.FCStd", b"one", Duration::ZERO);
+        folder.now += Duration::from_millis(1_999);
+        folder.scan();
+        fs::write(folder.dir.path.join("a.FCStd"), b"two").expect("second change");
+        folder.set_changed("a.FCStd", changed);
+        folder.now += Duration::from_secs(1);
+        let (read, files) = folder.scan();
+        assert_eq!(read, ["a.FCStd"]);
+        assert_eq!(files["a.FCStd"], sha(b"two"));
+        // This time it was read long enough after the change.
+        assert!(folder.scan().0.is_empty());
+    }
+
+    #[test]
+    fn change_time_in_the_future_is_not_read_forever() {
+        let mut folder = RememberedFolder::new("remember-future");
+        folder.write("a.FCStd", b"one", Duration::ZERO);
+        folder.set_changed("a.FCStd", folder.now + OLD * 60);
+        let mut reads = 0;
+        for _ in 0..10 {
+            reads += folder.scan().0.len();
+            folder.now += Duration::from_secs(1);
+        }
+        // At 0, 1 and 2 seconds.
+        assert_eq!(reads, 3);
+    }
+
+    #[test]
+    fn removed_and_new_files_are_noticed() {
+        let mut folder = RememberedFolder::new("remember-removed");
+        folder.write("a.FCStd", b"one", OLD);
+        folder.write("b.FCStd", b"two", OLD);
+        folder.scan();
+        fs::remove_file(folder.dir.path.join("a.FCStd")).expect("remove");
+        folder.write("c.FCStd", b"three", OLD);
+        let (read, files) = folder.scan();
+        assert_eq!(read, ["c.FCStd"]);
+        assert_eq!(
+            files.into_keys().collect::<Vec<_>>(),
+            ["b.FCStd", "c.FCStd"]
+        );
+        assert_eq!(folder.memory.files.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn checkin_does_not_trust_remembered_values() {
+        let (dir, server, result) = check_in_two_files("remember-checkin", |_, _, _| {}).await;
+        result.expect("first check-in");
+        let root = dir.path.join("workspace");
+        let path = root.join("files/a.FCStd");
+        let set_modified = |moment| {
+            let file = File::options().write(true).open(&path).expect("open");
+            file.set_modified(moment).expect("change time");
+        };
+        let changed = SystemTime::now() - OLD;
+        set_modified(changed);
+        let memory = WorkingFileMemory::default();
+        let workspace = Workspace::load(&root).expect("load");
+        let remembered = || {
+            workspace
+                .detect_changes_remembered(&memory)
+                .expect("changes")
+        };
+        assert!(remembered().is_empty());
+
+        // Nothing but the content tells that this file changed.
+        fs::write(&path, b"FIRST part").expect("change");
+        set_modified(changed);
+        assert!(remembered().is_empty());
+
+        service(&server, &dir.path.join("again"))
+            .check_in(&root, WorkspaceCheckinOptions::default())
+            .await
+            .expect("second check-in");
+        let checkins: Vec<_> = server
+            .requests()
+            .into_iter()
+            .filter(|request| request.path.ends_with("/checkin"))
+            .collect();
+        assert_eq!(checkins.len(), 2);
+        assert!(checkins[1].body.contains(&sha(b"FIRST part")));
     }
 
     #[tokio::test]

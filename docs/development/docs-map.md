@@ -61,6 +61,7 @@ design manifest live in `parametron-docs`:
 | Set up a new server | [ADR 0030](../decisions/0030-first-server-setup-screens.md) |
 | Work folder and CAD on a new computer | [ADR 0031](../decisions/0031-set-up-this-computer.md) |
 | Time limits and streaming of uploads and downloads | [ADR 0032](../decisions/0032-uploads-and-downloads-with-signed-urls.md) |
+| Checking large working files without freezing the window | [ADR 0033](../decisions/0033-check-working-files-in-the-background.md) |
 | Phase closure audit checklist and validation evidence | [Phase Closure Audit](phase-closure-audit.md) |
 | Future 3D/Office/PDF viewer and PR approval extension boundaries | [Future Viewer and Approval Boundaries](future-viewers-and-approvals.md) |
 

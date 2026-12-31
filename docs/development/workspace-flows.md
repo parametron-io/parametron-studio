@@ -48,7 +48,9 @@ WorkspaceService::check_in(root, WorkspaceCheckinOptions { idempotency_key? })
 ```
 
 - Changes are detected against tracked metadata by scanning `files/` (symlinks
-  and unsafe paths are rejected).
+  and unsafe paths are rejected). The Workspace tab reads a file again only when
+  it changed; a check-in always reads all files. See
+  [ADR 0033](../decisions/0033-check-working-files-in-the-background.md).
 - Check-in is refused for expired local leases (`lock_expired`), read-only
   modified paths (`read_only_path`), and empty changes (`no_changes`).
 - For `add`/`modify`, Studio computes the SHA-256 as a stream, requests a PDM
