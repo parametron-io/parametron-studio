@@ -83,6 +83,8 @@ export interface WorkspaceReleaseLocksRequest {
 
 export interface WorkspaceLoadRequest {
   workspaceRoot: string;
+  /** Answer at once, without looking at the working files. */
+  metadataOnly?: boolean;
 }
 
 export interface WorkspaceCleanupRequest {
@@ -219,7 +221,8 @@ export interface WorkspaceReleaseResponse {
 export interface WorkspaceLoadResponse {
   exists: boolean;
   metadata?: WorkspaceMetadataIpc;
-  changes: WorkspaceChangeIpc[];
+  /** Missing when the working files were not checked. */
+  changes?: WorkspaceChangeIpc[] | null;
   lockState?: WorkspaceLockStateIpc;
 }
 

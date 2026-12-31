@@ -17,7 +17,8 @@ export interface CheckinDialogError {
 export interface CheckinDialogProps {
   branch: string;
   baseCommitSha: string;
-  changes: WorkspaceChangeIpc[];
+  /** `null` while the working files are being checked. */
+  changes: WorkspaceChangeIpc[] | null;
   busy: boolean;
   online: boolean;
   error: CheckinDialogError | null;
@@ -88,7 +89,12 @@ export function CheckinDialog({
           {catalogue.workspace.checkinIntro} <span className="studio-mono">{branch}</span> @{" "}
           <span className="studio-mono">{baseCommitSha || "unborn"}</span>
         </p>
-        {changes.length > 0 && (
+        {!changes && (
+          <p className="studio-muted" role="status">
+            {catalogue.workspace.checkingFiles}
+          </p>
+        )}
+        {changes && changes.length > 0 && (
           <ul className="workspace-change-summary" aria-label={catalogue.workspace.checkinChangedFiles}>
             {changes.map((change) => (
               <li key={`${change.action}:${change.path}`}>

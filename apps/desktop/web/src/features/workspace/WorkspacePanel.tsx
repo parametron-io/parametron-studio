@@ -195,7 +195,9 @@ export function WorkspacePanel({
   const identityRef = useRef(identity);
   const connectionRef = useRef(connection);
   const workspacePathRef = useRef(workspacePath);
-  const loadRequestIdRef = useRef(0);
+  /** What `snapshot` belongs to, or `null` while nothing is known yet. */
+  const shownScopeRef = useRef<string | null>(null);
+  const runningRefreshesRef = useRef(new Map<string, { outdated: boolean }>());
   const heartbeatInFlightRef = useRef(false);
   const busyRef = useRef(busy);
 
@@ -243,33 +245,78 @@ export function WorkspacePanel({
     identityRef.current === capturedIdentity &&
     connectionRef.current.baseUrl === capturedBaseUrl;
 
-  const refreshLocalWorkspace = async (
-    root = workspacePathRef.current,
-    capturedIdentity = identityRef.current,
-    capturedBaseUrl = connectionRef.current.baseUrl,
-  ) => {
-    if (!root) return;
-    const requestId = ++loadRequestIdRef.current;
+  /** The repository folder, user and server that the tab shows now. */
+  const currentScope = (): string =>
+    JSON.stringify([workspacePathRef.current, identityRef.current, connectionRef.current.baseUrl]);
+
+  const isCurrentScope = (scope: string): boolean =>
+    mountedRef.current && authenticatedRef.current && currentScope() === scope;
+
+  /** An action has newer data: drop the answer of a running refresh and ask again. */
+  const outdateRunningRefresh = () => {
+    const running = runningRefreshesRef.current.get(currentScope());
+    if (running) running.outdated = true;
+  };
+
+  const showSnapshot = (next: WorkspaceLoadResponse | null) => {
+    outdateRunningRefresh();
+    shownScopeRef.current = currentScope();
+    setSnapshot(next);
+  };
+
+  const showLoaded = (loaded: WorkspaceLoadResponse, root: string) => {
+    shownScopeRef.current = currentScope();
+    setSnapshot(loaded.exists ? loaded : null);
+    setLoadedWorkspacePath(loaded.exists ? root : "");
+    if (!loaded.exists) {
+      setLocalConflicts([]);
+    }
+  };
+
+  /** Show the workspace at once, before its files are checked. */
+  const loadWorkspaceMetadata = async () => {
+    const root = workspacePathRef.current;
+    const scope = currentScope();
     try {
-      const loaded = await workspaceLoad({ workspaceRoot: root });
-      if (requestId !== loadRequestIdRef.current || !isCurrent(capturedIdentity, capturedBaseUrl)) {
-        return;
-      }
-      setSnapshot(loaded.exists ? loaded : null);
-      setLoadedWorkspacePath(loaded.exists ? root : "");
-      if (!loaded.exists) {
-        setLocalConflicts([]);
-      }
-    } catch (loadError: unknown) {
-      if (requestId !== loadRequestIdRef.current || !isCurrent(capturedIdentity, capturedBaseUrl)) {
-        return;
-      }
-      setError(describeWorkspaceError(loadError, "Workspace metadata could not be loaded."));
+      const loaded = await workspaceLoad({ workspaceRoot: root, metadataOnly: true });
+      if (!isCurrentScope(scope) || shownScopeRef.current === scope) return;
+      showLoaded(loaded, root);
+    } catch {
+      // The refresh reads the same metadata and shows the error.
+    }
+  };
+
+  /** Check the working files. Only one refresh runs at a time for a scope. */
+  const refreshLocalWorkspace = async () => {
+    const root = workspacePathRef.current;
+    if (!root) return;
+    const scope = currentScope();
+    const refreshes = runningRefreshesRef.current;
+    if (refreshes.has(scope)) return;
+    const refresh = { outdated: false };
+    refreshes.set(scope, refresh);
+    try {
+      do {
+        refresh.outdated = false;
+        try {
+          const loaded = await workspaceLoad({ workspaceRoot: root });
+          if (!isCurrentScope(scope)) return;
+          if (!refresh.outdated) showLoaded(loaded, root);
+        } catch (loadError: unknown) {
+          if (!isCurrentScope(scope)) return;
+          if (!refresh.outdated) {
+            setError(describeWorkspaceError(loadError, "Workspace metadata could not be loaded."));
+          }
+        }
+      } while (refresh.outdated);
+    } finally {
+      refreshes.delete(scope);
     }
   };
 
   useEffect(() => {
     if (!authenticated || !repositoryScope || !workspacePath) {
+      shownScopeRef.current = null;
       setSnapshot(null);
       setLoadedWorkspacePath("");
       return;
@@ -278,7 +325,13 @@ export function WorkspacePanel({
     setError(null);
     setStatusMessage(null);
     setLocalConflicts([]);
-    void refreshLocalWorkspace(workspacePath, identityRef.current, connection.baseUrl);
+    if (shownScopeRef.current !== currentScope()) {
+      shownScopeRef.current = null;
+      setSnapshot(null);
+      setLoadedWorkspacePath("");
+      void loadWorkspaceMetadata();
+    }
+    void refreshLocalWorkspace();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authenticated, repositoryScope, workspacePath, connection.baseUrl]);
 
@@ -327,6 +380,7 @@ export function WorkspacePanel({
       )
         .then((response) => {
           if (!isCurrent(capturedIdentity, capturedConnection.baseUrl)) return;
+          outdateRunningRefresh();
           setSnapshot((previous) =>
             previous?.exists
               ? {
@@ -352,17 +406,14 @@ export function WorkspacePanel({
         });
     }, WORKSPACE_HEARTBEAT_INTERVAL_MS);
     return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authenticated, online, connection, snapshot?.exists, snapshot?.metadata?.lockGroupId, workspacePath]);
 
   useEffect(() => {
     if (!authenticated || !repositoryScope || !workspacePath) return;
     const refreshFromDisk = () => {
       if (!authenticatedRef.current || busyRef.current) return;
-      void refreshLocalWorkspace(
-        workspacePathRef.current,
-        identityRef.current,
-        connectionRef.current.baseUrl,
-      );
+      void refreshLocalWorkspace();
     };
     const onFocusOrVisible = () => {
       refreshFromDisk();
@@ -387,7 +438,8 @@ export function WorkspacePanel({
   }, [authenticated, repositoryScope, workspacePath]);
 
   const metadata: WorkspaceMetadataIpc | null = snapshot?.exists ? (snapshot.metadata ?? null) : null;
-  const changes = snapshot?.exists ? snapshot.changes : [];
+  // `null` while the files of this workspace are being checked.
+  const changes = snapshot?.exists ? (snapshot.changes ?? null) : [];
 
   const repoLocks = locks.filter((lock) => lock.scope === "repo");
   const ownLock = repoLocks.find((lock) => lock.holder.username === (currentUsername ?? ""));
@@ -439,7 +491,7 @@ export function WorkspacePanel({
       return;
     }
     const targetPath = response.workspacePath || workspacePathRef.current;
-    setSnapshot({ exists: true, metadata: response.metadata, changes: [] });
+    showSnapshot({ exists: true, metadata: response.metadata });
     setLoadedWorkspacePath(targetPath);
     setCheckoutOpen(false);
     setStatusMessage(`${catalogue.workspace.checkedOutStatus}: ${branch}`);
@@ -457,7 +509,7 @@ export function WorkspacePanel({
       checkedOutAt: new Date().toISOString(),
     });
     setWorkingOn(nextWorkingOn);
-    void refreshLocalWorkspace(targetPath);
+    void refreshLocalWorkspace();
     void loadLocks();
   };
 
@@ -510,7 +562,7 @@ export function WorkspacePanel({
       };
       const response = await workspaceCheckin(request);
       if (!isCurrent(capturedIdentity, capturedConnection.baseUrl)) return;
-      setSnapshot({ exists: true, metadata: response.metadata, changes: [] });
+      showSnapshot({ exists: true, metadata: response.metadata });
       if (!response.metadata.lockGroupId) {
         setWorkingOn(removeWorkingOn(connectionRef.current.baseUrl, currentUsername, repoId));
       }
@@ -519,7 +571,7 @@ export function WorkspacePanel({
       );
       setCheckinOpen(false);
       setCheckinError(null);
-      void refreshLocalWorkspace(capturedRoot, capturedIdentity, capturedConnection.baseUrl);
+      void refreshLocalWorkspace();
       void loadLocks(capturedConnection, capturedIdentity);
     } catch (checkinFailure: unknown) {
       if (!isCurrent(capturedIdentity, capturedConnection.baseUrl)) return;
@@ -538,6 +590,7 @@ export function WorkspacePanel({
     runServerAction(async (capturedConnection, capturedRoot, capturedIdentity) => {
       const response = await workspaceHeartbeat({ connection: capturedConnection, workspaceRoot: capturedRoot });
       if (!isCurrent(capturedIdentity, capturedConnection.baseUrl)) return;
+      outdateRunningRefresh();
       setSnapshot((previous) =>
         previous?.exists
           ? {
@@ -560,10 +613,10 @@ export function WorkspacePanel({
     runServerAction(async (capturedConnection, capturedRoot, capturedIdentity) => {
       const response = await workspaceReleaseLocks({ connection: capturedConnection, workspaceRoot: capturedRoot });
       if (!isCurrent(capturedIdentity, capturedConnection.baseUrl)) return;
-      setSnapshot({ exists: true, metadata: response.metadata, changes: snapshot?.changes ?? [] });
+      showSnapshot({ exists: true, metadata: response.metadata, changes: snapshot?.changes });
       setWorkingOn(removeWorkingOn(connectionRef.current.baseUrl, currentUsername, repoId));
       setStatusMessage(`Released ${response.result.releasedPaths.length} lock(s).`);
-      void refreshLocalWorkspace(capturedRoot, capturedIdentity, capturedConnection.baseUrl);
+      void refreshLocalWorkspace();
       void loadLocks(capturedConnection, capturedIdentity);
     });
 
@@ -572,7 +625,7 @@ export function WorkspacePanel({
       const response = await workspaceCleanupMetadata({ workspaceRoot: capturedRoot });
       if (!isCurrent(capturedIdentity, connectionRef.current.baseUrl)) return;
       if (response.removed) {
-        setSnapshot(null);
+        showSnapshot(null);
         setLoadedWorkspacePath("");
         setLocalConflicts([]);
         setStatusMessage("Workspace metadata removed; working files were preserved.");
@@ -888,7 +941,11 @@ export function WorkspacePanel({
                   {catalogue.workspace.refreshChanges}
                 </button>
               </div>
-              {changes.length === 0 ? (
+              {!changes ? (
+                <p className="workspace-muted" role="status">
+                  {catalogue.workspace.checkingFiles}
+                </p>
+              ) : changes.length === 0 ? (
                 <p className="workspace-muted">{catalogue.workspace.noLocalChanges}</p>
               ) : (
                 <ul className="workspace-changes" aria-label={catalogue.workspace.localChanges}>

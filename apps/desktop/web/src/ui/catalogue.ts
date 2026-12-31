@@ -264,6 +264,7 @@ export const catalogue = {
     workingFiles: "Working files",
     noWorkingFiles: "No tracked working files.",
     localChanges: "Local changes",
+    checkingFiles: "Checking the files…",
     noLocalChanges: "No local changes detected.",
     refreshChanges: "Refresh changes",
     openInFreecad: "Open in FreeCAD",

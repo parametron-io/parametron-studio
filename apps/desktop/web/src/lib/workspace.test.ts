@@ -126,6 +126,10 @@ describe("typed workspace IPC wrappers", () => {
     expect(mockedInvoke).toHaveBeenLastCalledWith("workspace_load", {
       request: { workspaceRoot: "/tmp/ws" },
     });
+    await workspaceLoad({ workspaceRoot: "/tmp/ws", metadataOnly: true });
+    expect(mockedInvoke).toHaveBeenLastCalledWith("workspace_load", {
+      request: { workspaceRoot: "/tmp/ws", metadataOnly: true },
+    });
     await workspaceCleanupMetadata({ workspaceRoot: "/tmp/ws" });
     expect(mockedInvoke).toHaveBeenLastCalledWith("workspace_cleanup_metadata", {
       request: { workspaceRoot: "/tmp/ws" },

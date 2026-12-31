@@ -936,6 +936,9 @@ pub struct WorkspaceReleaseLocksRequest {
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceLoadRequest {
     pub workspace_root: String,
+    /// Answer at once, without looking at the working files.
+    #[serde(default)]
+    pub metadata_only: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1175,7 +1178,8 @@ pub struct WorkspaceReleaseResponse {
 pub struct WorkspaceLoadResponse {
     pub exists: bool,
     pub metadata: Option<WorkspaceMetadataIpc>,
-    pub changes: Vec<WorkspaceChangeIpc>,
+    /// Missing when the working files were not checked.
+    pub changes: Option<Vec<WorkspaceChangeIpc>>,
     pub lock_state: Option<WorkspaceLockStateIpc>,
 }
 

@@ -736,4 +736,106 @@ describe("WorkspacePanel repository checkout and locks", () => {
     );
   });
 
+  describe("checking the working files", () => {
+    const changed = (path: string): WorkspaceLoadResponse => ({
+      ...loadedResponse,
+      changes: [{ action: "modify", path, sha256: "c".repeat(64), sizeBytes: 10, writable: true }],
+    });
+
+    /** The metadata comes at once. Every check of the files waits for the test. */
+    function holdChecks() {
+      const checks: { root: string; answer: (response: WorkspaceLoadResponse) => Promise<void> }[] = [];
+      mockedLoad.mockImplementation((request) => {
+        if (request.metadataOnly) return Promise.resolve({ ...loadedResponse, changes: null });
+        const check = deferred<WorkspaceLoadResponse>();
+        checks.push({
+          root: request.workspaceRoot,
+          answer: (response) => act(async () => check.resolve(response)),
+        });
+        return check.promise;
+      });
+      return checks;
+    }
+
+    const other = {
+      ...repositoryScope,
+      repository: { ...repository, id: 8, slug: "other", name: "Other" },
+    };
+    const panel = (overrides: Partial<Parameters<typeof WorkspacePanel>[0]>) => (
+      <WorkspacePanel
+        connection={connection}
+        authenticated
+        online
+        currentUsername="alice"
+        repositoryScope={repositoryScope}
+        defaultWorkspaceFolder={folder}
+        {...overrides}
+      />
+    );
+
+    it("shows that the files are being checked while the rest can be used", async () => {
+      const checks = holdChecks();
+      renderPanel();
+      expect(await screen.findByText("Checking the files…")).toBeInTheDocument();
+      expect(screen.queryByText("No local changes detected.")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Checked out" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Release" })).toBeEnabled();
+      fireEvent.click(screen.getAllByRole("button", { name: "Open in FreeCAD" })[0]);
+      expect(await screen.findByText(/Opened parts\/a\.FCStd/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Check in" }));
+      const dialog = await screen.findByRole("dialog", { name: "Check in changes" });
+      expect(within(dialog).getByText("Checking the files…")).toBeInTheDocument();
+
+      await checks[0].answer(loadedResponse);
+      expect(screen.queryByText("Checking the files…")).not.toBeInTheDocument();
+      expect(screen.getByText("No local changes detected.")).toBeInTheDocument();
+    });
+
+    it("does not start a second refresh while one is running", async () => {
+      vi.useFakeTimers();
+      try {
+        const checks = holdChecks();
+        renderPanel();
+        await act(async () => vi.advanceTimersByTimeAsync(5_000));
+        fireEvent.focus(window);
+        fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+        expect(checks).toHaveLength(1);
+        await checks[0].answer(loadedResponse);
+        await act(async () => vi.advanceTimersByTimeAsync(1_000));
+        expect(checks).toHaveLength(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it.each([
+      ["repository", { repositoryScope: other }],
+      ["server", { connection: { ...connection, baseUrl: "https://other.example.test" } }],
+    ])("ignores a late answer after changing the %s", async (_name, next) => {
+      const checks = holdChecks();
+      const rendered = renderPanel();
+      await waitFor(() => expect(checks).toHaveLength(1));
+      rendered.rerender(panel(next));
+      // The new one does not wait for the old one.
+      await waitFor(() => expect(checks).toHaveLength(2));
+      await checks[0].answer(changed("late.FCStd"));
+      expect(screen.queryByText("late.FCStd")).not.toBeInTheDocument();
+      expect(screen.getByText("Checking the files…")).toBeInTheDocument();
+      await checks[1].answer(changed("right.FCStd"));
+      expect(screen.getByText("right.FCStd")).toBeInTheDocument();
+    });
+
+    it("asks again when an action finished during a refresh", async () => {
+      const checks = holdChecks();
+      renderPanel();
+      expect(await screen.findByText("Locks held")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Release" }));
+      expect(await screen.findByText("No locks")).toBeInTheDocument();
+      await checks[0].answer(loadedResponse);
+      expect(screen.getByText("No locks")).toBeInTheDocument();
+      expect(checks).toHaveLength(2);
+      await checks[1].answer({ ...loadedResponse, metadata: readonlyMetadata });
+      expect(screen.getByText("No local changes detected.")).toBeInTheDocument();
+    });
+  });
 });
