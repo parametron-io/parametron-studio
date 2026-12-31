@@ -65,6 +65,8 @@ pub enum WorkspaceError {
     LockExpired {
         expires_at: String,
     },
+    /// The server does not have the lock of this folder any more.
+    LockLost,
     ReadOnlyPath {
         path: String,
     },
@@ -110,6 +112,7 @@ impl WorkspaceError {
             Self::NoActiveLockGroup => "lock_group_required",
             Self::ActiveLockGroup => "active_lock_group",
             Self::LockExpired { .. } => "lock_expired",
+            Self::LockLost => "lock_lost",
             Self::ReadOnlyPath { .. } => "read_only_path",
             Self::NoChanges => "no_changes",
             Self::LockNotFound { .. } => "lock_not_found",
@@ -148,6 +151,10 @@ impl fmt::Display for WorkspaceError {
             Self::LockExpired { expires_at } => {
                 write!(f, "workspace lock lease expired at {expires_at}")
             }
+            Self::LockLost => f.write_str(
+                "Your lock is gone: it ran out or was removed. Your changes are still here. \
+                 Check out to go on.",
+            ),
             Self::ReadOnlyPath { path } => {
                 write!(
                     f,
@@ -271,6 +278,9 @@ pub struct WorkspaceMetadata {
     pub files_layout: String,
     #[serde(default)]
     pub lock_expires_at: Option<String>,
+    /// The server dropped the lock: nobody gave it back here.
+    #[serde(default)]
+    pub lock_lost: bool,
     #[serde(default)]
     pub conflicts: Vec<LockConflict>,
     #[serde(default)]
@@ -529,6 +539,24 @@ impl Workspace {
         Ok(())
     }
 
+    /// The folder has no lock any more. The files become read-only; the record
+    /// keeps their versions.
+    fn drop_lock(&mut self, lost: bool) -> Result<(), WorkspaceError> {
+        let mut metadata = self.metadata.clone();
+        metadata.lock_group_id.clear();
+        metadata.lock_expires_at = None;
+        metadata.lock_lost = lost;
+        for file in &mut metadata.files {
+            file.locked = false;
+            file.writable = false;
+            file.lock_id = None;
+            file.lock_group_id.clear();
+        }
+        self.update_metadata(metadata)?;
+        forget_progress(&self.root);
+        set_tree_read_only(self)
+    }
+
     /// Local lock lease status (expiry parsed as RFC3339).
     pub fn lock_state(&self) -> Result<WorkspaceLockState, WorkspaceError> {
         self.lock_state_at(OffsetDateTime::now_utc())
@@ -693,6 +721,9 @@ impl WorkspaceService {
         ensure_cache_separation(workspace.root(), self.cache.root())?;
         let lock_state = workspace.lock_state()?;
         if lock_state.expired {
+            if self.lock_is_gone(&workspace).await {
+                return Err(self.note_lost_lock(&mut workspace)?);
+            }
             return Err(WorkspaceError::LockExpired {
                 expires_at: workspace
                     .metadata
@@ -814,12 +845,11 @@ impl WorkspaceService {
             request_hash: None,
             message: message.clone(),
         };
-        let result = match self
+        let first_answer = self
             .client
             .checkin(workspace.metadata.repo_id, &build_request(&idempotency_key))
-            .await
-        {
-            Ok(result) => result,
+            .await;
+        let answer = match first_answer {
             Err(error) if pending_key_used && error.code() == "idempotency_conflict" => {
                 // PDM marks an interrupted attempt as failed and rejects reusing
                 // that key. Rotate automatically and persist the replacement key
@@ -833,7 +863,19 @@ impl WorkspaceService {
                 workspace.update_metadata(pending_metadata)?;
                 self.client
                     .checkin(workspace.metadata.repo_id, &build_request(&idempotency_key))
-                    .await?
+                    .await
+            }
+            answer => answer,
+        };
+        let result = match answer {
+            Ok(result) => result,
+            // A lock of single files can be there and not cover a new file.
+            Err(error)
+                if error.code() == "lock_not_held"
+                    && (workspace.metadata.lock_scope == "repo"
+                        || self.lock_is_gone(&workspace).await) =>
+            {
+                return Err(self.note_lost_lock(&mut workspace)?);
             }
             Err(error) => return Err(error.into()),
         };
@@ -909,7 +951,7 @@ impl WorkspaceService {
         if group_id.is_empty() {
             return Err(WorkspaceError::NoActiveLockGroup);
         }
-        let result = self
+        let answer = self
             .client
             .heartbeat_locks(
                 workspace.metadata.repo_id,
@@ -917,7 +959,17 @@ impl WorkspaceService {
                     lock_group_id: Some(group_id),
                 },
             )
-            .await?;
+            .await;
+        // PDM answers without an error when the lock has run out but is not
+        // cleaned up yet. Then it has extended nothing.
+        let may_be_gone = match &answer {
+            Ok(result) => result.extended_paths.is_empty(),
+            Err(error) => error.code() == "not_found",
+        };
+        if may_be_gone && self.lock_is_gone(&workspace).await {
+            return Err(self.note_lost_lock(&mut workspace)?);
+        }
+        let result = answer?;
         let mut metadata = workspace.metadata.clone();
         metadata.lock_expires_at = result.expires_at.clone();
         let metadata = normalize_metadata(metadata);
@@ -969,7 +1021,41 @@ impl WorkspaceService {
         Ok(WorkspaceTransferOutcome { metadata, lock })
     }
 
-    /// Release the workspace lock group and mark local files read-only.
+    /// Whether the server still has the repository but not this lock. The code
+    /// `not_found` alone can also mean the repository, so the list of locks
+    /// decides. Without an answer the lock counts as held.
+    async fn lock_is_gone(&self, workspace: &Workspace) -> bool {
+        let group_id = workspace.metadata.lock_group_id.trim();
+        match self
+            .client
+            .list_repository_locks(workspace.metadata.repo_id)
+            .await
+        {
+            Ok(answer) => {
+                !group_id.is_empty()
+                    && !answer
+                        .locks
+                        .iter()
+                        .any(|lock| lock.lock_group_id == group_id)
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// Take the lost lock out of the record, and give the error that says so.
+    fn note_lost_lock(&self, workspace: &mut Workspace) -> Result<WorkspaceError, WorkspaceError> {
+        // A check-in or a release may have finished in the meantime. Its record
+        // is newer and stays.
+        let mut current = Workspace::load(workspace.root())?;
+        if current.metadata.lock_group_id == workspace.metadata.lock_group_id {
+            current.drop_lock(true)?;
+        }
+        *workspace = current;
+        Ok(WorkspaceError::LockLost)
+    }
+
+    /// Release the workspace lock group and mark local files read-only. A lock
+    /// that the server does not have any more counts as released.
     pub async fn release_locks(
         &self,
         root: impl AsRef<Path>,
@@ -980,24 +1066,29 @@ impl WorkspaceService {
         if group_id.is_empty() {
             return Err(WorkspaceError::NoActiveLockGroup);
         }
-        let result = self
+        let result = match self
             .client
             .release_lock_group(workspace.metadata.repo_id, &group_id)
-            .await?;
-        let mut metadata = workspace.metadata.clone();
-        metadata.lock_group_id.clear();
-        metadata.lock_expires_at = None;
-        for file in &mut metadata.files {
-            file.locked = false;
-            file.writable = false;
-            file.lock_id = None;
-            file.lock_group_id.clear();
-        }
-        let metadata = normalize_metadata(metadata);
-        workspace.update_metadata(metadata.clone())?;
-        forget_progress(workspace.root());
-        set_tree_read_only(&workspace)?;
-        Ok(WorkspaceReleaseOutcome { metadata, result })
+            .await
+        {
+            Ok(result) => {
+                workspace.drop_lock(false)?;
+                result
+            }
+            Err(error) if error.code() == "not_found" && self.lock_is_gone(&workspace).await => {
+                self.note_lost_lock(&mut workspace)?;
+                LockReleaseResult {
+                    repo_id: workspace.metadata.repo_id,
+                    lock_group_id: group_id,
+                    released_paths: Vec::new(),
+                }
+            }
+            Err(error) => return Err(error.into()),
+        };
+        Ok(WorkspaceReleaseOutcome {
+            metadata: workspace.metadata,
+            result,
+        })
     }
 
     async fn materialize_checkout_file(
@@ -1500,6 +1591,7 @@ fn metadata_from_checkout_result(
         partial: result.partial,
         files_layout: files_layout.to_string(),
         lock_expires_at: None,
+        lock_lost: false,
         conflicts: result.conflicts.clone(),
         excluded_paths: result.excluded_paths.clone(),
         files,
@@ -3374,6 +3466,7 @@ mod tests {
             partial: false,
             files_layout: String::new(),
             lock_expires_at: None,
+            lock_lost: false,
             conflicts: Vec::new(),
             excluded_paths: Vec::new(),
             files: vec![WorkspaceFileRecord {
@@ -3440,6 +3533,7 @@ mod tests {
             partial: false,
             files_layout: String::new(),
             lock_expires_at: None,
+            lock_lost: false,
             conflicts: Vec::new(),
             excluded_paths: Vec::new(),
             files: vec![WorkspaceFileRecord {

@@ -117,6 +117,8 @@ export interface WorkspaceMetadataIpc {
   lockGroupId: string;
   partial: boolean;
   lockExpiresAt?: string;
+  /** The server dropped the lock: nobody gave it back here. */
+  lockLost: boolean;
   conflicts: WorkspaceLockConflictIpc[];
   excludedPaths: string[];
   files: WorkspaceFileIpc[];

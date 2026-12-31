@@ -1614,6 +1614,7 @@ fn map_workspace_metadata(metadata: &WorkspaceMetadata) -> WorkspaceMetadataIpc 
         lock_group_id: metadata.lock_group_id.clone(),
         partial: metadata.partial,
         lock_expires_at: metadata.lock_expires_at.clone(),
+        lock_lost: metadata.lock_lost,
         conflicts: metadata
             .conflicts
             .iter()

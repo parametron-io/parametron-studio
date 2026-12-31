@@ -6,7 +6,7 @@ import { cadConfigGet, cadConfigSave, cadOpenWorkspaceFile } from "../../lib/cad
 import { reportFrontendError } from "../../lib/diagnostics";
 import { errorMessageOf } from "../../lib/errors";
 import type { AuthConnectionRequest } from "../../lib/ipc";
-import { reportNetworkError, reportSessionError } from "../../lib/requestStatus";
+import { errorCodeOf, reportNetworkError, reportSessionError } from "../../lib/requestStatus";
 import { connectionKey, type WorkingOnEntry } from "../../lib/studioState";
 import { addWorkingOn, loadWorkingOn, removeWorkingOn } from "../../lib/workingOn";
 import {
@@ -315,6 +315,21 @@ export function WorkspacePanel({
     }
   };
 
+  /** Studio took the lost lock out of the record: show that record. */
+  const showLostLock = async () => {
+    const root = workspacePathRef.current;
+    const scope = currentScope();
+    void loadLocks();
+    try {
+      const loaded = await workspaceLoad({ workspaceRoot: root, metadataOnly: true });
+      if (!isCurrentScope(scope)) return;
+      showSnapshot(loaded.exists ? loaded : null);
+    } catch {
+      // The refresh reads the same record and shows the error.
+    }
+    void refreshLocalWorkspace();
+  };
+
   useEffect(() => {
     if (!authenticated || !repositoryScope || !workspacePath) {
       shownScopeRef.current = null;
@@ -399,6 +414,13 @@ export function WorkspacePanel({
         })
         .catch((heartbeatError: unknown) => {
           if (!isCurrent(capturedIdentity, capturedConnection.baseUrl)) return;
+          if (errorCodeOf(heartbeatError) === "lock_lost") {
+            // A check-in gives the lock back too: then its own answer counts.
+            if (busyRef.current || workspacePathRef.current !== capturedRoot) return;
+            setCheckinOpen(false);
+            void showLostLock();
+            return;
+          }
           reportNetworkError(heartbeatError);
           reportSessionError(heartbeatError);
         })
@@ -446,6 +468,12 @@ export function WorkspacePanel({
   // After a check-in or a release the folder has no lock: the next change
   // starts with a new checkout.
   const hasLock = Boolean(metadata?.lockGroupId.trim());
+
+  // As after a release: nobody works on this repository here any more.
+  const lockLost = Boolean(metadata?.lockLost) && !hasLock;
+  useEffect(() => {
+    if (lockLost) setWorkingOn(removeWorkingOn(connection.baseUrl, currentUsername, repoId));
+  }, [lockLost, connection.baseUrl, currentUsername, repoId]);
 
   const repoLocks = locks.filter((lock) => lock.scope === "repo");
   const ownLock = repoLocks.find((lock) => lock.holder.username === (currentUsername ?? ""));
@@ -538,6 +566,10 @@ export function WorkspacePanel({
       await action(capturedConnection, capturedRoot, capturedIdentity);
     } catch (actionError: unknown) {
       if (!isCurrent(capturedIdentity, capturedConnection.baseUrl)) return;
+      if (errorCodeOf(actionError) === "lock_lost") {
+        await showLostLock();
+        return;
+      }
       setError(describeWorkspaceError(actionError, "Workspace operation failed."));
     } finally {
       if (isCurrent(capturedIdentity, capturedConnection.baseUrl)) setBusy(false);
@@ -582,6 +614,11 @@ export function WorkspacePanel({
       void loadLocks(capturedConnection, capturedIdentity);
     } catch (checkinFailure: unknown) {
       if (!isCurrent(capturedIdentity, capturedConnection.baseUrl)) return;
+      if (errorCodeOf(checkinFailure) === "lock_lost") {
+        setCheckinOpen(false);
+        await showLostLock();
+        return;
+      }
       setCheckinError(
         describeWorkspaceError(
           checkinFailure,
@@ -622,7 +659,7 @@ export function WorkspacePanel({
       if (!isCurrent(capturedIdentity, capturedConnection.baseUrl)) return;
       showSnapshot({ exists: true, metadata: response.metadata, changes: snapshot?.changes });
       setWorkingOn(removeWorkingOn(connectionRef.current.baseUrl, currentUsername, repoId));
-      setStatusMessage(`Released ${response.result.releasedPaths.length} lock(s).`);
+      if (!response.metadata.lockLost) setStatusMessage(`Released ${response.result.releasedPaths.length} lock(s).`);
       void refreshLocalWorkspace();
       void loadLocks(capturedConnection, capturedIdentity);
     });
@@ -785,7 +822,13 @@ export function WorkspacePanel({
             {catalogue.workspace.refresh}
           </button>
         </div>
-        {metadata && !hasLock && <p className="workspace-muted">{catalogue.workspace.readOnlyNow}</p>}
+        {lockLost ? (
+          <p className="workspace-warning" role="status">
+            {catalogue.workspace.lockLost}
+          </p>
+        ) : (
+          metadata && !hasLock && <p className="workspace-muted">{catalogue.workspace.readOnlyNow}</p>
+        )}
       </section>
 
       {error && (

@@ -910,6 +910,7 @@ describe("App shell and PDM connection/auth boundary", () => {
         branch: "main",
         baseCommitSha: "abc",
         lockScope: "repo",
+        lockLost: false,
         lockGroupId: "group-1",
         partial: false,
         lockExpiresAt: "2099-01-01T00:00:00Z",

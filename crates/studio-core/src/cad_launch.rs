@@ -979,6 +979,7 @@ mod tests {
             partial: false,
             files_layout: String::new(),
             lock_expires_at: None,
+            lock_lost: false,
             conflicts: Vec::new(),
             excluded_paths: Vec::new(),
             files: vec![WorkspaceFileRecord {

@@ -1117,6 +1117,8 @@ pub struct WorkspaceMetadataIpc {
     pub lock_group_id: String,
     pub partial: bool,
     pub lock_expires_at: Option<String>,
+    /// The server dropped the lock: nobody gave it back here.
+    pub lock_lost: bool,
     pub conflicts: Vec<WorkspaceLockConflictIpc>,
     pub excluded_paths: Vec<String>,
     pub files: Vec<WorkspaceFileIpc>,
@@ -2299,6 +2301,7 @@ mod tests {
             lock_group_id: "group-1".to_string(),
             partial: false,
             lock_expires_at: Some("2099-01-01T00:00:00Z".to_string()),
+            lock_lost: false,
             conflicts: Vec::new(),
             excluded_paths: vec!["library/bolt.FCStd".to_string()],
             files: vec![WorkspaceFileIpc {
