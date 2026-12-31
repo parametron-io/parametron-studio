@@ -29,6 +29,8 @@ const PATH_SEGMENT_ENCODE_SET: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'_')
     .remove(b'~');
 
+const RUNNERS_PATH: &str = "/api/v1/runners";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RequestAuth {
     Bearer,
@@ -1870,6 +1872,51 @@ impl PdmClient {
             true,
         )
         .await
+    }
+
+    // -----------------------------------------------------------------------
+    // Runners (parametron-pdm#132)
+    // -----------------------------------------------------------------------
+
+    pub async fn list_runners(&self, limit: u32, offset: u32) -> Result<RunnersResponse, PdmError> {
+        self.get_json_query(
+            RUNNERS_PATH,
+            &[
+                ("limit", &limit.to_string()),
+                ("offset", &offset.to_string()),
+            ],
+        )
+        .await
+    }
+
+    pub async fn get_runner(&self, runner_id: i64) -> Result<Runner, PdmError> {
+        self.get_json(&format!("{RUNNERS_PATH}/{runner_id}")).await
+    }
+
+    pub async fn create_runner_join_key(
+        &self,
+        request: &CreateRunnerJoinKeyRequest,
+    ) -> Result<RunnerJoinKeyResponse, PdmError> {
+        self.post_json(&format!("{RUNNERS_PATH}/join-keys"), request)
+            .await
+    }
+
+    pub async fn replace_runner_join_key(
+        &self,
+        runner_id: i64,
+    ) -> Result<RunnerJoinKeyResponse, PdmError> {
+        self.post_no_body(&format!("{RUNNERS_PATH}/{runner_id}/join-key"))
+            .await
+    }
+
+    pub async fn request_runner_check(&self, runner_id: i64) -> Result<Runner, PdmError> {
+        self.post_no_body(&format!("{RUNNERS_PATH}/{runner_id}/check"))
+            .await
+    }
+
+    pub async fn revoke_runner(&self, runner_id: i64) -> Result<Runner, PdmError> {
+        self.post_no_body(&format!("{RUNNERS_PATH}/{runner_id}/revoke"))
+            .await
     }
 }
 

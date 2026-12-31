@@ -6,9 +6,9 @@ use studio_core::pdm::model::CreateRepositoryRequest as PdmCreateRepositoryReque
 use studio_core::pdm::model::{
     CompleteSetupRequest, CreateIssueRequest, Notification, NotificationQuery,
     PatchWorkItemRequest, Project, RepoCommit, RepoCommitChanges, RepoCommitList, RepoDiffResult,
-    RepoFileDiff, RepoFileMetadata, RepoTreeEntry, RepoTreeResult, Repository,
-    SetupAdministratorInput, SetupCheck, SetupCompanyInput, WorkItem, WorkItemAttachment,
-    WorkItemComment, WorkItemQuery, WorkItemRelation, WorkItemReview,
+    RepoFileDiff, RepoFileMetadata, RepoTreeEntry, RepoTreeResult, Repository, RunnerJobPlace,
+    RunnerPhase, SetupAdministratorInput, SetupCheck, SetupCompanyInput, WorkItem,
+    WorkItemAttachment, WorkItemComment, WorkItemQuery, WorkItemRelation, WorkItemReview,
 };
 use studio_core::{
     default_diagnostics_export_path, discover_freecad_executable, home_directory,
@@ -18,10 +18,10 @@ use studio_core::{
     CadLaunchService, ContentCache, CredentialStore, DiagnosticEntry, DiagnosticsLog,
     LegacySettings, MaterializeStatus, NotificationError, NotificationService,
     NotificationStreamEvent, NotificationStreamOptions, OsKeychainCredentialStore, PdmClientConfig,
-    SecretString, SettingsError, SettingsLoad, SettingsUpdate, SetupError, SetupStatus, StateError,
-    StudioSettings, StudioState, ThemePreference, WorkflowError, WorkflowService,
-    WorkingFileMemory, WorkingOnEntry, Workspace, WorkspaceCheckinOptions, WorkspaceError,
-    WorkspaceLabels, WorkspaceMetadata, WorkspaceService,
+    RunnerConnect, RunnerError, RunnerStart, RunnerView, SecretString, SettingsError, SettingsLoad,
+    SettingsUpdate, SetupError, SetupStatus, StateError, StudioSettings, StudioState,
+    ThemePreference, WorkflowError, WorkflowService, WorkingFileMemory, WorkingOnEntry, Workspace,
+    WorkspaceCheckinOptions, WorkspaceError, WorkspaceLabels, WorkspaceMetadata, WorkspaceService,
 };
 use studio_ipc::{
     ApprovalSettingsGetRequest, ApprovalSettingsPRSummaryIpc, AttachmentDeleteRequest,
@@ -52,7 +52,10 @@ use studio_ipc::{
     PullRequestDetailRequest, PullRequestDetailResponse, PullRequestDiffRequest,
     PullRequestMergeabilityIpc, PullRequestReleaseRequest, PullRequestRequestReviewRequest,
     PullRequestReviewRequest, PullRequestReviewRequestMarkerIpc, PullRequestsListRequest,
-    PullRequestsListResponse, SettingsLoadResponse, SettingsMigrateLegacyRequest,
+    PullRequestsListResponse, RunnerCheckIpc, RunnerConnectResponse, RunnerCreateRequest,
+    RunnerCurrentJobIpc, RunnerIpc, RunnerJobPlaceIpc, RunnerPhaseIpc, RunnerProjectIpc,
+    RunnerReconnectRequest, RunnerRequest, RunnerUpdateCommandRequest, RunnerUpdateCommandResponse,
+    RunnersListResponse, SettingsLoadResponse, SettingsMigrateLegacyRequest,
     SettingsMigrateLegacyResponse, SettingsSaveRequest, SetupCheckIpc, SetupChecksResponse,
     SetupCompanyIpc, SetupCompleteRequest, SetupStateIpc, SetupStatusResponse, SetupVerifyRequest,
     StateLoadResponse, StateSaveRequest, StudioEvent, StudioSettingsIpc, StudioStateIpc,
@@ -469,6 +472,202 @@ async fn setup_complete_impl(
         .await
         .map_err(|error| map_setup_error(error.into()))?;
     Ok(map_auth_status(status))
+}
+
+fn map_runner_error(error: RunnerError) -> IpcError {
+    IpcError::new(error.code(), error.to_string())
+        .with_request_id(error.request_id().map(str::to_string))
+}
+
+fn map_runner(runner: RunnerView) -> RunnerIpc {
+    let place = |place: RunnerJobPlace| RunnerJobPlaceIpc {
+        slug: place.slug,
+        name: place.name,
+    };
+    RunnerIpc {
+        id: runner.id,
+        name: runner.name,
+        phase: match runner.phase {
+            RunnerPhase::Waiting => RunnerPhaseIpc::Waiting,
+            RunnerPhase::JoinExpired => RunnerPhaseIpc::JoinExpired,
+            RunnerPhase::Offline => RunnerPhaseIpc::Offline,
+            RunnerPhase::UpdateNeeded => RunnerPhaseIpc::UpdateNeeded,
+            RunnerPhase::Checking => RunnerPhaseIpc::Checking,
+            RunnerPhase::Problem => RunnerPhaseIpc::Problem,
+            RunnerPhase::Working => RunnerPhaseIpc::Working,
+            RunnerPhase::Ready => RunnerPhaseIpc::Ready,
+            RunnerPhase::Unknown => RunnerPhaseIpc::Unknown,
+        },
+        os: runner.os,
+        version: runner.version,
+        cad_version: runner.cad_version,
+        check: runner.check.map(|check| RunnerCheckIpc {
+            status: check.status,
+            code: check.code,
+            detail: check.detail,
+        }),
+        project: runner.project.map(|project| RunnerProjectIpc {
+            id: project.id,
+            slug: project.slug,
+            name: project.name,
+        }),
+        current_job: runner.current_job.map(|job| RunnerCurrentJobIpc {
+            id: job.id,
+            project: place(job.project),
+            repo: place(job.repo),
+        }),
+        joined_at: runner.joined_at,
+        join_expires_at: runner.join_expires_at,
+        last_heartbeat_at: runner.last_heartbeat_at,
+        revoked_at: runner.revoked_at,
+        created_at: runner.created_at,
+    }
+}
+
+fn map_runner_connect(connect: RunnerConnect) -> RunnerConnectResponse {
+    RunnerConnectResponse {
+        runner: map_runner(connect.runner),
+        command: connect.command.expose_secret().to_string(),
+        expires_at: connect.expires_at,
+    }
+}
+
+async fn runners_list_impl(
+    state: &AuthState,
+    connection: AuthConnectionRequest,
+) -> Result<RunnersListResponse, IpcError> {
+    let manager = manager_for(state, &connection)?;
+    let list = studio_core::list_runners(manager.client())
+        .await
+        .map_err(map_runner_error)?;
+    Ok(RunnersListResponse {
+        runners: list.runners.into_iter().map(map_runner).collect(),
+        runner_image: list.runner_image,
+        storage_origin: list.storage_origin,
+    })
+}
+
+async fn runner_get_impl(state: &AuthState, request: RunnerRequest) -> Result<RunnerIpc, IpcError> {
+    let manager = manager_for(state, &request.connection)?;
+    studio_core::get_runner(manager.client(), request.runner_id)
+        .await
+        .map(map_runner)
+        .map_err(map_runner_error)
+}
+
+async fn runner_create_impl(
+    state: &AuthState,
+    request: RunnerCreateRequest,
+) -> Result<RunnerConnectResponse, IpcError> {
+    let manager = manager_for(state, &request.connection)?;
+    let start = RunnerStart {
+        server_address: request.server_address,
+        allow_commands: request.allow_commands,
+    };
+    studio_core::create_runner(manager.client(), &request.name, request.project_id, &start)
+        .await
+        .map(map_runner_connect)
+        .map_err(map_runner_error)
+}
+
+async fn runner_reconnect_impl(
+    state: &AuthState,
+    request: RunnerReconnectRequest,
+) -> Result<RunnerConnectResponse, IpcError> {
+    let manager = manager_for(state, &request.connection)?;
+    let start = RunnerStart {
+        server_address: request.server_address,
+        allow_commands: request.allow_commands,
+    };
+    studio_core::reconnect_runner(manager.client(), request.runner_id, &start)
+        .await
+        .map(map_runner_connect)
+        .map_err(map_runner_error)
+}
+
+async fn runner_check_impl(
+    state: &AuthState,
+    request: RunnerRequest,
+) -> Result<RunnerIpc, IpcError> {
+    let manager = manager_for(state, &request.connection)?;
+    studio_core::request_runner_check(manager.client(), request.runner_id)
+        .await
+        .map(map_runner)
+        .map_err(map_runner_error)
+}
+
+async fn runner_remove_impl(state: &AuthState, request: RunnerRequest) -> Result<(), IpcError> {
+    let manager = manager_for(state, &request.connection)?;
+    studio_core::remove_runner(manager.client(), request.runner_id)
+        .await
+        .map_err(map_runner_error)
+}
+
+async fn runner_update_command_impl(
+    state: &AuthState,
+    request: RunnerUpdateCommandRequest,
+) -> Result<RunnerUpdateCommandResponse, IpcError> {
+    let manager = manager_for(state, &request.connection)?;
+    let command = studio_core::runner_update_command(manager.client(), request.allow_commands)
+        .await
+        .map_err(map_runner_error)?;
+    Ok(RunnerUpdateCommandResponse { command })
+}
+
+#[tauri::command]
+async fn runners_list(
+    state: tauri::State<'_, AuthState>,
+    request: AuthConnectionRequest,
+) -> Result<RunnersListResponse, IpcError> {
+    runners_list_impl(&state, request).await
+}
+
+#[tauri::command]
+async fn runner_get(
+    state: tauri::State<'_, AuthState>,
+    request: RunnerRequest,
+) -> Result<RunnerIpc, IpcError> {
+    runner_get_impl(&state, request).await
+}
+
+#[tauri::command]
+async fn runner_create(
+    state: tauri::State<'_, AuthState>,
+    request: RunnerCreateRequest,
+) -> Result<RunnerConnectResponse, IpcError> {
+    runner_create_impl(&state, request).await
+}
+
+#[tauri::command]
+async fn runner_reconnect(
+    state: tauri::State<'_, AuthState>,
+    request: RunnerReconnectRequest,
+) -> Result<RunnerConnectResponse, IpcError> {
+    runner_reconnect_impl(&state, request).await
+}
+
+#[tauri::command]
+async fn runner_check(
+    state: tauri::State<'_, AuthState>,
+    request: RunnerRequest,
+) -> Result<RunnerIpc, IpcError> {
+    runner_check_impl(&state, request).await
+}
+
+#[tauri::command]
+async fn runner_remove(
+    state: tauri::State<'_, AuthState>,
+    request: RunnerRequest,
+) -> Result<(), IpcError> {
+    runner_remove_impl(&state, request).await
+}
+
+#[tauri::command]
+async fn runner_update_command(
+    state: tauri::State<'_, AuthState>,
+    request: RunnerUpdateCommandRequest,
+) -> Result<RunnerUpdateCommandResponse, IpcError> {
+    runner_update_command_impl(&state, request).await
 }
 
 #[tauri::command]
@@ -3520,6 +3719,13 @@ pub fn run() {
             setup_status,
             setup_verify,
             setup_complete,
+            runners_list,
+            runner_get,
+            runner_create,
+            runner_reconnect,
+            runner_check,
+            runner_remove,
+            runner_update_command,
             auth_login,
             auth_logout,
             auth_status,
@@ -4432,6 +4638,131 @@ mod tests {
                 .expect("stored session")
                 .authenticated
         );
+    }
+
+    #[tokio::test]
+    async fn runner_commands_map_the_contract_and_keep_the_key_out_of_debug() {
+        const RUNNER: &str = r#"{"id":7,"name":"office","phase":"problem","os":"linux","version":"0.2.0","cad_version":"1.1.4","check":{"status":"failed","code":"storage_unreachable","detail":"timeout"},"project":{"id":3,"slug":"gearbox","name":"Gearbox"},"current_job":{"id":12,"project":{"slug":"gearbox","name":"Gearbox"},"repo":{"slug":"housing","name":"Housing"}},"joined_at":null,"join_expires_at":null,"last_heartbeat_at":"later","created_at":"now"}"#;
+        const KEY: &str = "join-k7qf2-m9xr4-tz3hw-8bncp";
+        let (base_url, _handle) = start_server(|method, path| {
+            match (method, path) {
+            ("POST", "/api/v1/auth/login") => (
+                200,
+                r#"{"token":"pdp_sess_x","token_type":"Bearer","expires_at":"2099-01-01T00:00:00Z","user":{"id":1,"username":"elif","email":"elif@acme.example","isInstanceAdmin":true,"createdAt":"now"}}"#.to_string(),
+            ),
+            ("GET", "/api/v1/runners?limit=200&offset=0" | "/api/v1/runners?limit=1&offset=0") => (
+                200,
+                format!(r#"{{"runners":[{RUNNER}],"total":1,"runner_image":"ghcr.io/parametron-io/parametron-runner:0.2.0","storage_origin":"https://files.acme.example:443"}}"#),
+            ),
+            ("POST", "/api/v1/runners/join-keys" | "/api/v1/runners/7/join-key") => (
+                201,
+                format!(r#"{{"runner":{RUNNER},"join_key":"{KEY}","expires_at":"soon"}}"#),
+            ),
+            (_, "/api/v1/runners/7" | "/api/v1/runners/7/check" | "/api/v1/runners/7/revoke") => {
+                (200, RUNNER.to_string())
+            }
+            _ => (
+                404,
+                r#"{"error":{"code":"not_found","message":"resource not found"}}"#.to_string(),
+            ),
+        }
+        });
+        let state = AuthState::with_store(InMemoryCredentialStore::new());
+        let connection = AuthConnectionRequest {
+            base_url,
+            allow_insecure_http: true,
+            request_timeout_ms: Some(2000),
+        };
+        auth_login_impl(
+            &state,
+            AuthLoginRequest {
+                connection: connection.clone(),
+                username: "elif".to_string(),
+                password: "example".to_string(),
+            },
+        )
+        .await
+        .expect("login");
+        let one = |runner_id| RunnerRequest {
+            connection: connection.clone(),
+            runner_id,
+        };
+
+        let expected = serde_json::json!({
+            "id": 7, "name": "office", "phase": "problem", "os": "linux",
+            "version": "0.2.0", "cadVersion": "1.1.4",
+            "check": {"status": "failed", "code": "storage_unreachable", "detail": "timeout"},
+            "project": {"id": 3, "slug": "gearbox", "name": "Gearbox"},
+            "currentJob": {
+                "id": 12, "project": {"slug": "gearbox", "name": "Gearbox"},
+                "repo": {"slug": "housing", "name": "Housing"}
+            },
+            "lastHeartbeatAt": "later", "createdAt": "now"
+        });
+        let list = runners_list_impl(&state, connection.clone())
+            .await
+            .expect("list");
+        assert_eq!(
+            serde_json::to_value(&list).expect("json"),
+            serde_json::json!({
+                "runners": [expected],
+                "runnerImage": "ghcr.io/parametron-io/parametron-runner:0.2.0",
+                "storageOrigin": "https://files.acme.example:443"
+            })
+        );
+        let runner = &list.runners[0];
+        assert_eq!(&runner_get_impl(&state, one(7)).await.expect("get"), runner);
+        assert_eq!(
+            &runner_check_impl(&state, one(7)).await.expect("check"),
+            runner
+        );
+        runner_remove_impl(&state, one(7)).await.expect("remove");
+
+        let created = runner_create_impl(
+            &state,
+            RunnerCreateRequest {
+                connection: connection.clone(),
+                name: "office".to_string(),
+                project_id: None,
+                server_address: "https://pdm.acme.example".to_string(),
+                allow_commands: false,
+            },
+        )
+        .await
+        .expect("create");
+        let reconnect = |server_address: &str| RunnerReconnectRequest {
+            connection: connection.clone(),
+            runner_id: 7,
+            server_address: server_address.to_string(),
+            allow_commands: true,
+        };
+        let again = runner_reconnect_impl(&state, reconnect("https://pdm.acme.example"))
+            .await
+            .expect("reconnect");
+        assert!(created.command.starts_with("docker run "));
+        assert!(again.command.starts_with("docker rm -f "));
+        for made in [&created, &again] {
+            assert!(made.command.contains(KEY));
+            assert_eq!(made.expires_at, "soon");
+            assert!(!format!("{made:?}").contains(KEY));
+        }
+        let update = runner_update_command_impl(
+            &state,
+            RunnerUpdateCommandRequest {
+                connection: connection.clone(),
+                allow_commands: true,
+            },
+        )
+        .await
+        .expect("update");
+        assert!(update.command.contains("PARAMETRON_ALLOW_COMMANDS=true"));
+
+        let missing = runner_get_impl(&state, one(8)).await.expect_err("missing");
+        assert_eq!(missing.code, "not_found");
+        let local = runner_reconnect_impl(&state, reconnect("http://localhost"))
+            .await
+            .expect_err("local");
+        assert_eq!(local.code, "local_runner_server_address");
     }
 
     #[tokio::test]

@@ -78,6 +78,9 @@ Projects/project/repository pages, Settings, profile dialog, route history).
 - `setup_status`, `setup_verify`, `setup_complete`: first setup of a server;
   `setup_complete` stores the session like `auth_login`. See
   [ADR 0028](../decisions/0028-first-server-setup-requests.md).
+- `runners_list`, `runner_get`, `runner_create`, `runner_reconnect`,
+  `runner_check`, `runner_remove`, `runner_update_command`: runners, for instance
+  administrators; see [ADR 0036](../decisions/0036-runner-requests.md).
 - `auth_login`: PDM username/password login (`POST /api/v1/auth/login`) stores
   the session bearer token in the OS credential store; the response contains
   only credential-free status/user metadata.

@@ -17,6 +17,8 @@ pub mod error;
 pub mod freecad_discovery;
 pub mod notifications;
 pub mod pdm;
+pub mod runner_command;
+pub mod runners;
 pub mod session;
 pub mod settings;
 mod settings_file;
@@ -60,6 +62,11 @@ pub use notifications::{
     DEFAULT_NOTIFICATION_RECONNECT_MAX_DELAY,
 };
 pub use pdm::PdmClient;
+pub use runner_command::{RunnerAddressError, RunnerImage, RunnerServerAddress};
+pub use runners::{
+    create_runner, get_runner, list_runners, reconnect_runner, remove_runner, request_runner_check,
+    runner_update_command, RunnerConnect, RunnerError, RunnerList, RunnerStart, RunnerView,
+};
 pub use session::{
     credential_store_key, AuthApiToken, AuthError, AuthManager, AuthStatus, AuthStatusReason,
     AuthTokenKind,
