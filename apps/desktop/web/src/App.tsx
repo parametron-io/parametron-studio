@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ToastHost } from "./components/ToastHost";
+import { RunnersPages } from "./features/runners/RunnersPages";
 import { NotificationInbox } from "./features/notifications/NotificationInbox";
 import {
   describeNotificationError,
@@ -68,6 +69,7 @@ import { SignInScreen } from "./shell/SignInScreen";
 import { ThisComputerScreen, type ThisComputerValues } from "./shell/ThisComputerScreen";
 import { TopBar } from "./shell/TopBar";
 import {
+  isRunnerRoute,
   routeFromHistoryState,
   type AppRoute,
   type RepositorySection,
@@ -227,7 +229,9 @@ export function App() {
       ? `repository:${route.repository.id}`
       : route.name === "project"
         ? `project:${route.project.id}`
-        : route.name;
+        : route.name === "runner"
+          ? `runner:${route.runnerId}`
+          : route.name;
 
   useEffect(() => {
     let active = true;
@@ -878,11 +882,7 @@ export function App() {
     setRoute(next);
   };
 
-  const replaceRepositorySection = (section: RepositorySection) => {
-    if (route.name !== "repository") {
-      return;
-    }
-    const next: AppRoute = { ...route, section };
+  const replaceRoute = (next: AppRoute) => {
     if (typeof window !== "undefined") {
       window.history.replaceState(
         { studioRoute: next, studioContextKey: contextRef.current },
@@ -890,6 +890,12 @@ export function App() {
       );
     }
     setRoute(next);
+  };
+
+  const replaceRepositorySection = (section: RepositorySection) => {
+    if (route.name === "repository") {
+      replaceRoute({ ...route, section });
+    }
   };
 
   const goBack = () => {
@@ -1102,6 +1108,8 @@ export function App() {
 
   const showShell = Boolean(shellKey) && isSetUp(settings);
   const usernameValue = auth?.user?.username ?? "";
+  // A session that ended keeps the page behind the sign-in as it was.
+  const isInstanceAdmin = auth?.user ? auth.user.isInstanceAdmin : null;
   const heading =
     route.name === "projects"
       ? noProjects
@@ -1242,10 +1250,15 @@ export function App() {
           }}
           onNotifications={() => navigate({ name: "notifications" })}
           onSettings={() => navigate({ name: "settings" })}
+          onAdmin={isInstanceAdmin ? () => navigate({ name: "runners" }) : undefined}
+          onRunners={() => navigate({ name: "runners" })}
           onProfile={() => setProfileOpen(true)}
         />
-        <main className="studio-main" id="studio-main">
-          {!online && (
+        <main
+          className={isRunnerRoute(route) ? "studio-main runners-main" : "studio-main"}
+          id="studio-main"
+        >
+          {!online && !isRunnerRoute(route) && (
             <div className="studio-offline-banner" role="status">
               You are offline. PDM requests and live streams will retry when connectivity returns.
             </div>
@@ -1255,12 +1268,29 @@ export function App() {
               <strong>{catalogue.settings.versionMismatchTitle}</strong> {mismatchText}
             </div>
           )}
-          <header className="studio-header">
-            <h1 ref={mainHeadingRef} tabIndex={-1}>
-              {heading}
-            </h1>
-            {lead && <p className="studio-lead">{lead}</p>}
-          </header>
+          {isRunnerRoute(route) ? (
+            <RunnersPages
+              connection={connection}
+              authenticated={authenticated}
+              isInstanceAdmin={isInstanceAdmin !== false}
+              offline={!online || serverStatus === "offline"}
+              route={route}
+              headingRef={mainHeadingRef}
+              onNavigate={(next, replace) => (replace ? replaceRoute(next) : navigate(next))}
+              onAnswer={() => {
+                if (serverStatus === "offline") {
+                  void validateSessionNow();
+                }
+              }}
+            />
+          ) : (
+            <header className="studio-header">
+              <h1 ref={mainHeadingRef} tabIndex={-1}>
+                {heading}
+              </h1>
+              {lead && <p className="studio-lead">{lead}</p>}
+            </header>
+          )}
 
           {route.name === "projects" && (
             <ProjectsPage

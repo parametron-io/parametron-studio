@@ -2,7 +2,7 @@ import markOnDark from "../assets/brand/parametron-mark-on-dark.svg";
 import markOnLight from "../assets/brand/parametron-mark-on-light.svg";
 import type { ServerStatus } from "../lib/requestStatus";
 import { catalogue } from "../ui";
-import type { AppRoute } from "./route";
+import { isRunnerRoute, type AppRoute, type RunnerRoute } from "./route";
 import { BackIcon, BellIcon, SettingsIcon, UserIcon } from "./ShellIcons";
 
 export interface TopBarProps {
@@ -17,6 +17,9 @@ export interface TopBarProps {
   onProject: () => void;
   onNotifications: () => void;
   onSettings: () => void;
+  /** Only for instance administrators. */
+  onAdmin?: () => void;
+  onRunners: () => void;
   onProfile: () => void;
 }
 
@@ -37,6 +40,33 @@ function initials(username: string): string {
   return trimmed.slice(0, 2).toUpperCase();
 }
 
+function RunnersBreadcrumb({ route, onRunners }: { route: RunnerRoute; onRunners: () => void }) {
+  const separator = (
+    <span className="studio-breadcrumb-separator" aria-hidden="true">
+      /
+    </span>
+  );
+  return (
+    <nav className="studio-breadcrumb" aria-label={catalogue.nav.breadcrumbLabel}>
+      <span className="studio-breadcrumb-area">{catalogue.nav.admin}</span>
+      {separator}
+      {route.name === "runners" ? (
+        <span aria-current="page">{catalogue.runners.title}</span>
+      ) : (
+        <>
+          <button type="button" className="studio-breadcrumb-link" onClick={onRunners}>
+            {catalogue.runners.title}
+          </button>
+          {separator}
+          <span aria-current="page">
+            {route.name === "runner" ? route.runnerName : catalogue.runners.addCrumb}
+          </span>
+        </>
+      )}
+    </nav>
+  );
+}
+
 export function TopBar({
   route,
   serverStatus,
@@ -49,6 +79,8 @@ export function TopBar({
   onProject,
   onNotifications,
   onSettings,
+  onAdmin,
+  onRunners,
   onProfile,
 }: TopBarProps) {
   const project = route.name === "project" || route.name === "repository" ? route.project : null;
@@ -89,53 +121,67 @@ export function TopBar({
         <span className="studio-brand-name">{catalogue.brand.wordmark}</span>
       </button>
 
-      <nav className="studio-breadcrumb" aria-label={catalogue.nav.breadcrumbLabel}>
-        {route.name === "projects" ? (
-          <span aria-current="page">{catalogue.nav.projects}</span>
-        ) : (
-          <button type="button" className="studio-breadcrumb-link" onClick={onProjects}>
-            {catalogue.nav.projects}
-          </button>
-        )}
-        {project &&
-          (repository ? (
-            <>
-              <span className="studio-breadcrumb-separator" aria-hidden="true">
-                /
-              </span>
-              <button type="button" className="studio-breadcrumb-link" onClick={onProject}>
-                {project.name}
-              </button>
-            </>
+      {isRunnerRoute(route) ? (
+        <RunnersBreadcrumb route={route} onRunners={onRunners} />
+      ) : (
+        <nav className="studio-breadcrumb" aria-label={catalogue.nav.breadcrumbLabel}>
+          {route.name === "projects" ? (
+            <span aria-current="page">{catalogue.nav.projects}</span>
           ) : (
+            <button type="button" className="studio-breadcrumb-link" onClick={onProjects}>
+              {catalogue.nav.projects}
+            </button>
+          )}
+          {project &&
+            (repository ? (
+              <>
+                <span className="studio-breadcrumb-separator" aria-hidden="true">
+                  /
+                </span>
+                <button type="button" className="studio-breadcrumb-link" onClick={onProject}>
+                  {project.name}
+                </button>
+              </>
+            ) : (
+              <>
+                <span className="studio-breadcrumb-separator" aria-hidden="true">
+                  /
+                </span>
+                <span aria-current="page">{project.name}</span>
+              </>
+            ))}
+          {repository && (
             <>
               <span className="studio-breadcrumb-separator" aria-hidden="true">
                 /
               </span>
-              <span aria-current="page">{project.name}</span>
+              <span aria-current="page">{repository.name}</span>
             </>
-          ))}
-        {repository && (
-          <>
-            <span className="studio-breadcrumb-separator" aria-hidden="true">
-              /
-            </span>
-            <span aria-current="page">{repository.name}</span>
-          </>
-        )}
-        {currentLabel && route.name !== "projects" && (
-          <>
-            <span className="studio-breadcrumb-separator" aria-hidden="true">
-              /
-            </span>
-            <span aria-current="page">{currentLabel}</span>
-          </>
-        )}
-      </nav>
+          )}
+          {currentLabel && route.name !== "projects" && (
+            <>
+              <span className="studio-breadcrumb-separator" aria-hidden="true">
+                /
+              </span>
+              <span aria-current="page">{currentLabel}</span>
+            </>
+          )}
+        </nav>
+      )}
 
       <div className="studio-topbar-search-slot" aria-hidden="true" />
 
       <div className="studio-topbar-actions">
+        {onAdmin && (
+          <button
+            type="button"
+            className="studio-admin-button"
+            aria-pressed={isRunnerRoute(route)}
+            onClick={onAdmin}
+          >
+            {catalogue.nav.admin}
+          </button>
+        )}
         <div
           className={`studio-server-status studio-server-status-${serverStatus}`}
           role="status"

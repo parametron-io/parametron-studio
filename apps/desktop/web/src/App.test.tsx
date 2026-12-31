@@ -64,6 +64,15 @@ vi.mock("./lib/setup", async (importOriginal) => ({
   setupComplete: vi.fn(),
 }));
 
+vi.mock("./lib/runners", () => ({
+  runnersList: vi.fn(),
+  runnerCreate: vi.fn(),
+  runnerReconnect: vi.fn(),
+  runnerCheck: vi.fn(),
+  runnerRemove: vi.fn(),
+  runnerUpdateCommand: vi.fn(),
+}));
+
 vi.mock("./lib/projects", () => ({
   createProject: vi.fn(),
 }));
@@ -127,6 +136,7 @@ import { App } from "./App";
 import { diagnosticsExport, reportFrontendError } from "./lib/diagnostics";
 import { browseBranches, browseProjects, browseRepositories, browseTree, type BrowseProject, type BrowseRepository } from "./lib/browse";
 import { createProject } from "./lib/projects";
+import { runnerCreate, runnersList, type Runner } from "./lib/runners";
 import { createRepository } from "./lib/repositories";
 import { authLogin, authLogout, authStatus, authValidateSession, onStudioEvent, type AuthStatusResponse, type StudioEvent } from "./lib/ipc";
 import { notificationsList, notificationsStreamStart, notificationsStreamStop } from "./lib/notifications";
@@ -387,6 +397,77 @@ describe("App shell and PDM connection/auth boundary", () => {
     mockedNotificationsStreamStop.mockResolvedValue({ stopped: true });
     mockedWorkItemsList.mockResolvedValue({ workItems: [], total: 0, limit: 50, offset: 0 });
     mockedPullRequestsList.mockResolvedValue({ pullRequests: [], total: 0, limit: 50, offset: 0 });
+  });
+
+  describe("runners", () => {
+    const admin = { ...alice, isInstanceAdmin: true };
+    const runner: Runner = {
+      id: 4,
+      name: "lab-runner",
+      phase: "waiting",
+      os: "linux",
+      version: "",
+      cadVersion: "",
+      allowsCommands: false,
+      createdAt: "2026-12-31T12:00:00Z",
+    };
+    const answer = (runners: Runner[]) => ({ runners, runnerImage: "example/runner:0.2.0" });
+    const button = (name: string) => screen.findByRole("button", { name });
+
+    beforeEach(() => {
+      const signedIn = { authenticated: true, baseUrl: "http://127.0.0.1:8080", user: admin };
+      mockedAuthStatus.mockResolvedValue(signedIn);
+      mockedAuthValidateSession.mockResolvedValue(signedIn);
+      vi.mocked(runnersList).mockResolvedValue(answer([]));
+    });
+
+    it("has a way in only for instance administrators", async () => {
+      const signedIn = { authenticated: true, baseUrl: "http://127.0.0.1:8080", user: alice };
+      mockedAuthStatus.mockResolvedValue(signedIn);
+      mockedAuthValidateSession.mockResolvedValue(signedIn);
+      render(<App />);
+      expect(await screen.findByText("Alpha")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Admin" })).not.toBeInTheDocument();
+    });
+
+    it("never keeps the key in the history, and going back skips the form", async () => {
+      render(<App />);
+      fireEvent.click(await button("Admin"));
+      expect(await screen.findByText("No runners yet")).toBeInTheDocument();
+      fireEvent.click(await button("Add runner"));
+      expect(await screen.findByRole("heading", { name: "Add a runner" })).toHaveFocus();
+      vi.mocked(runnerCreate).mockResolvedValue({
+        runner,
+        command: "docker run join-abcde",
+        expiresAt: "",
+      });
+      vi.mocked(runnersList).mockResolvedValue(answer([runner]));
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: "lab-runner" } });
+      fireEvent.change(screen.getByLabelText("Server address"), {
+        target: { value: "https://pdm.example.test" },
+      });
+      fireEvent.click(await button("Create command"));
+      expect(await screen.findByLabelText("Command")).toHaveTextContent("join-abcde");
+      expect(screen.getByRole("heading", { name: "Connect lab-runner" })).toHaveFocus();
+      const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+      expect(breadcrumb).toHaveTextContent("Admin/Runners/lab-runner");
+      expect(JSON.stringify(window.history.state)).not.toContain("join-abcde");
+      expect(JSON.stringify(window.history.state)).toContain("lab-runner");
+      fireEvent.click(await button("Back"));
+      expect(await screen.findByRole("heading", { name: "Runners" })).toBeInTheDocument();
+      expect(document.body.innerHTML).not.toContain("join-abcde");
+    });
+
+    it("shows one message when the connection is lost", async () => {
+      render(<App />);
+      fireEvent.click(await button("Admin"));
+      expect(await screen.findByText("No runners yet")).toBeInTheDocument();
+      act(() => {
+        window.dispatchEvent(new Event("offline"));
+      });
+      expect(await screen.findByText(/No connection to the server/)).toBeInTheDocument();
+      expect(screen.queryByText(/You are offline/)).not.toBeInTheDocument();
+    });
   });
 
   it("reads the remembered state before the first screen", async () => {

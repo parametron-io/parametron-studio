@@ -12,15 +12,35 @@ export type AppRoute =
       section: RepositorySection;
     }
   | { name: "notifications" }
-  | { name: "settings" };
+  | { name: "settings" }
+  | { name: "runners" }
+  | { name: "runner_add" }
+  | { name: "runner"; runnerId: number; runnerName: string };
+
+/** The pages behind "Admin". */
+export type RunnerRoute = Extract<AppRoute, { name: "runners" | "runner_add" | "runner" }>;
+
+export function isRunnerRoute(route: AppRoute): route is RunnerRoute {
+  return route.name === "runners" || route.name === "runner_add" || route.name === "runner";
+}
+
+const PLAIN_ROUTES = ["projects", "notifications", "settings", "runners", "runner_add"] as const;
 
 export function parseRoute(value: unknown): AppRoute {
   if (typeof value !== "object" || value === null) {
     return { name: "projects" };
   }
   const candidate = value as Partial<AppRoute> & Record<string, unknown>;
-  if (candidate.name === "projects" || candidate.name === "notifications" || candidate.name === "settings") {
-    return { name: candidate.name };
+  const plain = PLAIN_ROUTES.find((name) => name === candidate.name);
+  if (plain) {
+    return { name: plain };
+  }
+  if (
+    candidate.name === "runner" &&
+    typeof candidate.runnerId === "number" &&
+    typeof candidate.runnerName === "string"
+  ) {
+    return { name: "runner", runnerId: candidate.runnerId, runnerName: candidate.runnerName };
   }
   if (candidate.name === "project" && typeof candidate.project === "object" && candidate.project !== null) {
     return { name: "project", project: candidate.project as BrowseProject };

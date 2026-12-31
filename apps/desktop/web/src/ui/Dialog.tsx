@@ -8,6 +8,9 @@ export interface DialogProps {
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
+  className?: string;
+  /** Without it a button in the footer closes the dialog. */
+  closeButton?: boolean;
 }
 
 const FOCUSABLE_SELECTOR = [
@@ -25,7 +28,16 @@ function focusableElements(container: HTMLElement): HTMLElement[] {
   );
 }
 
-export function Dialog({ open, title, onClose, children, footer }: DialogProps) {
+/** The element with `data-dialog-focus` gets the focus first, else the first one that can. */
+export function Dialog({
+  open,
+  title,
+  onClose,
+  children,
+  footer,
+  className,
+  closeButton = true,
+}: DialogProps) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
@@ -43,7 +55,10 @@ export function Dialog({ open, title, onClose, children, footer }: DialogProps) 
     openerRef.current = active instanceof HTMLElement ? active : null;
     const dialog = dialogRef.current;
     if (dialog) {
-      const initial = focusableElements(dialog)[0] ?? dialog;
+      const initial =
+        dialog.querySelector<HTMLElement>("[data-dialog-focus]") ??
+        focusableElements(dialog)[0] ??
+        dialog;
       initial.focus({ preventScroll: true });
     }
 
@@ -110,7 +125,7 @@ export function Dialog({ open, title, onClose, children, footer }: DialogProps) 
     >
       <div
         ref={dialogRef}
-        className="ui-dialog"
+        className={["ui-dialog", className].filter(Boolean).join(" ")}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -118,14 +133,16 @@ export function Dialog({ open, title, onClose, children, footer }: DialogProps) 
       >
         <div className="ui-dialog-header">
           <h2 id={titleId}>{title}</h2>
-          <button
-            type="button"
-            className="ui-dialog-close"
-            aria-label={catalogue.dialog.close}
-            onClick={onClose}
-          >
-            ×
-          </button>
+          {closeButton && (
+            <button
+              type="button"
+              className="ui-dialog-close"
+              aria-label={catalogue.dialog.close}
+              onClick={onClose}
+            >
+              ×
+            </button>
+          )}
         </div>
         <div className="ui-dialog-body">{children}</div>
         {footer && <div className="ui-dialog-footer">{footer}</div>}

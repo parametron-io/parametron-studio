@@ -115,6 +115,26 @@ describe("shared UI components", () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it("starts on the marked button and works without a close button", () => {
+    render(
+      <Dialog
+        open
+        title="Remove"
+        closeButton={false}
+        onClose={vi.fn()}
+        footer={
+          <Button variant="secondary" data-dialog-focus>
+            Cancel
+          </Button>
+        }
+      >
+        <button type="button">Copy</button>
+      </Dialog>,
+    );
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    expect(screen.queryByRole("button", { name: catalogue.dialog.close })).not.toBeInTheDocument();
+  });
+
   it("leaves the keyboard alone while sign-in covers the page of the dialog", () => {
     const onClose = vi.fn();
     render(
