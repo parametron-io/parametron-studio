@@ -4644,15 +4644,12 @@ mod tests {
     async fn runner_commands_map_the_contract_and_keep_the_key_out_of_debug() {
         const RUNNER: &str = r#"{"id":7,"name":"office","phase":"problem","os":"linux","version":"0.2.0","cad_version":"1.1.4","check":{"status":"failed","code":"storage_unreachable","detail":"timeout"},"project":{"id":3,"slug":"gearbox","name":"Gearbox"},"current_job":{"id":12,"project":{"slug":"gearbox","name":"Gearbox"},"repo":{"slug":"housing","name":"Housing"}},"joined_at":null,"join_expires_at":null,"last_heartbeat_at":"later","created_at":"now"}"#;
         const KEY: &str = "join-k7qf2-m9xr4-tz3hw-8bncp";
-        let (base_url, _handle) = start_server(|method, path| {
-            match (method, path) {
-            ("POST", "/api/v1/auth/login") => (
-                200,
-                r#"{"token":"pdp_sess_x","token_type":"Bearer","expires_at":"2099-01-01T00:00:00Z","user":{"id":1,"username":"elif","email":"elif@acme.example","isInstanceAdmin":true,"createdAt":"now"}}"#.to_string(),
-            ),
+        let (base_url, _handle) = start_server(|method, path| match (method, path) {
             ("GET", "/api/v1/runners?limit=200&offset=0" | "/api/v1/runners?limit=1&offset=0") => (
                 200,
-                format!(r#"{{"runners":[{RUNNER}],"total":1,"runner_image":"ghcr.io/parametron-io/parametron-runner:0.2.0","storage_origin":"https://files.acme.example:443"}}"#),
+                format!(
+                    r#"{{"runners":[{RUNNER}],"total":1,"runner_image":"ghcr.io/parametron-io/parametron-runner:0.2.0","storage_origin":"https://files.acme.example:443"}}"#
+                ),
             ),
             ("POST", "/api/v1/runners/join-keys" | "/api/v1/runners/7/join-key") => (
                 201,
@@ -4665,24 +4662,27 @@ mod tests {
                 404,
                 r#"{"error":{"code":"not_found","message":"resource not found"}}"#.to_string(),
             ),
-        }
         });
-        let state = AuthState::with_store(InMemoryCredentialStore::new());
+        // A stored session, so the test needs no sign-in.
+        let store = InMemoryCredentialStore::new();
+        let session = serde_json::json!({
+            "base_url": base_url, "token_kind": "session", "token": "pdp_sess_x",
+            "expires_at": "2099-01-01T00:00:00Z", "token_id": null,
+            "user": {"id": 1, "username": "elif", "email": "elif@acme.example",
+                     "isInstanceAdmin": true, "createdAt": "now"}
+        });
+        store
+            .save(
+                &studio_core::credential_store_key(&base_url),
+                &SecretString::new(session.to_string()),
+            )
+            .expect("save session");
+        let state = AuthState::with_store(store);
         let connection = AuthConnectionRequest {
             base_url,
             allow_insecure_http: true,
             request_timeout_ms: Some(2000),
         };
-        auth_login_impl(
-            &state,
-            AuthLoginRequest {
-                connection: connection.clone(),
-                username: "elif".to_string(),
-                password: "example".to_string(),
-            },
-        )
-        .await
-        .expect("login");
         let one = |runner_id| RunnerRequest {
             connection: connection.clone(),
             runner_id,
