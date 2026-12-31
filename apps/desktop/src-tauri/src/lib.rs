@@ -4177,7 +4177,7 @@ mod tests {
         assert_eq!(response.metadata.lock_scope, "repo");
         assert_eq!(response.metadata.lock_group_id, "group-r");
         assert_eq!(response.metadata.branch, "feature-x");
-        assert!(response.workspace_path.ends_with("alpha/part"));
+        assert!(std::path::Path::new(&response.workspace_path).ends_with("alpha/part"));
         assert!(workspace_folder
             .join("alpha")
             .join("part")
@@ -5379,6 +5379,12 @@ mod tests {
             },
         )
         .expect("seed cad apps");
+        let this_platform = std::env::consts::OS;
+        let (other_platform, other_command) = if this_platform == "windows" {
+            ("linux", "/usr/bin/freecad")
+        } else {
+            ("windows", "C:/Old/FreeCAD.exe")
+        };
         let freecad_stub = root.join("freecad");
         std::fs::write(&freecad_stub, b"stub").expect("freecad stub");
         let freecad_stub_path = freecad_stub.to_string_lossy().to_string();
@@ -5403,10 +5409,10 @@ mod tests {
             .find(|application| application.id == "freecad")
             .expect("freecad");
         assert_eq!(
-            freecad.platforms["linux"].command,
+            freecad.platforms[this_platform].command,
             freecad_stub_path.as_str()
         );
-        assert_eq!(freecad.platforms["windows"].command, "C:/Old/FreeCAD.exe");
+        assert_eq!(freecad.platforms[other_platform].command, other_command);
         assert!(cad
             .applications
             .iter()
@@ -5452,11 +5458,11 @@ mod tests {
             .applications
             .iter()
             .find(|application| application.id == "freecad")
-            .expect("freecad remains for windows");
-        assert!(!cleared_freecad.platforms.contains_key("linux"));
+            .expect("freecad remains for the other platform");
+        assert!(!cleared_freecad.platforms.contains_key(this_platform));
         assert_eq!(
-            cleared_freecad.platforms["windows"].command,
-            "C:/Old/FreeCAD.exe"
+            cleared_freecad.platforms[other_platform].command,
+            other_command
         );
         assert!(cleared
             .applications
