@@ -106,6 +106,10 @@ WorkspaceService::check_in(root, WorkspaceCheckinOptions { idempotency_key? })
   transfer, and marks the transferred file read-only locally.
 - `release_locks(root)` calls `DELETE /locks/{group}`, clears lock group/expiry
   metadata, and preserves working files.
+- When the server does not have the lock any more, `heartbeat` and `check_in` fail
+  with `lock_lost` and `release_locks` counts as done. The record then has no lock
+  and `lock_lost: true`, until the next checkout. See
+  [ADR 0018](../decisions/0018-repository-checkout-workspace-and-lock-state.md).
 - `Workspace::cleanup_metadata(root)` removes safe metadata only when no lock
   group is active (`active_lock_group` otherwise); working files are preserved.
   Stale metadata temp files older than the cache temp age are cleaned. Studio's

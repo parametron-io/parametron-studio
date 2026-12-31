@@ -15,6 +15,10 @@ struct Remote {
     locks_given: usize,
     commits: usize,
     refuse_release: bool,
+    /// Every request gets this status and code.
+    refuse_all: Option<(u16, &'static str)>,
+    /// The lock has run out but is not cleaned up yet.
+    lock_ran_out: bool,
 }
 
 impl Remote {
@@ -23,7 +27,40 @@ impl Remote {
             FakeResponse::json(status, json!({"error": {"code": code, "message": code}}))
         };
         let body: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+        if let Some((status, code)) = self.refuse_all {
+            return refused(status, code);
+        }
         match (method, path) {
+            ("GET", "/api/v1/repos/7/locks") => {
+                let locks: Vec<_> = self
+                    .lock
+                    .iter()
+                    .filter(|_| !self.lock_ran_out)
+                    .map(|group| {
+                        json!({
+                            "id": 1, "lock_group_id": group, "scope": "repo",
+                            "holder": {"id": 1, "username": "alice"}
+                        })
+                    })
+                    .collect();
+                FakeResponse::json(200, json!({"locks": locks}))
+            }
+            ("POST", "/api/v1/repos/7/locks/heartbeat") => match &self.lock {
+                None => refused(404, "not_found"),
+                Some(group) => {
+                    let extended: &[&str] = if self.lock_ran_out { &[] } else { &["*"] };
+                    FakeResponse::json(
+                        200,
+                        json!({
+                            "repo_id": 7, "lock_group_id": group, "extended_paths": extended,
+                            "expires_at": "2099-01-01T00:00:00Z"
+                        }),
+                    )
+                }
+            },
+            ("POST", "/api/v1/repos/7/checkin") if self.lock.is_none() || self.lock_ran_out => {
+                refused(409, "lock_not_held")
+            }
             ("POST", "/api/v1/repos/7/checkout") => {
                 assert_eq!(body["scope"], "repo");
                 // Like PDM: also the holder does not get a second lock.
@@ -773,4 +810,172 @@ fn kept_files_never_replace_each_other() {
         update.free_location("a").expect("location"),
         first.join("2 a")
     );
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Action {
+    Heartbeat,
+    Release,
+    CheckIn,
+}
+
+const ACTIONS: [Action; 3] = [Action::Heartbeat, Action::Release, Action::CheckIn];
+
+impl Trial {
+    async fn act(&self, action: Action) -> Result<WorkspaceMetadata, WorkspaceError> {
+        let root = self.root();
+        match action {
+            Action::Heartbeat => self.service.heartbeat(root).await.map(|done| done.metadata),
+            Action::Release => self
+                .service
+                .release_locks(root)
+                .await
+                .map(|done| done.metadata),
+            Action::CheckIn => self
+                .service
+                .check_in(root, WorkspaceCheckinOptions::default())
+                .await
+                .map(|done| done.metadata),
+        }
+    }
+
+    fn record(&self) -> WorkspaceMetadata {
+        Workspace::load(self.root()).expect("load").metadata
+    }
+
+    /// Checked out, with a file that the person changed.
+    async fn with_a_change(tag: &str) -> Self {
+        let trial = Self::new(tag, &[("a", "a1"), ("b", "b1")]);
+        trial.check_out("main").await;
+        fs::write(trial.root().join("a"), "mine").expect("edit");
+        trial
+    }
+
+    async fn assert_goes_on(&self, action: Action) {
+        let answer = self.act(action).await;
+        match (action, answer) {
+            (Action::Release, answer) => assert!(answer.expect("released").lock_lost),
+            (_, answer) => {
+                let error = answer.expect_err("lock lost");
+                assert_eq!(error, WorkspaceError::LockLost, "{action:?}");
+                assert_eq!(error.code(), "lock_lost");
+            }
+        }
+        let record = self.record();
+        assert!(record.lock_lost);
+        assert_eq!(record.lock_group_id, "");
+        assert_eq!(record.lock_expires_at, None);
+        assert!(record
+            .files
+            .iter()
+            .all(|file| !file.writable && !file.locked));
+        assert_eq!(record.files[0].sha256, sha(b"a1"));
+        assert!(self.is_read_only("a") && self.is_read_only("b"));
+        assert_eq!(self.remote().commits, 1);
+
+        // The change is still there and can be checked in.
+        self.remote().lock_ran_out = false;
+        self.remote().lock = None;
+        let outcome = self.check_out("main").await;
+        assert!(!outcome.metadata.lock_lost);
+        self.assert_files(&[("a", "mine"), ("b", "b1")]);
+        assert_eq!(self.changes(), ["modify a"]);
+        self.act(Action::CheckIn).await.expect("check in");
+        assert_eq!(self.remote().commits, 2);
+        assert!(!self.record().lock_lost);
+    }
+}
+
+#[tokio::test]
+async fn a_lock_that_was_removed_on_the_server_is_noticed() {
+    for action in ACTIONS {
+        let trial = Trial::with_a_change("lock-removed").await;
+        trial.remote().lock = None;
+        trial.assert_goes_on(action).await;
+    }
+}
+
+#[tokio::test]
+async fn a_lock_that_ran_out_on_the_server_is_noticed() {
+    for action in [Action::Heartbeat, Action::CheckIn] {
+        let trial = Trial::with_a_change("lock-ran-out").await;
+        trial.remote().lock_ran_out = true;
+        trial.assert_goes_on(action).await;
+    }
+}
+
+/// The record says that the lock ran out while the computer was off.
+#[tokio::test]
+async fn a_check_in_after_the_recorded_expiry_asks_the_server() {
+    let trial = Trial::with_a_change("recorded-expiry").await;
+    let mut workspace = Workspace::load(trial.root()).expect("load");
+    let mut record = workspace.metadata().clone();
+    record.lock_expires_at = Some("2020-01-01T00:00:00Z".to_string());
+    workspace.update_metadata(record).expect("record");
+
+    let error = trial.act(Action::CheckIn).await.expect_err("expired");
+    assert_eq!(error.code(), "lock_expired");
+    assert!(!trial.record().lock_lost);
+
+    trial.remote().lock = None;
+    trial.assert_goes_on(Action::CheckIn).await;
+}
+
+#[tokio::test]
+async fn other_answers_do_not_count_as_a_lost_lock() {
+    for action in ACTIONS {
+        let trial = Trial::with_a_change("lock-kept").await;
+        let before = trial.record();
+        // `not_found` for everything: the repository is gone or not visible.
+        for (status, code) in [
+            (404, "not_found"),
+            (403, "forbidden"),
+            (401, "session_expired"),
+            (500, "internal"),
+        ] {
+            trial.remote().refuse_all = Some((status, code));
+            let error = trial.act(action).await.expect_err(code);
+            assert_eq!(error.code(), code, "{action:?}");
+            let mut after = trial.record();
+            after.pending_checkin = None;
+            assert_eq!(after, before, "{action:?} {code}");
+            assert!(!trial.is_read_only("a"));
+        }
+        trial.remote().refuse_all = None;
+        trial.act(action).await.expect("the lock is still there");
+    }
+}
+
+#[tokio::test]
+async fn no_answer_does_not_count_as_a_lost_lock() {
+    for action in ACTIONS {
+        let mut trial = Trial::with_a_change("no-answer").await;
+        trial.remote().lock = None;
+        let unreachable = crate::config::PdmClientConfig::builder("http://127.0.0.1:1")
+            .allow_insecure_http(true)
+            .retry_policy(0, Duration::from_millis(1))
+            .build()
+            .expect("config");
+        trial.service.client =
+            PdmClient::new(unreachable, crate::auth::static_token_provider("test"))
+                .expect("client");
+        trial.act(action).await.expect_err("no answer");
+        assert!(!trial.record().lock_lost);
+        assert_ne!(trial.record().lock_group_id, "");
+    }
+}
+
+/// A heartbeat can get its answer after a check-in has given the lock back.
+#[tokio::test]
+async fn a_late_answer_does_not_touch_a_newer_record() {
+    let trial = Trial::with_a_change("late-answer").await;
+    let mut before = Workspace::load(trial.root()).expect("load");
+    trial.act(Action::CheckIn).await.expect("check in");
+    let record = trial.record();
+    trial
+        .service
+        .note_lost_lock(&mut before)
+        .expect("late answer");
+    assert_eq!(trial.record(), record);
+    assert!(!record.lock_lost);
 }

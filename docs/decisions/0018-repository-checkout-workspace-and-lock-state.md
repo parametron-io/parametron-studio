@@ -4,7 +4,7 @@
 
 Accepted. The storage of the Working on list is replaced by
 [ADR 0027](0027-remembered-state-in-state-json.md). **Check out again** was
-added with Studio #91.
+added with Studio #91, **A lock that is gone** with Studio #93.
 
 ## Context
 
@@ -88,6 +88,21 @@ while offline.
   "You have it" with expiry. While a checked-out workspace has an active lock
   and the app is online, a 60-second interval calls `workspace_heartbeat`
   silently; errors never discard local state.
+- **A lock that is gone:** The server can drop a lock while the folder still has
+  it in its record: an administrator removes it, or it runs out while the
+  computer is off. A heartbeat, a release and a check-in notice it. Studio then
+  takes the lock out of the record, sets `lock_lost` there, makes the files
+  read-only and removes the Working on entry, as after a release. Local changes
+  stay. The screen says that the lock is gone, and **Check out** starts again
+  with the table above. A release counts as done; a check-in changes nothing on
+  the server.
+  - `lock_not_held` for a repository lock says so directly. `not_found` can also
+    mean the repository, so then the list of locks decides. It is also asked when
+    a heartbeat extended nothing, which is the answer of PDM for a lock that ran
+    out and is not cleaned up yet, and when a check-in finds that the recorded
+    expiry has passed.
+  - No answer, a server error, an expired sign-in or a repository that the person
+    may not see any more does not count.
 - **Offline:** When offline, local workspace load, changes, files, and the
   Working on list remain available; checkout, check-in, heartbeat, and release
   server actions are disabled and no lock polling/heartbeat is sent.
@@ -117,6 +132,8 @@ while offline.
   and release making files read-only.
 - Core tests cover every row of the table, with read-only files and with another
   branch, and a checkout that stops while downloading or halfway and starts again.
+- Core tests cover a lock that was removed or ran out for each of the three
+  actions, the answers that do not count, and checking out and in afterwards.
 - Desktop Tauri test covers `workspace_checkout_repository`, `workspace_locks`,
   and `browse_branches` mapping and workspace path creation.
 - Frontend tests cover branch-only checkout dialog (existing and atomic new

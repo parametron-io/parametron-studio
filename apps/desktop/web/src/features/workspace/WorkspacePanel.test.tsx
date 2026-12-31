@@ -85,6 +85,7 @@ const metadata: WorkspaceMetadataIpc = {
   branch: "main",
   baseCommitSha: "base-commit-1",
   lockScope: "repo",
+  lockLost: false,
   lockGroupId: "group-1",
   partial: false,
   lockExpiresAt: "2099-01-01T00:00:00Z",
@@ -421,6 +422,132 @@ describe("WorkspacePanel repository checkout and locks", () => {
     expect(screen.getByText(/The files of this computer were kept here/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Checked out" })).toBeDisabled();
     expect(screen.queryByText(sentence)).not.toBeInTheDocument();
+  });
+
+  describe("when the lock is gone on the server", () => {
+    const message =
+      "Your lock is gone: it ran out or was removed. Your changes are still here. Check out to go on.";
+    const lostMetadata = { ...readonlyMetadata, lockLost: true };
+    const lockLost = { code: "lock_lost", message };
+    let current: WorkspaceLoadResponse;
+
+    /** What the core does before it answers: the record has no lock any more. */
+    const loseLock = () => {
+      current = {
+        exists: true,
+        metadata: lostMetadata,
+        changes: [{ action: "modify", path: "parts/a.FCStd", sha256: "c".repeat(64), sizeBytes: 10, writable: false }],
+      };
+    };
+
+    beforeEach(() => {
+      current = loadedResponse;
+      mockedLoad.mockImplementation(async () => current);
+      resetStudioState({
+        workingOn: [
+          {
+            connectionKey: `${connection.baseUrl}|alice`,
+            projectSlug: "alpha",
+            repoSlug: "part",
+            repoId: 7,
+            branch: "main",
+            workspacePath,
+            checkedOutAt: "now",
+          },
+        ],
+      });
+      const rejected = async () => {
+        loseLock();
+        throw lockLost;
+      };
+      mockedCheckin.mockImplementation(rejected);
+      mockedHeartbeat.mockImplementation(rejected);
+      mockedRelease.mockImplementation(async () => {
+        loseLock();
+        return { metadata: lostMetadata, result: { repoId: 7, lockGroupId: "group-1", releasedPaths: [] } };
+      });
+    });
+
+    const expectLost = () => {
+      expect(screen.getByText(message)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Check out" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Release" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Check in" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Heartbeat locks" })).toBeDisabled();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.queryByText(/The files are read-only now/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Released/)).not.toBeInTheDocument();
+      expect(within(screen.getByRole("list", { name: "Local changes" })).getByText("modify")).toBeInTheDocument();
+      expect(studioState().workingOn).toEqual([]);
+    };
+
+    it.each(["Heartbeat locks", "Release", "Check in"])("says so and lets the person go on after: %s", async (action) => {
+      renderPanel();
+      fireEvent.click(await screen.findByRole("button", { name: action }));
+      if (action === "Check in") {
+        const dialog = await screen.findByRole("dialog", { name: "Check in changes" });
+        fireEvent.click(within(dialog).getByRole("button", { name: "Check in" }));
+      }
+      expect(await screen.findByRole("list", { name: "Local changes" })).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Check out" })).toBeEnabled());
+      expectLost();
+    });
+
+    it("is noticed in the background, and is still shown after a restart", async () => {
+      vi.useFakeTimers();
+      try {
+        const rendered = renderPanel();
+        await act(async () => vi.advanceTimersByTimeAsync(0));
+        fireEvent.click(screen.getByRole("button", { name: "Check in" }));
+        await act(async () => vi.advanceTimersByTimeAsync(60_000));
+        expectLost();
+        rendered.unmount();
+        renderPanel();
+        await act(async () => vi.advanceTimersByTimeAsync(0));
+        expectLost();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("leaves it to a running check-in, which gives the lock back too", async () => {
+      vi.useFakeTimers();
+      try {
+        const running = deferred<Awaited<ReturnType<typeof workspaceCheckin>>>();
+        mockedCheckin.mockImplementation(() => running.promise);
+        renderPanel();
+        await act(async () => vi.advanceTimersByTimeAsync(0));
+        fireEvent.click(screen.getByRole("button", { name: "Check in" }));
+        const dialog = screen.getByRole("dialog", { name: "Check in changes" });
+        fireEvent.click(within(dialog).getByRole("button", { name: "Check in" }));
+        await act(async () => vi.advanceTimersByTimeAsync(60_000));
+        expect(mockedHeartbeat).toHaveBeenCalled();
+        expect(screen.queryByText(message)).not.toBeInTheDocument();
+        expect(dialog).toBeInTheDocument();
+        current = { exists: true, metadata: readonlyMetadata, changes: [] };
+        await act(async () =>
+          running.resolve({
+            metadata: readonlyMetadata,
+            result: {
+              repoId: 7,
+              branch: "main",
+              baseCommitSha: "base-commit-1",
+              commitSha: "commit-2",
+              requestHash: "hash",
+              idempotencyKey: "key",
+              changedPaths: ["parts/a.FCStd"],
+            },
+            uploadedObjects: 1,
+            skippedPresentObjects: 0,
+          }),
+        );
+        expect(screen.getByText(/Checked in commit commit-2/)).toBeInTheDocument();
+        expect(screen.queryByText(message)).not.toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it("selects the default branch when the last one is gone from the server", async () => {

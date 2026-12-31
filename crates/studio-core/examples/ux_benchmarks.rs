@@ -106,6 +106,7 @@ fn workspace_fixture(root: &std::path::Path, files: usize) -> std::path::PathBuf
             partial: false,
             files_layout: String::new(),
             lock_expires_at: None,
+            lock_lost: false,
             conflicts: Vec::new(),
             excluded_paths: Vec::new(),
             files: records,
