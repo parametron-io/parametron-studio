@@ -196,6 +196,9 @@ export function ThisComputerScreen({
 
   const allFound = CAD_APPLICATIONS.every(({ id }) => cad[id].source === "found");
 
+  const laterHint = allFound ? `${text.foundHint} ${text.changeLaterHint}` : text.changeLaterHint;
+  const cadHint = managed ? text.managedHint : laterHint;
+
   return (
     <AuthCard label={text.title} onSubmit={() => void save()}>
       <div>
@@ -239,6 +242,7 @@ export function ThisComputerScreen({
             const { path, source } = cad[id];
             const problem = problems.cad?.id === id ? problems.cad.message : null;
             const label = path ? text.change : text.choose;
+            const managedHint = managed ? "studio-cad-hint" : undefined;
             return (
               <li key={id} className="studio-setup-row">
                 <i className={`studio-computer-dot${path ? "" : " studio-computer-dot-off"}`} />
@@ -261,7 +265,7 @@ export function ThisComputerScreen({
                   }}
                   variant="secondary"
                   aria-label={`${label} ${name}`}
-                  aria-describedby={problem ? `studio-cad-${id}-error` : undefined}
+                  aria-describedby={problem ? `studio-cad-${id}-error` : managedHint}
                   disabled={busy || managed}
                   onClick={() => void chooseCad(id, name)}
                 >
@@ -271,11 +275,9 @@ export function ThisComputerScreen({
             );
           })}
         </ul>
-        {!managed && (
-          <span className="ui-field-hint">
-            {allFound ? `${text.foundHint} ${text.changeLaterHint}` : text.changeLaterHint}
-          </span>
-        )}
+        <span id="studio-cad-hint" className="ui-field-hint">
+          {cadHint}
+        </span>
       </div>
       {problems.other && (
         <div

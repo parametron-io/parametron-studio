@@ -190,7 +190,9 @@ describe("ThisComputerScreen", () => {
     expect(screen.getByText("/etc/studio/settings.toml")).toBeVisible();
     expect(await screen.findByText("Not found")).toBeVisible();
     expect(discover).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Choose FreeCAD" })).toBeDisabled();
+    const choose = screen.getByRole("button", { name: "Choose FreeCAD" });
+    expect(choose).toBeDisabled();
+    expect(choose).toHaveAccessibleDescription("Set in the settings file.");
     expect(screen.queryByText(LATER)).not.toBeInTheDocument();
     start();
     await waitFor(() => expect(onSave).toHaveBeenCalledWith({ workspaceFolder: "~/Parametron" }));

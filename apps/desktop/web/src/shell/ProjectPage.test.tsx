@@ -154,7 +154,9 @@ describe("ProjectPage repositories", () => {
     expect(await screen.findByLabelText("Team")).toHaveValue("managers");
     expect(screen.getByRole("button", { name: "Add new user" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /New team|Create team/i })).not.toBeInTheDocument();
-    expect(listTeamMembers).toHaveBeenCalledWith({ connection, project: "alpha", team: "managers" });
+    await waitFor(() =>
+      expect(listTeamMembers).toHaveBeenCalledWith({ connection, project: "alpha", team: "managers" }),
+    );
   });
 
   it("lists identifiers, visibility and default branch, hiding config and archived repositories", async () => {

@@ -496,6 +496,7 @@ export const catalogue = {
     chooseCadTitle: "Choose {application}",
     foundHint: "Found on this computer.",
     changeLaterHint: "You can change this later in Settings.",
+    managedHint: "Set in the settings file.",
     start: "Start working",
     saving: "Saving...",
   },

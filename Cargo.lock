@@ -3512,7 +3512,9 @@ name = "studio-core"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "bytes",
  "hex",
+ "http-body",
  "keyring",
  "percent-encoding",
  "reqwest 0.12.28",

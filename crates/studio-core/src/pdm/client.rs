@@ -5,7 +5,10 @@
 //! centralized.
 
 use std::fmt;
+use std::path::Path;
+use std::time::Duration;
 
+use bytes::Bytes;
 use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
 use reqwest::{Method, Url};
 use serde::de::DeserializeOwned;
@@ -17,6 +20,7 @@ use crate::config::{ConfigError, PdmClientConfig};
 use crate::error::{ApiErrorEnvelope, PdmError, TransportErrorKind};
 
 use super::model::*;
+use super::upload::{FileUploadError, UploadBody};
 
 const PATH_SEGMENT_ENCODE_SET: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'-')
@@ -34,6 +38,8 @@ enum RequestAuth {
 #[derive(Clone)]
 pub struct PdmClient {
     inner: reqwest::Client,
+    /// For signed URLs only: no limit for the total time of a request.
+    transfers: reqwest::Client,
     config: PdmClientConfig,
     tokens: SharedTokenProvider,
 }
@@ -156,19 +162,11 @@ impl NotificationSseStream {
 impl PdmClient {
     /// Construct a client using validated configuration and a token provider.
     pub fn new(config: PdmClientConfig, tokens: SharedTokenProvider) -> Result<Self, PdmError> {
-        let inner = reqwest::Client::builder()
-            .connect_timeout(config.connect_timeout())
-            .timeout(config.request_timeout())
-            .user_agent(config.user_agent())
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|_| PdmError::Transport {
-                kind: TransportErrorKind::Other,
-                status: None,
-                retryable: false,
-            })?;
+        let inner = build_http_client(&config, Some(config.request_timeout()))?;
+        let transfers = build_http_client(&config, None)?;
         Ok(Self {
             inner,
+            transfers,
             config,
             tokens,
         })
@@ -1126,19 +1124,66 @@ impl PdmClient {
         bytes: &[u8],
         content_type: Option<&str>,
     ) -> Result<(), PdmError> {
+        let body = UploadBody::from_bytes(Bytes::copy_from_slice(bytes));
+        self.presigned_put_body(presigned_url, body, content_type)
+            .await
+    }
+
+    /// Stream a file from disk to a presigned URL without attaching a bearer
+    /// token and without holding the file in memory.
+    ///
+    /// `sha256` and `size` are what the caller computed before. If the file
+    /// does not match them any more, its last bytes are never sent.
+    pub async fn presigned_put_file(
+        &self,
+        presigned_url: &str,
+        path: &Path,
+        sha256: &str,
+        size: u64,
+        content_type: Option<&str>,
+    ) -> Result<(), FileUploadError> {
+        let (body, failure) = UploadBody::from_file(path, sha256, size);
+        let result = self
+            .presigned_put_body(presigned_url, body, content_type)
+            .await;
+        match failure.take() {
+            Some(failure) => Err(failure),
+            None => result.map_err(FileUploadError::Transfer),
+        }
+    }
+
+    async fn presigned_put_body(
+        &self,
+        presigned_url: &str,
+        body: UploadBody,
+        content_type: Option<&str>,
+    ) -> Result<(), PdmError> {
         let url = self.resolve_presigned_url(presigned_url)?;
-        let mut request = self.inner.put(url).body(bytes.to_vec());
+        let progress = body.progress();
+        let mut request = self
+            .transfers
+            .put(url)
+            .header(reqwest::header::CONTENT_LENGTH, body.remaining())
+            .body(reqwest::Body::wrap(body));
         if let Some(content_type) = content_type {
             request = request.header(reqwest::header::CONTENT_TYPE, content_type);
         }
-        let response = request.send().await.map_err(|error| {
-            let kind = reqwest_error_kind(&error);
-            PdmError::PresignedTransfer {
-                operation: "upload",
-                status: None,
-                retryable: kind.retryable(),
+        let sending = request.send();
+        tokio::pin!(sending);
+        let response = loop {
+            let waiting = progress.waiting(
+                self.config.transfer_stall_timeout(),
+                self.config.upload_answer_timeout(),
+            );
+            if waiting.deadline <= tokio::time::Instant::now() {
+                return Err(waiting.error);
             }
-        })?;
+            tokio::select! {
+                biased;
+                result = &mut sending => break result.map_err(|error| transfer_error("upload", &error))?,
+                () = tokio::time::sleep_until(waiting.deadline) => {}
+            }
+        };
         if response.status().is_success() {
             Ok(())
         } else {
@@ -1165,7 +1210,9 @@ impl PdmClient {
     ///
     /// Chunks are delivered incrementally to `on_chunk` so large CAD objects
     /// can be written to disk and hashed without buffering the whole object in
-    /// memory. Errors never expose the presigned URL or query string.
+    /// memory. The total time has no limit; the download stops when no data
+    /// arrives for `transfer_stall_timeout`. Errors never expose the presigned
+    /// URL or query string.
     pub async fn presigned_get_stream<F>(
         &self,
         presigned_url: &str,
@@ -1175,14 +1222,15 @@ impl PdmClient {
         F: FnMut(&[u8]) -> Result<(), PdmError>,
     {
         let url = self.resolve_presigned_url(presigned_url)?;
-        let mut response = self.inner.get(url).send().await.map_err(|error| {
-            let kind = reqwest_error_kind(&error);
-            PdmError::PresignedTransfer {
-                operation: "download",
-                status: None,
-                retryable: kind.retryable(),
-            }
-        })?;
+        let limit = self.config.transfer_stall_timeout();
+        let stalled = |_| PdmError::TransferStalled {
+            operation: "download",
+            limit,
+        };
+        let mut response = tokio::time::timeout(limit, self.transfers.get(url).send())
+            .await
+            .map_err(stalled)?
+            .map_err(|error| transfer_error("download", &error))?;
         if !response.status().is_success() {
             return Err(PdmError::PresignedTransfer {
                 operation: "download",
@@ -1191,22 +1239,13 @@ impl PdmClient {
             });
         }
         let mut total = 0u64;
-        loop {
-            match response.chunk().await {
-                Ok(Some(chunk)) => {
-                    on_chunk(&chunk)?;
-                    total += chunk.len() as u64;
-                }
-                Ok(None) => break,
-                Err(error) => {
-                    let kind = reqwest_error_kind(&error);
-                    return Err(PdmError::PresignedTransfer {
-                        operation: "download",
-                        status: None,
-                        retryable: kind.retryable(),
-                    });
-                }
-            }
+        while let Some(chunk) = tokio::time::timeout(limit, response.chunk())
+            .await
+            .map_err(stalled)?
+            .map_err(|error| transfer_error("download", &error))?
+        {
+            on_chunk(&chunk)?;
+            total += chunk.len() as u64;
         }
         Ok(total)
     }
@@ -1292,16 +1331,7 @@ impl PdmClient {
         let url = self
             .config
             .endpoint_url("/api/v1/notifications/stream", &[])?;
-        let stream_client = reqwest::Client::builder()
-            .connect_timeout(self.config.connect_timeout())
-            .user_agent(self.config.user_agent())
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|_| PdmError::Transport {
-                kind: TransportErrorKind::Other,
-                status: None,
-                retryable: false,
-            })?;
+        let stream_client = build_http_client(&self.config, None)?;
         let response = stream_client
             .get(url)
             .bearer_auth(token.expose_secret())
@@ -1814,6 +1844,24 @@ impl PdmClient {
     }
 }
 
+fn build_http_client(
+    config: &PdmClientConfig,
+    total_timeout: Option<Duration>,
+) -> Result<reqwest::Client, PdmError> {
+    let mut builder = reqwest::Client::builder()
+        .connect_timeout(config.connect_timeout())
+        .user_agent(config.user_agent())
+        .redirect(reqwest::redirect::Policy::none());
+    if let Some(timeout) = total_timeout {
+        builder = builder.timeout(timeout);
+    }
+    builder.build().map_err(|_| PdmError::Transport {
+        kind: TransportErrorKind::Other,
+        status: None,
+        retryable: false,
+    })
+}
+
 fn encode_segment(segment: &str) -> String {
     utf8_percent_encode(segment, PATH_SEGMENT_ENCODE_SET).to_string()
 }
@@ -1869,6 +1917,15 @@ fn reqwest_error_kind(error: &reqwest::Error) -> TransportErrorKind {
         TransportErrorKind::Protocol
     } else {
         TransportErrorKind::Other
+    }
+}
+
+/// Error of a transfer with a signed URL. The URL is never kept.
+fn transfer_error(operation: &'static str, error: &reqwest::Error) -> PdmError {
+    PdmError::PresignedTransfer {
+        operation,
+        status: None,
+        retryable: reqwest_error_kind(error).retryable(),
     }
 }
 

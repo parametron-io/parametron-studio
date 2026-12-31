@@ -52,6 +52,10 @@ The default suite is hermetic with no external services:
   request-id, pagination/query/path encoding, safe GET retry vs non-retried
   POST, timeout classification, presigned transfer without bearer auth, and
   secret redaction).
+- Transfer tests with short limits and a slow local server: uploads and downloads
+  that are slower than the request limit but keep moving, that stand still, or
+  get no answer; an empty file, the exact `Content-Length`, a file that changes
+  during its upload, and no partial file after a stopped download.
 - Authentication/credential tests using `InMemoryCredentialStore` and a local
   fake PDM auth server: login persistence/credential-free status, stored
   credential restore/expiry clearing, bootstrap token rejection/discard, logout
@@ -309,6 +313,17 @@ matches the repository ruleset required check context.
   `PARAMETRON_STUDIO_REAL_PDM_ALLOW_INSECURE_HTTP=1`), creating a unique project
   and repository through the Rust PDM client. It is excluded from the default
   hermetic suite.
+- **Large transfer (explicit opt-in):** the ignored
+  `pdm::transfer_tests::large_file_moves_in_both_directions_with_flat_memory`
+  test uploads and downloads a 1.5 GiB file through a local server and fails when
+  the memory use of the process grows by more than 32 MiB. It needs Linux and
+  about 2 GiB of disk space:
+
+  ```bash
+  PARAMETRON_LARGE_TRANSFER=1 nix develop --command cargo test --release \
+    -p studio-core large_file -- --ignored --nocapture
+  ```
+
 - **Performance:** `scripts/run_benchmarks.py` enforces headless Rust core +
   frontend interaction budgets documented in
   [Performance Benchmarks](performance-benchmarks.md); packaged GUI

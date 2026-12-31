@@ -156,6 +156,7 @@ REQUIRED_FILES = (
     "docs/decisions/0029-connect-to-a-server-and-company-sign-in.md",
     "docs/decisions/0030-first-server-setup-screens.md",
     "docs/decisions/0031-set-up-this-computer.md",
+    "docs/decisions/0032-uploads-and-downloads-with-signed-urls.md",
     "docs/development/cad-application-launch.md",
     "docs/development/notifications.md",
     "docs/development/future-viewers-and-approvals.md",
