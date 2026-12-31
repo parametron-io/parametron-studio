@@ -51,9 +51,12 @@ WorkspaceService::check_in(root, WorkspaceCheckinOptions { idempotency_key? })
   and unsafe paths are rejected).
 - Check-in is refused for expired local leases (`lock_expired`), read-only
   modified paths (`read_only_path`), and empty changes (`no_changes`).
-- For `add`/`modify`, Studio verifies the local SHA-256, requests a PDM upload
-  target, verifies target sha/size, and uploads bytes via presigned PUT without
-  bearer auth (skipping when PDM reports `already_present`).
+- For `add`/`modify`, Studio computes the SHA-256 as a stream, requests a PDM
+  upload target, verifies target sha/size, and streams the file from disk via
+  presigned PUT without bearer auth (skipping when PDM reports
+  `already_present`). A file that changes until the check-in request stops it with
+  `local_file_changed`. See
+  [ADR 0032](../decisions/0032-uploads-and-downloads-with-signed-urls.md).
 - PDM `checkin` receives `branch`, `base_commit_sha`, sorted changes, and an
   idempotency key. If no key is supplied, a deterministic retry identity is
   persisted before the request: retries with the same base/changes reuse the

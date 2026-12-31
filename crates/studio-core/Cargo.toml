@@ -10,7 +10,9 @@ workspace = true
 
 [dependencies]
 base64 = { workspace = true }
+bytes = { workspace = true }
 hex = { workspace = true }
+http-body = { workspace = true }
 percent-encoding = { workspace = true }
 reqwest = { workspace = true }
 sha2 = { workspace = true }

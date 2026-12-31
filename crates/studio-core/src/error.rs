@@ -1,6 +1,7 @@
 //! Typed PDM client errors and stable redaction helpers.
 
 use std::fmt;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -86,6 +87,15 @@ pub enum PdmError {
         status: Option<u16>,
         retryable: bool,
     },
+    /// No data moved in an upload or download for the allowed time.
+    TransferStalled {
+        operation: &'static str,
+        limit: Duration,
+    },
+    /// The whole upload was sent, but the answer did not come in time.
+    UploadAnswerTimeout {
+        limit: Duration,
+    },
 }
 
 impl PdmError {
@@ -101,6 +111,8 @@ impl PdmError {
             Self::InvalidResponse { .. } => "invalid_response",
             Self::Transport { kind, .. } => kind.code(),
             Self::PresignedTransfer { .. } => "presigned_transfer_failed",
+            Self::TransferStalled { .. } => "transfer_stalled",
+            Self::UploadAnswerTimeout { .. } => "upload_answer_timeout",
         }
     }
 
@@ -111,7 +123,11 @@ impl PdmError {
             | Self::UnexpectedStatus { status, .. }
             | Self::InvalidResponse { status, .. } => Some(*status),
             Self::Transport { status, .. } | Self::PresignedTransfer { status, .. } => *status,
-            Self::Config(_) | Self::MissingAuthentication | Self::RequestEncoding => None,
+            Self::Config(_)
+            | Self::MissingAuthentication
+            | Self::RequestEncoding
+            | Self::TransferStalled { .. }
+            | Self::UploadAnswerTimeout { .. } => None,
         }
     }
 
@@ -140,6 +156,7 @@ impl PdmError {
                 *retryable
             }
             Self::Api { status, .. } => matches!(*status, 429 | 502 | 503 | 504),
+            Self::TransferStalled { .. } | Self::UploadAnswerTimeout { .. } => true,
             _ => false,
         }
     }
@@ -208,6 +225,16 @@ impl fmt::Display for PdmError {
                 }
                 Ok(())
             }
+            Self::TransferStalled { operation, limit } => write!(
+                f,
+                "The {operation} stopped because no data moved for {} seconds.",
+                limit.as_secs()
+            ),
+            Self::UploadAnswerTimeout { limit } => write!(
+                f,
+                "The upload was sent, but the server did not answer within {} seconds.",
+                limit.as_secs()
+            ),
         }
     }
 }

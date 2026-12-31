@@ -26,7 +26,7 @@ use crate::pdm::model::{
     CheckoutResult, FileLock, LockConflict, LockHeartbeatRequest, LockHeartbeatResult,
     LockReleaseResult, LockTransferRequest, ObjectUploadTargetRequest,
 };
-use crate::pdm::PdmClient;
+use crate::pdm::{FileUploadError, PdmClient};
 
 const METADATA_FILE: &str = ".parametron-workspace.json";
 const FILES_DIR: &str = "files";
@@ -67,6 +67,9 @@ pub enum WorkspaceError {
     InvalidIdempotencyKey,
     InvalidMessage,
     UploadTargetMismatch,
+    LocalFileChanged {
+        path: String,
+    },
     Io {
         operation: &'static str,
         kind: std::io::ErrorKind,
@@ -96,6 +99,7 @@ impl WorkspaceError {
             Self::InvalidIdempotencyKey => "invalid_idempotency_key",
             Self::InvalidMessage => "invalid_message",
             Self::UploadTargetMismatch => "upload_target_mismatch",
+            Self::LocalFileChanged { .. } => "local_file_changed",
             Self::Io { .. } => "workspace_io_failed",
         }
     }
@@ -141,6 +145,12 @@ impl fmt::Display for WorkspaceError {
             }
             Self::UploadTargetMismatch => {
                 f.write_str("upload target does not match the local object")
+            }
+            Self::LocalFileChanged { path } => {
+                write!(
+                    f,
+                    "{path} changed during the check-in. Nothing was checked in. Try again."
+                )
             }
             Self::Io { operation, kind } => {
                 write!(f, "workspace I/O failed during {operation}: {kind}")
@@ -416,22 +426,27 @@ impl Workspace {
 
     /// Detect local added/modified/deleted changes deterministically.
     pub fn detect_changes(&self) -> Result<Vec<WorkspaceChange>, WorkspaceError> {
-        let files_root = self.files_root();
-        let local = scan_working_files(&files_root)?;
+        self.changes_against(&scan_working_files(&self.files_root())?)
+    }
+
+    fn changes_against(
+        &self,
+        local: &BTreeMap<String, ScannedFile>,
+    ) -> Result<Vec<WorkspaceChange>, WorkspaceError> {
         let mut changes = Vec::new();
-        let mut remaining = local.clone();
+        let mut remaining: BTreeMap<&String, &ScannedFile> = local.iter().collect();
         let mut records = self.metadata.files.clone();
         records.sort_by(|left, right| left.path.cmp(&right.path));
         for record in &records {
             validate_repo_path(&record.path)?;
             match remaining.remove(&record.path) {
-                Some((sha256, size_bytes))
-                    if sha256 == record.sha256 && size_bytes == record.size_bytes => {}
-                Some((sha256, size_bytes)) => changes.push(WorkspaceChange {
+                Some(file)
+                    if file.sha256 == record.sha256 && file.size_bytes == record.size_bytes => {}
+                Some(file) => changes.push(WorkspaceChange {
                     action: "modify".to_string(),
                     path: record.path.clone(),
-                    sha256: Some(sha256),
-                    size_bytes,
+                    sha256: Some(file.sha256.clone()),
+                    size_bytes: file.size_bytes,
                     writable: record.writable,
                 }),
                 None => changes.push(WorkspaceChange {
@@ -443,17 +458,24 @@ impl Workspace {
                 }),
             }
         }
-        for (path, (sha256, size_bytes)) in remaining {
+        for (path, file) in remaining {
             changes.push(WorkspaceChange {
                 action: "add".to_string(),
-                path,
-                sha256: Some(sha256),
-                size_bytes,
+                path: path.clone(),
+                sha256: Some(file.sha256.clone()),
+                size_bytes: file.size_bytes,
                 writable: true,
             });
         }
         changes.sort_by(|left, right| left.path.cmp(&right.path));
         Ok(changes)
+    }
+
+    /// Take over a lock expiry that a heartbeat stored since this workspace was
+    /// loaded. Heartbeats go on during a long upload.
+    fn refresh_lock_expiry(&mut self) -> Result<(), WorkspaceError> {
+        self.metadata.lock_expires_at = Self::load(&self.root)?.metadata.lock_expires_at;
+        Ok(())
     }
 
     /// Local lock lease status (expiry parsed as RFC3339).
@@ -653,7 +675,8 @@ impl WorkspaceService {
                     .unwrap_or_default(),
             });
         }
-        let changes = workspace.detect_changes()?;
+        let local = scan_working_files(&workspace.files_root())?;
+        let changes = workspace.changes_against(&local)?;
         if let Some(read_only) = changes.iter().find(|change| !change.writable) {
             return Err(WorkspaceError::ReadOnlyPath {
                 path: read_only.path.clone(),
@@ -702,41 +725,48 @@ impl WorkspaceService {
                 "delete" => None,
                 _ => {
                     let path = workspace.path_for(&change.path)?;
-                    let bytes =
-                        fs::read(&path).map_err(|error| io_error("read local file", error))?;
-                    let actual = hex::encode(Sha256::digest(&bytes));
-                    let Some(expected) = change.sha256.as_ref() else {
+                    let Some(sha256) = change.sha256.clone() else {
                         return Err(WorkspaceError::InvalidMetadata);
                     };
-                    if &actual != expected {
-                        return Err(WorkspaceError::InvalidMetadata);
-                    }
+                    ensure_unchanged(&workspace, &local, change)?;
                     let target = self
                         .client
                         .create_object_upload_target(
                             workspace.metadata.repo_id,
                             &ObjectUploadTargetRequest {
-                                sha256: actual.clone(),
-                                size_bytes: bytes.len() as i64,
+                                sha256: sha256.clone(),
+                                size_bytes: change.size_bytes,
                             },
                         )
                         .await?;
-                    if target.sha256 != actual || target.size_bytes != bytes.len() as i64 {
+                    if target.sha256 != sha256 || target.size_bytes != change.size_bytes {
                         return Err(WorkspaceError::UploadTargetMismatch);
                     }
                     if target.already_present {
                         skipped_present_objects += 1;
                     } else {
                         self.client
-                            .presigned_put(
+                            .presigned_put_file(
                                 &target.upload_url,
-                                &bytes,
+                                &path,
+                                &sha256,
+                                change.size_bytes.max(0) as u64,
                                 Some("application/octet-stream"),
                             )
-                            .await?;
+                            .await
+                            .map_err(|error| match error {
+                                FileUploadError::Transfer(error) => WorkspaceError::Pdm(error),
+                                FileUploadError::Changed => WorkspaceError::LocalFileChanged {
+                                    path: change.path.clone(),
+                                },
+                                FileUploadError::Read(kind) => WorkspaceError::Io {
+                                    operation: "read local file",
+                                    kind,
+                                },
+                            })?;
                         uploaded_objects += 1;
                     }
-                    Some(actual)
+                    Some(sha256)
                 }
             };
             checkin_changes.push(CheckinChange {
@@ -744,6 +774,10 @@ impl WorkspaceService {
                 action: change.action.clone(),
                 sha256,
             });
+        }
+        // A file may also change after its own upload, while others still move.
+        for change in changes.iter().filter(|change| change.sha256.is_some()) {
+            ensure_unchanged(&workspace, &local, change)?;
         }
         let build_request = |key: &str| CheckinRequest {
             branch: Some(branch.clone()),
@@ -767,6 +801,8 @@ impl WorkspaceService {
                 if let Some(pending) = pending_metadata.pending_checkin.as_mut() {
                     pending.idempotency_key = idempotency_key.clone();
                 }
+                workspace.refresh_lock_expiry()?;
+                pending_metadata.lock_expires_at = workspace.metadata.lock_expires_at.clone();
                 workspace.update_metadata(pending_metadata)?;
                 self.client
                     .checkin(workspace.metadata.repo_id, &build_request(&idempotency_key))
@@ -774,6 +810,7 @@ impl WorkspaceService {
             }
             Err(error) => return Err(error.into()),
         };
+        workspace.refresh_lock_expiry()?;
         let mut metadata = workspace.metadata.clone();
         metadata.base_commit_sha = result.commit_sha.clone();
         metadata.pending_checkin = None;
@@ -1399,9 +1436,52 @@ fn sorted_checkout_files(files: &[CheckoutFile]) -> Vec<&CheckoutFile> {
     sorted
 }
 
-fn scan_working_files(
-    files_root: &Path,
-) -> Result<BTreeMap<String, (String, i64)>, WorkspaceError> {
+/// What tells that a file was written or replaced, without reading it again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FileStamp {
+    size: u64,
+    modified: Option<SystemTime>,
+    #[cfg(unix)]
+    inode: u64,
+}
+
+impl FileStamp {
+    fn read(path: &Path) -> Result<Self, WorkspaceError> {
+        let metadata =
+            fs::symlink_metadata(path).map_err(|error| io_error("stat local file", error))?;
+        Ok(Self {
+            size: metadata.len(),
+            modified: metadata.modified().ok(),
+            #[cfg(unix)]
+            inode: std::os::unix::fs::MetadataExt::ino(&metadata),
+        })
+    }
+}
+
+/// Content identity of one working file, computed as a stream.
+#[derive(Debug, Clone)]
+struct ScannedFile {
+    sha256: String,
+    size_bytes: i64,
+    stamp: FileStamp,
+}
+
+fn ensure_unchanged(
+    workspace: &Workspace,
+    local: &BTreeMap<String, ScannedFile>,
+    change: &WorkspaceChange,
+) -> Result<(), WorkspaceError> {
+    let now = FileStamp::read(&workspace.path_for(&change.path)?).ok();
+    if now.is_some() && now.as_ref() == local.get(&change.path).map(|file| &file.stamp) {
+        Ok(())
+    } else {
+        Err(WorkspaceError::LocalFileChanged {
+            path: change.path.clone(),
+        })
+    }
+}
+
+fn scan_working_files(files_root: &Path) -> Result<BTreeMap<String, ScannedFile>, WorkspaceError> {
     let mut files = BTreeMap::new();
     match symlink_metadata_optional(files_root)? {
         None => return Ok(files),
@@ -1419,7 +1499,7 @@ fn scan_working_files(
 fn scan_dir_recursive(
     files_root: &Path,
     directory: &Path,
-    files: &mut BTreeMap<String, (String, i64)>,
+    files: &mut BTreeMap<String, ScannedFile>,
 ) -> Result<(), WorkspaceError> {
     let mut entries: Vec<_> = fs::read_dir(directory)
         .map_err(|error| io_error("read workspace folder", error))?
@@ -1453,8 +1533,17 @@ fn scan_dir_recursive(
         if file_type.is_dir() {
             scan_dir_recursive(files_root, &path, files)?;
         } else if file_type.is_file() {
+            // Taken before the file is read, so that a later change is seen.
+            let stamp = FileStamp::read(&path)?;
             let (sha256, size_bytes) = hash_file(&path)?;
-            files.insert(relative, (sha256, size_bytes));
+            files.insert(
+                relative,
+                ScannedFile {
+                    sha256,
+                    size_bytes,
+                    stamp,
+                },
+            );
         } else {
             return Err(WorkspaceError::UnsafeWorkspacePath { path: relative });
         }
@@ -2223,6 +2312,178 @@ mod tests {
             fs::read_to_string(Workspace::metadata_path(&workspace_root)).expect("metadata");
         assert!(!metadata_text.contains("signature"));
         assert!(!metadata_text.contains("upload_url"));
+    }
+
+    /// Check in two edited files. `during` runs in the server on every request
+    /// and may change the workspace while the check-in is under way.
+    async fn check_in_two_files(
+        tag: &str,
+        mut during: impl FnMut(&str, &str, &Path) + Send + 'static,
+    ) -> (
+        TestDir,
+        FakeServer,
+        Result<WorkspaceCheckinOutcome, WorkspaceError>,
+    ) {
+        let dir = TestDir::new(tag);
+        let workspace_root = dir.path.join("workspace");
+        let watched_root = workspace_root.clone();
+        let server = FakeServer::start(move |request| {
+            let (method, path) = (request.method.as_str(), request.path.as_str());
+            during(method, path, &watched_root);
+            match (method, path) {
+                ("POST", "/api/v1/repos/7/checkout") => {
+                    let mut payload = checkout_payload(vec![], "group-1", false);
+                    payload["excluded_paths"] = json!([]);
+                    FakeResponse::json(200, payload)
+                }
+                ("POST", "/api/v1/repos/7/objects") => {
+                    let body: serde_json::Value =
+                        serde_json::from_str(&request.body).expect("object request json");
+                    let digest = body["sha256"].as_str().expect("sha").to_string();
+                    FakeResponse::json(
+                        200,
+                        json!({
+                            "sha256": digest,
+                            "size_bytes": body["size_bytes"],
+                            "upload_url": format!("/upload/{digest}?signature=secret"),
+                            "expires_at": "2099-01-01T00:00:00Z",
+                            "already_present": false
+                        }),
+                    )
+                }
+                ("PUT", _) => FakeResponse::text(200, "ok"),
+                ("POST", "/api/v1/repos/7/checkin") => FakeResponse::json(
+                    200,
+                    json!({
+                        "repo_id": 7,
+                        "branch": "main",
+                        "base_commit_sha": "base-commit-1",
+                        "commit_sha": "commit-2",
+                        "request_hash": "req-hash",
+                        "idempotency_key": "key",
+                        "changed_paths": ["a.FCStd", "b.FCStd"]
+                    }),
+                ),
+                _ => FakeResponse::text(404, "not found"),
+            }
+        });
+        let service = service(&server, &dir.path);
+        service
+            .checkout(
+                &workspace_root,
+                7,
+                checkout_request(&["a.FCStd"], "file", false),
+                WorkspaceLabels::default(),
+            )
+            .await
+            .expect("checkout");
+        fs::write(workspace_root.join("files/a.FCStd"), b"first part").expect("a");
+        fs::write(workspace_root.join("files/b.FCStd"), b"second part").expect("b");
+        let result = service
+            .check_in(&workspace_root, WorkspaceCheckinOptions::default())
+            .await;
+        (dir, server, result)
+    }
+
+    fn assert_nothing_checked_in(
+        server: &FakeServer,
+        result: Result<WorkspaceCheckinOutcome, WorkspaceError>,
+        path: &str,
+    ) {
+        let error = result.expect_err("changed file");
+        assert_eq!(
+            error,
+            WorkspaceError::LocalFileChanged {
+                path: path.to_string()
+            }
+        );
+        assert_eq!(error.code(), "local_file_changed");
+        assert!(error.to_string().contains("Nothing was checked in"));
+        assert!(server
+            .requests()
+            .iter()
+            .all(|request| !request.path.ends_with("/checkin")));
+    }
+
+    #[tokio::test]
+    async fn file_changed_before_its_upload_stops_the_checkin() {
+        let mut targets = 0;
+        let (_dir, server, result) = check_in_two_files("changed-before", move |_, path, root| {
+            if path.ends_with("/objects") {
+                targets += 1;
+                if targets == 2 {
+                    fs::write(root.join("files/b.FCStd"), b"second PART").expect("change b");
+                }
+            }
+        })
+        .await;
+        assert_nothing_checked_in(&server, result, "b.FCStd");
+    }
+
+    #[tokio::test]
+    async fn file_changed_after_its_upload_stops_the_checkin() {
+        let mut uploads = 0;
+        let (_dir, server, result) = check_in_two_files("changed-after", move |method, _, root| {
+            if method == "PUT" {
+                uploads += 1;
+                if uploads == 2 {
+                    // Saved the way many applications do: write and rename.
+                    fs::write(root.join("new"), b"FIRST part").expect("new a");
+                    fs::rename(root.join("new"), root.join("files/a.FCStd")).expect("rename");
+                }
+            }
+        })
+        .await;
+        assert_nothing_checked_in(&server, result, "a.FCStd");
+    }
+
+    #[tokio::test]
+    async fn lock_expiry_of_a_heartbeat_during_an_upload_is_kept() {
+        let (_dir, _server, result) = check_in_two_files("lease", |method, _, root| {
+            if method == "PUT" {
+                let mut metadata = Workspace::load(root).expect("load").metadata;
+                metadata.lock_expires_at = Some("2099-05-05T00:00:00Z".to_string());
+                save_metadata(root, &metadata).expect("heartbeat");
+            }
+        })
+        .await;
+        let outcome = result.expect("check-in");
+        assert_eq!(outcome.uploaded_objects, 2);
+        assert_eq!(
+            outcome.metadata.lock_expires_at.as_deref(),
+            Some("2099-05-05T00:00:00Z")
+        );
+    }
+
+    #[tokio::test]
+    async fn stalled_download_leaves_no_file_in_the_workspace() {
+        let dir = TestDir::new("stalled-checkout");
+        let server = FakeServer::start(|request| match request.method.as_str() {
+            "POST" => FakeResponse::json(200, standard_checkout_payload()),
+            _ => FakeResponse::text(200, "readme v1").delayed(Duration::from_secs(2)),
+        });
+        let config = PdmClientConfig::builder(&server.base_url)
+            .allow_insecure_http(true)
+            .transfer_stall_timeout(Duration::from_millis(200))
+            .build()
+            .expect("config");
+        let client =
+            PdmClient::new(config, static_token_provider("pdp_api_workspace")).expect("client");
+        let cache = ContentCache::with_root(dir.path.join("cache")).expect("cache");
+        let workspace_root = dir.path.join("workspace");
+        let error = WorkspaceService::new(client, cache)
+            .checkout(
+                &workspace_root,
+                7,
+                checkout_request(&["parts/a.FCStd"], "dependencies", false),
+                WorkspaceLabels::default(),
+            )
+            .await
+            .expect_err("stalled");
+        assert_eq!(error.code(), "transfer_stalled");
+        for folder in [workspace_root.join("files"), dir.path.join("cache")] {
+            assert_eq!(fs::read_dir(folder).expect("folder").count(), 0);
+        }
     }
 
     #[tokio::test]
