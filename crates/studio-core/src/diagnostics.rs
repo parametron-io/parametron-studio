@@ -7,7 +7,7 @@
 
 use std::collections::VecDeque;
 use std::fmt;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -233,7 +233,7 @@ impl DiagnosticsLog {
         }
         guard.armed = false;
         #[cfg(unix)]
-        if let Ok(directory) = File::open(parent) {
+        if let Ok(directory) = fs::File::open(parent) {
             let _ = directory.sync_all();
         }
         Ok(DiagnosticsExport {

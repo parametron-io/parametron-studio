@@ -934,8 +934,10 @@ fn build_arguments(template: &[String], file_path: &str) -> Result<Vec<String>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use crate::workspace::{WorkspaceFileRecord, WorkspaceMetadata};
     use std::sync::atomic::{AtomicU64, Ordering};
+    #[cfg(unix)]
     use std::time::{Duration, Instant};
 
     static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -961,6 +963,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     fn workspace_with_file(root: &Path, repo_path: &str, content: &[u8]) -> PathBuf {
         let workspace_root = root.join("workspace");
         let metadata = WorkspaceMetadata {
@@ -1014,6 +1017,7 @@ mod tests {
         script
     }
 
+    #[cfg(unix)]
     fn config_for(extension: &str, command: &Path, args: Vec<String>) -> CadLaunchConfig {
         let mut platforms = BTreeMap::new();
         platforms.insert(

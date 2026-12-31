@@ -93,3 +93,68 @@ jobs:
           nix develop --command cargo --version
           nix develop --command node --version
           nix develop --command pnpm --version
+
+  windows:
+    name: Windows Rust checks
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Determine test scope
+        id: scope
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" != "pull_request" ]]; then
+            echo "run_tests=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          MERGE_BASE=$(git merge-base "$PR_BASE_SHA" "$PR_HEAD_SHA")
+          changed=$(git diff --no-renames --name-only "$MERGE_BASE" "$PR_HEAD_SHA" -- \
+            ':(glob)**/*.rs' \
+            ':(glob)**/Cargo.toml' \
+            Cargo.lock \
+            clippy.toml \
+            rust-toolchain.toml \
+            apps/desktop/src-tauri \
+            .github/workflows/test-suite.yml)
+          if [[ -n "$changed" ]]; then
+            echo "run_tests=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run_tests=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Skip Windows checks
+        if: steps.scope.outputs.run_tests != 'true'
+        shell: bash
+        run: echo "Nothing changed that matters for Rust; the Windows checks are not required."
+
+      - name: Install the Rust version of rust-toolchain.toml
+        if: steps.scope.outputs.run_tests == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install
+          rustc --version
+
+      - name: Keep cargo downloads and build results
+        if: steps.scope.outputs.run_tests == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Run Rust tests
+        if: steps.scope.outputs.run_tests == 'true'
+        run: cargo test --workspace --no-fail-fast
+
+      # Also after failed tests, so one run shows everything.
+      - name: Run Clippy
+        if: ${{ !cancelled() && steps.scope.outputs.run_tests == 'true' }}
+        run: cargo clippy --workspace --all-targets -- -D warnings
