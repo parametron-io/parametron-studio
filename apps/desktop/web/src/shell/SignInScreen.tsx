@@ -1,18 +1,19 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import markOnDark from "../assets/brand/parametron-mark-on-dark.svg";
-import markOnLight from "../assets/brand/parametron-mark-on-light.svg";
-import { errorMessageOf } from "../lib/errors";
 import {
   isCertificateError,
   isInvalidCredentialsError,
   isNetworkError,
 } from "../lib/requestStatus";
+import { hostOf } from "../lib/serverAddress";
+import type { SetupCompany } from "../lib/setup";
 import { Button, Input, catalogue } from "../ui";
+import { AuthCard, BusyLabel } from "./AuthCard";
 
 export interface SignInScreenProps {
   serverUrl: string;
-  allowInsecureHttp: boolean;
+  /** Company of this server, when the server told it. */
+  company?: SetupCompany;
   username: string;
   password: string;
   busy: boolean;
@@ -22,17 +23,27 @@ export interface SignInScreenProps {
   overlay?: boolean;
   onUsernameChange: (value: string) => void;
   onPasswordChange: (value: string) => void;
-  onSubmit: (event: FormEvent) => void;
-  onSaveServer: (serverUrl: string, allowInsecureHttp: boolean) => Promise<void>;
+  onSubmit: () => void;
+  onUseAnotherServer: () => void;
 }
 
 function isCredentialStoreError(code: string): boolean {
   return code === "credential_store_unavailable" || code === "credential_store_operation_failed";
 }
 
+function initialsOf(name: string): string {
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => Array.from(word)[0] ?? "")
+    .join("")
+    .toUpperCase();
+}
+
 export function SignInScreen({
   serverUrl,
-  allowInsecureHttp,
+  company,
   username,
   password,
   busy,
@@ -43,151 +54,136 @@ export function SignInScreen({
   onUsernameChange,
   onPasswordChange,
   onSubmit,
-  onSaveServer,
+  onUseAnotherServer,
 }: SignInScreenProps) {
-  const [changingServer, setChangingServer] = useState(false);
-  const [draftServerUrl, setDraftServerUrl] = useState(serverUrl);
-  const [draftAllowInsecure, setDraftAllowInsecure] = useState(allowInsecureHttp);
-  const [serverBusy, setServerBusy] = useState(false);
-  const [serverError, setServerError] = useState<string | null>(null);
+  const text = catalogue.signIn;
+  const [missing, setMissing] = useState({ username: false, password: false });
+  const usernameRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const wrongPassword = isInvalidCredentialsError({ code: errorCode });
 
-  const saveServer = async (event: FormEvent) => {
-    event.preventDefault();
-    setServerBusy(true);
-    setServerError(null);
-    try {
-      await onSaveServer(draftServerUrl.trim(), draftAllowInsecure);
-      setChangingServer(false);
-    } catch (error: unknown) {
-      setServerError(errorMessageOf(error, catalogue.signIn.serverUnreachable));
-    } finally {
-      setServerBusy(false);
+  // The fields lose the focus while a sign-in runs.
+  const wasBusyRef = useRef(false);
+  useEffect(() => {
+    if (wasBusyRef.current && !busy) {
+      passwordRef.current?.focus();
+    }
+    wasBusyRef.current = busy;
+  }, [busy]);
+
+  const errorText = (() => {
+    if (isCredentialStoreError(errorCode)) {
+      return text.credentialStoreUnavailable;
+    }
+    if (wrongPassword) {
+      return text.wrongPassword;
+    }
+    if (isCertificateError({ code: errorCode })) {
+      return text.certificateProblem;
+    }
+    if (isNetworkError({ code: errorCode })) {
+      return text.serverUnreachable;
+    }
+    if (errorCode === "session_expired" || errorCode === "unauthorized") {
+      return text.sessionExpired;
+    }
+    return errorMessage || (errorCode ? text.genericError : null);
+  })();
+
+  const submit = () => {
+    const next = { username: !username.trim(), password: !password };
+    setMissing(next);
+    if (next.username) {
+      usernameRef.current?.focus();
+    } else if (next.password) {
+      passwordRef.current?.focus();
+    } else {
+      onSubmit();
     }
   };
 
-  const errorMessageForCode = (() => {
-    if (isCredentialStoreError(errorCode)) {
-      return catalogue.signIn.credentialStoreUnavailable;
-    }
-    if (isInvalidCredentialsError({ code: errorCode })) {
-      return catalogue.signIn.wrongPassword;
-    }
-    if (isCertificateError({ code: errorCode })) {
-      return catalogue.signIn.certificateProblem;
-    }
-    if (isNetworkError({ code: errorCode })) {
-      return catalogue.signIn.serverUnreachable;
-    }
-    if (errorCode === "session_expired" || errorCode === "unauthorized") {
-      return catalogue.signIn.sessionExpired;
-    }
-    return errorMessage || (errorCode ? catalogue.signIn.genericError : null);
-  })();
-
-  const classes = `studio-auth-screen${overlay ? " studio-auth-overlay" : ""}`;
+  const host = hostOf(serverUrl);
 
   return (
-    <main className={classes} id={overlay ? undefined : "studio-main"}>
-      <div className="studio-auth-card">
-        <span className="studio-auth-mark" aria-hidden="true">
-          <img className="studio-brand-mark-dark" src={markOnDark} alt="" width="52" height="52" />
-          <img className="studio-brand-mark-light" src={markOnLight} alt="" width="52" height="52" />
-        </span>
-        <h1>{catalogue.signIn.title}</h1>
-        {sessionExpiredNotice && !errorCode && (
-          <p className="studio-auth-notice" role="status">
-            {catalogue.signIn.sessionExpired}
-          </p>
+    <AuthCard label={text.signIn} overlay={overlay} onSubmit={submit}>
+      <div className="studio-auth-company">
+        {company && (
+          <span className="studio-auth-logo" aria-hidden="true">
+            {company.logo ? <img src={company.logo} alt="" /> : initialsOf(company.name)}
+          </span>
         )}
-        {changingServer ? (
-          <form className="studio-auth-form" onSubmit={(event) => void saveServer(event)}>
-            <Input
-              label={catalogue.signIn.serverUrl}
-              type="url"
-              value={draftServerUrl}
-              error={serverError ?? undefined}
-              onChange={(event) => setDraftServerUrl(event.target.value)}
-              placeholder="https://pdm.example.com"
-            />
-            <label className="studio-checkbox">
-              <input
-                type="checkbox"
-                checked={draftAllowInsecure}
-                onChange={(event) => setDraftAllowInsecure(event.target.checked)}
-              />
-              {catalogue.signIn.allowInsecureHttp}
-            </label>
-            <div className="studio-auth-actions">
-              <Button
-                variant="secondary"
-                disabled={serverBusy}
-                onClick={() => {
-                  setChangingServer(false);
-                  setDraftServerUrl(serverUrl);
-                  setDraftAllowInsecure(allowInsecureHttp);
-                  setServerError(null);
-                }}
-              >
-                {catalogue.signIn.cancel}
-              </Button>
-              <Button type="submit" disabled={serverBusy || !draftServerUrl.trim()}>
-                {catalogue.signIn.saveServer}
-              </Button>
-            </div>
-          </form>
-        ) : (
-          <>
-            <div className="studio-auth-server-row">
-              <span className="studio-meta-label">{catalogue.signIn.serverLabel}:</span>
-              <span className="studio-mono">{serverUrl}</span>
-              <button
-                type="button"
-                className="studio-breadcrumb-link"
-                onClick={() => {
-                  setDraftServerUrl(serverUrl);
-                  setDraftAllowInsecure(allowInsecureHttp);
-                  setServerError(null);
-                  setChangingServer(true);
-                }}
-              >
-                {catalogue.signIn.change}
-              </button>
-            </div>
-            <form className="studio-auth-form" onSubmit={onSubmit}>
-              <Input
-                label={catalogue.signIn.username}
-                autoComplete="username"
-                autoFocus
-                value={username}
-                onChange={(event) => onUsernameChange(event.target.value)}
-              />
-              <Input
-                label={catalogue.signIn.password}
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(event) => onPasswordChange(event.target.value)}
-              />
-              {errorMessageForCode && (
-                <div className="ui-error" role="alert">
-                  <span>{errorMessageForCode}</span>
-                  {isCredentialStoreError(errorCode) && errorMessage && (
-                    <span className="studio-auth-detail">{errorMessage}</span>
-                  )}
-                </div>
-              )}
-              <Button
-                type="submit"
-                className="studio-auth-submit"
-                disabled={busy || !username.trim() || !password}
-              >
-                {busy ? catalogue.signIn.signingIn : catalogue.signIn.signIn}
-              </Button>
-            </form>
-            <p className="studio-auth-footer">{catalogue.signIn.noAccount}</p>
-          </>
-        )}
+        <div>
+          <h1>{company ? company.name : host}</h1>
+          {company && <p>{host}</p>}
+        </div>
       </div>
-    </main>
+      {sessionExpiredNotice && !errorCode && (
+        <p className="studio-auth-notice" role="status">
+          {text.sessionExpired}
+        </p>
+      )}
+      <Input
+        ref={usernameRef}
+        label={text.username}
+        autoComplete="username"
+        autoCapitalize="none"
+        spellCheck={false}
+        autoFocus
+        disabled={busy}
+        value={username}
+        error={missing.username ? text.usernameMissing : undefined}
+        onChange={(event) => {
+          setMissing((previous) => ({ ...previous, username: false }));
+          onUsernameChange(event.target.value);
+        }}
+      />
+      <Input
+        ref={passwordRef}
+        label={text.password}
+        type="password"
+        autoComplete="current-password"
+        disabled={busy}
+        value={password}
+        error={missing.password ? text.passwordMissing : undefined}
+        onChange={(event) => {
+          setMissing((previous) => ({ ...previous, password: false }));
+          onPasswordChange(event.target.value);
+        }}
+      />
+      {errorText && (
+        <div className="studio-auth-notice studio-auth-notice-bad" role="alert">
+          <span>{errorText}</span>
+          {isCredentialStoreError(errorCode) && errorMessage && (
+            <span className="studio-auth-hint">{errorMessage}</span>
+          )}
+        </div>
+      )}
+      <Button type="submit" disabled={busy}>
+        {busy ? <BusyLabel>{text.signingIn}</BusyLabel> : text.signIn}
+      </Button>
+      <p className="studio-auth-hint">{text.noAccount}</p>
+      <div>
+        <Button variant="secondary" disabled={busy} onClick={onUseAnotherServer}>
+          {text.useAnotherServer}
+        </Button>
+      </div>
+    </AuthCard>
+  );
+}
+
+export interface ServerNotSetUpScreenProps {
+  overlay?: boolean;
+  onUseAnotherServer: () => void;
+}
+
+/** Shown until Studio can set up a new server itself (#61). */
+export function ServerNotSetUpScreen({ overlay, onUseAnotherServer }: ServerNotSetUpScreenProps) {
+  return (
+    <AuthCard label={catalogue.connect.notSetUp} overlay={overlay} onSubmit={onUseAnotherServer}>
+      <h1>{catalogue.connect.notSetUp}</h1>
+      <Button type="submit" autoFocus>
+        {catalogue.signIn.useAnotherServer}
+      </Button>
+    </AuthCard>
   );
 }

@@ -1,7 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
 
-import markOnDark from "../assets/brand/parametron-mark-on-dark.svg";
-import markOnLight from "../assets/brand/parametron-mark-on-light.svg";
 import { errorMessageOf } from "../lib/errors";
 import { errorCodeOf } from "../lib/requestStatus";
 import {
@@ -13,15 +11,12 @@ import {
 import { Button, ErrorMessage, Input, catalogue } from "../ui";
 
 export interface FirstRunValues {
-  serverUrl: string;
-  allowInsecureHttp: boolean;
   workspaceFolder: string;
   freecadPath?: string;
 }
 
 export interface FirstRunScreenProps {
   initialSettings: StudioSettingsIpc;
-  damagedWarning?: string | null;
   onSave: (values: FirstRunValues) => Promise<void>;
 }
 
@@ -29,16 +24,7 @@ const DEFAULT_WORKSPACE_FOLDER = "~/Parametron";
 
 type FreecadStatus = "searching" | "found" | "not_found";
 
-function fieldForError(code: string): "server" | "workspace" | "freecad" | "generic" {
-  if (
-    code === "invalid_base_url" ||
-    code === "unsupported_url_scheme" ||
-    code === "url_credentials_not_allowed" ||
-    code === "url_query_or_fragment_not_allowed" ||
-    code === "insecure_http_rejected"
-  ) {
-    return "server";
-  }
+function fieldForError(code: string): "workspace" | "freecad" | "generic" {
   if (code.startsWith("workspace_folder_")) {
     return "workspace";
   }
@@ -50,18 +36,14 @@ function fieldForError(code: string): "server" | "workspace" | "freecad" | "gene
 
 export function FirstRunScreen({
   initialSettings,
-  damagedWarning = null,
   onSave,
 }: FirstRunScreenProps) {
-  const [serverUrl, setServerUrl] = useState(initialSettings.serverUrl ?? "");
-  const [allowInsecureHttp, setAllowInsecureHttp] = useState(initialSettings.allowInsecureHttp);
   const [workspaceFolder, setWorkspaceFolder] = useState(
     initialSettings.workspaceFolder ?? DEFAULT_WORKSPACE_FOLDER,
   );
   const [freecadPath, setFreecadPath] = useState("");
   const [freecadStatus, setFreecadStatus] = useState<FreecadStatus>("searching");
   const [busy, setBusy] = useState(false);
-  const [serverError, setServerError] = useState<string | null>(null);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [freecadError, setFreecadError] = useState<string | null>(null);
   const [genericError, setGenericError] = useState<string | null>(null);
@@ -118,14 +100,11 @@ export function FirstRunScreen({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
-    setServerError(null);
     setWorkspaceError(null);
     setFreecadError(null);
     setGenericError(null);
     try {
       await onSave({
-        serverUrl: serverUrl.trim(),
-        allowInsecureHttp,
         workspaceFolder: workspaceFolder.trim(),
         freecadPath: freecadPath.trim() || undefined,
       });
@@ -133,9 +112,6 @@ export function FirstRunScreen({
       const code = errorCodeOf(error);
       const message = errorMessageOf(error, catalogue.setup.genericError);
       switch (fieldForError(code)) {
-        case "server":
-          setServerError(message || catalogue.setup.serverError);
-          break;
         case "workspace":
           setWorkspaceError(message || catalogue.setup.workspaceError);
           break;
@@ -154,34 +130,8 @@ export function FirstRunScreen({
   return (
     <main className="studio-auth-screen" id="studio-main">
       <form className="studio-auth-card" onSubmit={(event) => void submit(event)}>
-        <span className="studio-auth-mark" aria-hidden="true">
-          <img className="studio-brand-mark-dark" src={markOnDark} alt="" width="52" height="52" />
-          <img className="studio-brand-mark-light" src={markOnLight} alt="" width="52" height="52" />
-        </span>
         <h1>{catalogue.setup.title}</h1>
         <p className="studio-auth-lead">{catalogue.setup.lead}</p>
-        {damagedWarning && (
-          <div className="studio-auth-notice" role="alert">
-            <strong>{catalogue.setup.damagedTitle}</strong>
-            <span>{damagedWarning}</span>
-          </div>
-        )}
-        <Input
-          label={catalogue.setup.serverLabel}
-          type="url"
-          value={serverUrl}
-          error={serverError ?? undefined}
-          onChange={(event) => setServerUrl(event.target.value)}
-          placeholder="https://pdm.example.com"
-        />
-        <label className="studio-checkbox">
-          <input
-            type="checkbox"
-            checked={allowInsecureHttp}
-            onChange={(event) => setAllowInsecureHttp(event.target.checked)}
-          />
-          {catalogue.setup.allowInsecureHttp}
-        </label>
         <div className="studio-auth-path-field">
           <Input
             label={catalogue.setup.workspaceLabel}
@@ -232,7 +182,7 @@ export function FirstRunScreen({
           >
             {catalogue.setup.skipFreecad}
           </Button>
-          <Button type="submit" disabled={busy || !serverUrl.trim() || !workspaceFolder.trim()}>
+          <Button type="submit" disabled={busy || !workspaceFolder.trim()}>
             {busy ? catalogue.setup.saving : catalogue.setup.continue}
           </Button>
         </div>

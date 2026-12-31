@@ -48,6 +48,10 @@ export function Dialog({ open, title, onClose, children, footer }: DialogProps) 
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      // Sign-in after an expired session covers the page and its dialog.
+      if (dialogRef.current?.closest("[inert]")) {
+        return;
+      }
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();

@@ -375,7 +375,8 @@ web frontend, settings files, or logs. The desktop capability grants only
 `~/.parametron/cache/<sha256>` (content-addressed cache, pins, GC),
 and `~/.parametron/studio/diagnostics-export.log` (redacted
 diagnostics export). First-run setup and sign-in screens are documented in
-[ADR 0015](../decisions/0015-first-run-setup-settings-and-sign-in.md).
+[ADR 0015](../decisions/0015-first-run-setup-settings-and-sign-in.md) and
+[ADR 0029](../decisions/0029-connect-to-a-server-and-company-sign-in.md).
 Workspace working trees/metadata live under
 `<workspaceFolder>/<project>/<repo>` for repository-scope checkouts (files
 directly under that folder, `.parametron-workspace.json` metadata alongside);

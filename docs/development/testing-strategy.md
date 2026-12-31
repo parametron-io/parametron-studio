@@ -125,6 +125,10 @@ The default suite is hermetic with no external services:
   sign-in→project→repository walk, stale responses after session expiry with
   user/server change, and empty-repository "No commits yet" state without
   errors.
+- Connect and sign-in hermetic tests: every result of the connect screen, `http://`
+  permission, saving only after an answer, company with and without a logo, a
+  late answer of another server, a server that is not set up, focus after errors,
+  and the return after an expired session.
 - Remembered state (`state.json`) hermetic tests: missing/deleted/damaged file,
   one-time move of the Working on list, failed move/read/write with a
   diagnostics record, write order, two users on one server, and a browser
