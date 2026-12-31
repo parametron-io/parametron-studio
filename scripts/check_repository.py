@@ -161,6 +161,7 @@ REQUIRED_FILES = (
     "docs/decisions/0034-long-check-ins-and-checkouts.md",
     "docs/decisions/0035-certificate-authorities-of-the-computer.md",
     "docs/decisions/0036-runner-requests.md",
+    "docs/decisions/0037-runner-screens.md",
     "docs/development/cad-application-launch.md",
     "docs/development/notifications.md",
     "docs/development/future-viewers-and-approvals.md",

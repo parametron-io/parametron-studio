@@ -70,6 +70,9 @@ The default suite is hermetic with no external services:
   contract, an old server, an unknown `phase`, more than one page, and no join key
   in errors or debug output. The text of every command, and server addresses that
   a shell could read as something else.
+- Runner screens: which page each `phase` opens, late answers, the pause while the
+  window is hidden, a refresh while someone types, no connection, both field errors,
+  and that the join key is gone after the page is left and never in the history.
 - Cache tests using temporary cache roots and a local fake PDM server: canonical
   path contract, atomic put/lookup/read verification, checksum/size mismatch
   rejection without final/temp residue, corruption detection/removal/repair,
