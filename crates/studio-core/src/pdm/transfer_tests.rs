@@ -404,8 +404,6 @@ fn peak_memory() -> u64 {
     kib * 1024
 }
 
-/// Run alone and optimized; see docs/development/testing-strategy.md.
-#[cfg(target_os = "linux")]
 /// Answers every request after `delay`, as a server that works on it.
 fn slow_server(delay: Duration) -> FakeServer {
     FakeServer::start(move |request| {
@@ -482,6 +480,8 @@ async fn other_requests_keep_the_short_limit() {
     assert!(started.elapsed() < REQUEST_LIMIT * 3);
 }
 
+/// Run alone and optimized; see docs/development/testing-strategy.md.
+#[cfg(target_os = "linux")]
 #[tokio::test]
 #[ignore = "opt-in; requires PARAMETRON_LARGE_TRANSFER=1 and about 2 GiB of disk space"]
 async fn large_file_moves_in_both_directions_with_flat_memory() {
