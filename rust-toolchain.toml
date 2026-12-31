@@ -1,0 +1,5 @@
+# The Rust version of this repository. flake.nix checks that the devShell has the same.
+[toolchain]
+channel = "1.99.0"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

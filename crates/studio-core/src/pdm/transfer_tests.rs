@@ -23,6 +23,8 @@ use crate::pdm::{FileUploadError, PdmClient};
 
 const REQUEST_LIMIT: Duration = Duration::from_millis(300);
 const STALL_LIMIT: Duration = Duration::from_millis(600);
+/// Windows tries a closed local port for about 2 seconds before it gives up.
+const REFUSED_LIMIT: Duration = Duration::from_secs(10);
 const ANSWER_LIMIT: Duration = Duration::from_millis(1800);
 const STEP: Duration = Duration::from_millis(20);
 
@@ -101,10 +103,14 @@ fn serve_once<T: Send + 'static>(
 }
 
 fn client(base_url: &str) -> PdmClient {
+    client_with_stall_limit(base_url, STALL_LIMIT)
+}
+
+fn client_with_stall_limit(base_url: &str, stall_limit: Duration) -> PdmClient {
     let config = PdmClientConfig::builder(base_url)
         .allow_insecure_http(true)
         .request_timeout(REQUEST_LIMIT)
-        .transfer_stall_timeout(STALL_LIMIT)
+        .transfer_stall_timeout(stall_limit)
         .upload_answer_timeout(ANSWER_LIMIT)
         .long_answer_timeout(ANSWER_LIMIT)
         .build()
@@ -353,7 +359,7 @@ async fn transfers_stop_when_the_connection_cannot_be_made() {
     let base_url = format!("http://{}", listener.local_addr().expect("address"));
     drop(listener);
     let url = signed_url(&base_url);
-    let client = client(&base_url);
+    let client = client_with_stall_limit(&base_url, REFUSED_LIMIT);
     let upload = client.presigned_put(&url, b"data", None).await;
     let download = client.presigned_get(&url).await;
     for error in [upload.expect_err("upload"), download.expect_err("download")] {

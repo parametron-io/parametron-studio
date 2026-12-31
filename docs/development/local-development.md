@@ -7,7 +7,8 @@ This document covers building, running, testing, and developing
 
 - Nix with flakes enabled (recommended; provides Rust, Node, pnpm, Python, and
   Tauri Linux build dependencies).
-- Or a host toolchain with Rust (stable), Node.js, pnpm, Python 3, and the
+- Or a host toolchain with Rust (`rustup` takes the version from
+  `rust-toolchain.toml`), Node.js, pnpm, Python 3, and the
   Tauri v2 system dependencies for your OS.
 
 The repository provides a Nix devShell:
@@ -52,6 +53,17 @@ nix develop --command python3 scripts/check_accessibility.py
 # Documented performance budgets + release packaging plan
 nix develop --command python3 scripts/run_benchmarks.py
 nix develop --command python3 scripts/build_release.py --plan --bundles deb --verify-version 0.1.0
+```
+
+The Rust version stands in `rust-toolchain.toml`. After `nix flake update` the devShell
+opens only when the version there is the same as in `flake.lock`; the message names the
+one to write.
+
+CI also runs these two on Windows, when a file changed that matters for Rust:
+
+```powershell
+cargo test --workspace --no-fail-fast
+cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 `cargo build --workspace` compiles the Tauri desktop binary for the host

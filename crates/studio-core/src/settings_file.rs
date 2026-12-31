@@ -5,7 +5,7 @@
 //! the file is read-only, for example when another tool generates it. Settings
 //! from Studio 0.1.0 (`settings.json`, `cad-apps.json`) are moved over once.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -227,7 +227,7 @@ pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> Result<(), SettingsError
     fs::rename(&temp, &target).map_err(|error| io_error("rename settings", error))?;
     guard.armed = false;
     #[cfg(unix)]
-    if let Ok(directory) = File::open(parent) {
+    if let Ok(directory) = fs::File::open(parent) {
         let _ = directory.sync_all();
     }
     Ok(())

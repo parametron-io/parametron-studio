@@ -9,7 +9,11 @@
     let
       system = "x86_64-linux";
       pkgs = import nixpkgs { inherit system; };
+      # The Windows checks install the version from this file.
+      rustVersion = (builtins.fromTOML (builtins.readFile ./rust-toolchain.toml)).toolchain.channel;
     in
+    assert pkgs.lib.assertMsg (pkgs.rustc.version == rustVersion)
+      "rust-toolchain.toml says Rust ${rustVersion}, but flake.lock brings ${pkgs.rustc.version}. Write ${pkgs.rustc.version} into rust-toolchain.toml.";
     {
       devShells.${system}.default = pkgs.mkShell {
         packages = [
