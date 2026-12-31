@@ -54,28 +54,28 @@ use studio_ipc::{
     PullRequestReviewRequest, PullRequestReviewRequestMarkerIpc, PullRequestsListRequest,
     PullRequestsListResponse, RunnerCheckIpc, RunnerConnectResponse, RunnerCreateRequest,
     RunnerCurrentJobIpc, RunnerIpc, RunnerJobPlaceIpc, RunnerPhaseIpc, RunnerProjectIpc,
-    RunnerReconnectRequest, RunnerRequest, RunnerUpdateCommandRequest, RunnerUpdateCommandResponse,
-    RunnersListResponse, SettingsLoadResponse, SettingsMigrateLegacyRequest,
-    SettingsMigrateLegacyResponse, SettingsSaveRequest, SetupCheckIpc, SetupChecksResponse,
-    SetupCompanyIpc, SetupCompleteRequest, SetupStateIpc, SetupStatusResponse, SetupVerifyRequest,
-    StateLoadResponse, StateSaveRequest, StudioEvent, StudioSettingsIpc, StudioStateIpc,
-    StudioVersionResponse, TeamMembersListRequest, TeamMembersReplaceRequest, TeamMembersResponse,
-    ThemePreferenceIpc, UserCreateRequest, UserIpc, UsersListRequest, UsersListResponse,
-    ValidatePdmConfigRequest, WorkItemAttachmentIpc, WorkItemCommentAddRequest, WorkItemCommentIpc,
-    WorkItemCreateRequest, WorkItemDetailRequest, WorkItemDetailResponse, WorkItemIpc,
-    WorkItemLinkedPathsResponse, WorkItemLinkedPathsSetRequest, WorkItemPatchRequest,
-    WorkItemRelationAddRequest, WorkItemRelationIpc, WorkItemRelationRemoveRequest,
-    WorkItemRelationRemoveResponse, WorkItemReviewIpc, WorkItemsListRequest, WorkItemsListResponse,
-    WorkingOnEntryIpc, WorkspaceAppendRequest, WorkspaceChangeIpc, WorkspaceCheckinRequest,
-    WorkspaceCheckinResponse, WorkspaceCheckinResultIpc, WorkspaceCheckoutRequest,
-    WorkspaceCheckoutResponse, WorkspaceCleanupRequest, WorkspaceCleanupResponse, WorkspaceFileIpc,
-    WorkspaceFileLockIpc, WorkspaceHeartbeatRequest, WorkspaceHeartbeatResponse,
-    WorkspaceHeartbeatResultIpc, WorkspaceLoadRequest, WorkspaceLoadResponse,
-    WorkspaceLockConflictIpc, WorkspaceLockHolderIpc, WorkspaceLockReleaseResultIpc,
-    WorkspaceLockStateIpc, WorkspaceLocksRequest, WorkspaceLocksResponse,
-    WorkspaceMaterializedFileIpc, WorkspaceMetadataIpc, WorkspaceReleaseLocksRequest,
-    WorkspaceReleaseResponse, WorkspaceRepositoryCheckoutRequest, WorkspaceRepositoryLockIpc,
-    WorkspaceTransferLockRequest, WorkspaceTransferResponse, EVENT_CHANNEL,
+    RunnerReconnectRequest, RunnerRequest, RunnerUpdateCommandResponse, RunnersListResponse,
+    SettingsLoadResponse, SettingsMigrateLegacyRequest, SettingsMigrateLegacyResponse,
+    SettingsSaveRequest, SetupCheckIpc, SetupChecksResponse, SetupCompanyIpc, SetupCompleteRequest,
+    SetupStateIpc, SetupStatusResponse, SetupVerifyRequest, StateLoadResponse, StateSaveRequest,
+    StudioEvent, StudioSettingsIpc, StudioStateIpc, StudioVersionResponse, TeamMembersListRequest,
+    TeamMembersReplaceRequest, TeamMembersResponse, ThemePreferenceIpc, UserCreateRequest, UserIpc,
+    UsersListRequest, UsersListResponse, ValidatePdmConfigRequest, WorkItemAttachmentIpc,
+    WorkItemCommentAddRequest, WorkItemCommentIpc, WorkItemCreateRequest, WorkItemDetailRequest,
+    WorkItemDetailResponse, WorkItemIpc, WorkItemLinkedPathsResponse,
+    WorkItemLinkedPathsSetRequest, WorkItemPatchRequest, WorkItemRelationAddRequest,
+    WorkItemRelationIpc, WorkItemRelationRemoveRequest, WorkItemRelationRemoveResponse,
+    WorkItemReviewIpc, WorkItemsListRequest, WorkItemsListResponse, WorkingOnEntryIpc,
+    WorkspaceAppendRequest, WorkspaceChangeIpc, WorkspaceCheckinRequest, WorkspaceCheckinResponse,
+    WorkspaceCheckinResultIpc, WorkspaceCheckoutRequest, WorkspaceCheckoutResponse,
+    WorkspaceCleanupRequest, WorkspaceCleanupResponse, WorkspaceFileIpc, WorkspaceFileLockIpc,
+    WorkspaceHeartbeatRequest, WorkspaceHeartbeatResponse, WorkspaceHeartbeatResultIpc,
+    WorkspaceLoadRequest, WorkspaceLoadResponse, WorkspaceLockConflictIpc, WorkspaceLockHolderIpc,
+    WorkspaceLockReleaseResultIpc, WorkspaceLockStateIpc, WorkspaceLocksRequest,
+    WorkspaceLocksResponse, WorkspaceMaterializedFileIpc, WorkspaceMetadataIpc,
+    WorkspaceReleaseLocksRequest, WorkspaceReleaseResponse, WorkspaceRepositoryCheckoutRequest,
+    WorkspaceRepositoryLockIpc, WorkspaceTransferLockRequest, WorkspaceTransferResponse,
+    EVENT_CHANNEL,
 };
 use tauri::Emitter;
 
@@ -501,6 +501,7 @@ fn map_runner(runner: RunnerView) -> RunnerIpc {
         os: runner.os,
         version: runner.version,
         cad_version: runner.cad_version,
+        allows_commands: runner.allows_commands,
         check: runner.check.map(|check| RunnerCheckIpc {
             status: check.status,
             code: check.code,
@@ -605,10 +606,10 @@ async fn runner_remove_impl(state: &AuthState, request: RunnerRequest) -> Result
 
 async fn runner_update_command_impl(
     state: &AuthState,
-    request: RunnerUpdateCommandRequest,
+    request: RunnerRequest,
 ) -> Result<RunnerUpdateCommandResponse, IpcError> {
     let manager = manager_for(state, &request.connection)?;
-    let command = studio_core::runner_update_command(manager.client(), request.allow_commands)
+    let command = studio_core::runner_update_command(manager.client(), request.runner_id)
         .await
         .map_err(map_runner_error)?;
     Ok(RunnerUpdateCommandResponse { command })
@@ -665,7 +666,7 @@ async fn runner_remove(
 #[tauri::command]
 async fn runner_update_command(
     state: tauri::State<'_, AuthState>,
-    request: RunnerUpdateCommandRequest,
+    request: RunnerRequest,
 ) -> Result<RunnerUpdateCommandResponse, IpcError> {
     runner_update_command_impl(&state, request).await
 }
@@ -4642,7 +4643,7 @@ mod tests {
 
     #[tokio::test]
     async fn runner_commands_map_the_contract_and_keep_the_key_out_of_debug() {
-        const RUNNER: &str = r#"{"id":7,"name":"office","phase":"problem","os":"linux","version":"0.2.0","cad_version":"1.1.4","check":{"status":"failed","code":"storage_unreachable","detail":"timeout"},"project":{"id":3,"slug":"gearbox","name":"Gearbox"},"current_job":{"id":12,"project":{"slug":"gearbox","name":"Gearbox"},"repo":{"slug":"housing","name":"Housing"}},"joined_at":null,"join_expires_at":null,"last_heartbeat_at":"later","created_at":"now"}"#;
+        const RUNNER: &str = r#"{"id":7,"name":"office","phase":"problem","os":"linux","version":"0.2.0","cad_version":"1.1.4","capabilities":["engine","shell"],"check":{"status":"failed","code":"storage_unreachable","detail":"timeout"},"project":{"id":3,"slug":"gearbox","name":"Gearbox"},"current_job":{"id":12,"project":{"slug":"gearbox","name":"Gearbox"},"repo":{"slug":"housing","name":"Housing"}},"joined_at":null,"join_expires_at":null,"last_heartbeat_at":"later","created_at":"now"}"#;
         const KEY: &str = "join-k7qf2-m9xr4-tz3hw-8bncp";
         let (base_url, _handle) = start_server(|method, path| match (method, path) {
             ("GET", "/api/v1/runners?limit=200&offset=0" | "/api/v1/runners?limit=1&offset=0") => (
@@ -4690,7 +4691,7 @@ mod tests {
 
         let expected = serde_json::json!({
             "id": 7, "name": "office", "phase": "problem", "os": "linux",
-            "version": "0.2.0", "cadVersion": "1.1.4",
+            "version": "0.2.0", "cadVersion": "1.1.4", "allowsCommands": true,
             "check": {"status": "failed", "code": "storage_unreachable", "detail": "timeout"},
             "project": {"id": 3, "slug": "gearbox", "name": "Gearbox"},
             "currentJob": {
@@ -4746,15 +4747,9 @@ mod tests {
             assert_eq!(made.expires_at, "soon");
             assert!(!format!("{made:?}").contains(KEY));
         }
-        let update = runner_update_command_impl(
-            &state,
-            RunnerUpdateCommandRequest {
-                connection: connection.clone(),
-                allow_commands: true,
-            },
-        )
-        .await
-        .expect("update");
+        let update = runner_update_command_impl(&state, one(7))
+            .await
+            .expect("update");
         assert!(update.command.contains("PARAMETRON_ALLOW_COMMANDS=true"));
 
         let missing = runner_get_impl(&state, one(8)).await.expect_err("missing");

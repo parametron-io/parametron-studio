@@ -42,10 +42,9 @@ describe("runner commands", () => {
     await expect(runnerRemove(one)).resolves.toBeUndefined();
     expect(mockedInvoke).toHaveBeenLastCalledWith("runner_remove", { request: one });
 
-    const update = { connection, allowCommands: true };
     mockedInvoke.mockResolvedValueOnce({ command: "docker rm -f parametron-runner" });
-    await expect(runnerUpdateCommand(update)).resolves.toBe("docker rm -f parametron-runner");
-    expect(mockedInvoke).toHaveBeenLastCalledWith("runner_update_command", { request: update });
+    await expect(runnerUpdateCommand(one)).resolves.toBe("docker rm -f parametron-runner");
+    expect(mockedInvoke).toHaveBeenLastCalledWith("runner_update_command", { request: one });
   });
 
   it("pass errors on and send nothing twice", async () => {

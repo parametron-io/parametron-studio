@@ -29,6 +29,8 @@ export interface Runner {
   os: string;
   version: string;
   cadVersion: string;
+  /** Runs commands written in repositories. */
+  allowsCommands: boolean;
   check?: RunnerCheck;
   /** Absent when it works for all projects. */
   project?: { id: number; slug: string; name: string };
@@ -115,11 +117,8 @@ export async function runnerRemove(request: RunnerRequest): Promise<void> {
   await invoke<null>("runner_remove", { request });
 }
 
-/** The command that updates a runner. It has no join key. */
-export async function runnerUpdateCommand(request: {
-  connection: AuthConnectionRequest;
-  allowCommands: boolean;
-}): Promise<string> {
+/** The command that updates a runner. It keeps `allowsCommands` and has no join key. */
+export async function runnerUpdateCommand(request: RunnerRequest): Promise<string> {
   const response = await invoke<{ command: string }>("runner_update_command", { request });
   return response.command;
 }

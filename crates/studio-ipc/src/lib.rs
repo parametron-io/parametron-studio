@@ -326,6 +326,8 @@ pub struct RunnerIpc {
     pub os: String,
     pub version: String,
     pub cad_version: String,
+    /// Runs commands written in repositories.
+    pub allows_commands: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check: Option<RunnerCheckIpc>,
     /// Absent when the runner works for all projects.
@@ -402,13 +404,6 @@ impl fmt::Debug for RunnerConnectResponse {
             .field("expires_at", &self.expires_at)
             .finish()
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RunnerUpdateCommandRequest {
-    pub connection: AuthConnectionRequest,
-    pub allow_commands: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

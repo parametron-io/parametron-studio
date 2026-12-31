@@ -41,13 +41,14 @@ This decision covers the client and the commands of Studio. It adds no screens.
   `phase`, or the server does not know the path. Removing works there too, because
   that request is older.
 - **Unknown `phase`:** becomes `unknown`.
+- **Commands written in repositories:** a runner reports its `capabilities` each time
+  it registers. The web page gets `allowsCommands`, which is true when they have
+  `shell`. A new runner that has not connected yet is false. The update command reads
+  the runner and keeps this setting, because an update replaces the container.
 - **No repeats:** the POST requests are sent once.
 
 ## Consequences
 
-- Neither the server nor Studio knows if a runner was started with
-  `PARAMETRON_ALLOW_COMMANDS`. The container is replaced in an update, so the caller
-  must say if it stays on.
 - When the answer to `runner_create` is lost, the runner exists but its key is not
   known. `runner_reconnect` gives a new one.
 

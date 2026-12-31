@@ -1782,6 +1782,9 @@ pub struct Runner {
     pub version: String,
     #[serde(default)]
     pub cad_version: String,
+    /// What the runner reported when it registered, such as `engine` and `shell`.
+    #[serde(default)]
+    pub capabilities: Vec<String>,
     #[serde(default)]
     pub check: Option<RunnerCheck>,
     #[serde(default)]

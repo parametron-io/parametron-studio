@@ -36,6 +36,8 @@ pub struct RunnerView {
     pub os: String,
     pub version: String,
     pub cad_version: String,
+    /// Runs commands written in repositories, as the runner last reported.
+    pub allows_commands: bool,
     pub check: Option<RunnerCheck>,
     /// `None` when it works for all projects.
     pub project: Option<RunnerProject>,
@@ -58,6 +60,7 @@ impl TryFrom<Runner> for RunnerView {
             os: runner.os,
             version: runner.version,
             cad_version: runner.cad_version,
+            allows_commands: runner.capabilities.iter().any(|name| name == "shell"),
             check: runner.check,
             project: runner.project,
             current_job: runner.current_job,
@@ -232,13 +235,15 @@ pub async fn remove_runner(client: &PdmClient, runner_id: i64) -> Result<(), Run
     Ok(())
 }
 
-/// The command that updates a runner to the image of the server.
+/// The command that updates a runner to the image of the server. It keeps the
+/// setting of the runner for commands written in repositories.
 pub async fn runner_update_command(
     client: &PdmClient,
-    allow_commands: bool,
+    runner_id: i64,
 ) -> Result<String, RunnerError> {
+    let runner = get_runner(client, runner_id).await?;
     let image = server_image(client).await?;
-    Ok(update_runner_command(&image, allow_commands))
+    Ok(update_runner_command(&image, runner.allows_commands))
 }
 
 /// Everything that can go wrong with the command is checked before the server

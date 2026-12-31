@@ -89,9 +89,7 @@ async fn all_errors(client: &PdmClient) -> Vec<(&'static str, RunnerError)> {
         ),
         (
             "update",
-            runner_update_command(client, false)
-                .await
-                .expect_err("update"),
+            runner_update_command(client, 7).await.expect_err("update"),
         ),
     ]
 }
@@ -262,8 +260,7 @@ async fn single_runner_requests_use_their_paths() {
         .command
         .expose_secret()
         .starts_with("docker rm -f parametron-runner\ndocker run "));
-    let update = runner_update_command(&client, true).await.expect("update");
-    assert!(update.contains("PARAMETRON_ALLOW_COMMANDS=true"));
+    let update = runner_update_command(&client, 7).await.expect("update");
     assert!(!update.contains("PARAMETRON_JOIN_KEY"));
     remove_runner(&client, 7).await.expect("remove");
     assert_eq!(
@@ -273,6 +270,7 @@ async fn single_runner_requests_use_their_paths() {
             "POST /api/v1/runners/7/check",
             "GET /api/v1/runners?limit=1&offset=0",
             "POST /api/v1/runners/7/join-key",
+            "GET /api/v1/runners/7",
             "GET /api/v1/runners?limit=1&offset=0",
             "POST /api/v1/runners/7/revoke",
         ]
@@ -281,6 +279,34 @@ async fn single_runner_requests_use_their_paths() {
         .requests()
         .iter()
         .all(|request| request.body.is_empty() && request.headers.contains_key("authorization")));
+}
+
+#[tokio::test]
+async fn the_update_keeps_the_setting_of_the_runner_for_commands() {
+    for (capabilities, allowed) in [
+        (Some(json!(["engine", "shell"])), true),
+        (Some(json!(["engine"])), false),
+        (None, false),
+    ] {
+        let mut reported = runner(7, "update_needed");
+        if let Some(capabilities) = capabilities {
+            reported["capabilities"] = capabilities;
+        }
+        let server = FakeServer::start(move |request| match request.path.as_str() {
+            "/api/v1/runners/7" => FakeResponse::json(200, reported.clone()),
+            _ => page(vec![reported.clone()], 1),
+        });
+        let client = client(&server);
+        let list = list_runners(&client).await.expect("list");
+        assert_eq!(list.runners[0].allows_commands, allowed);
+        let one = get_runner(&client, 7).await.expect("get");
+        assert_eq!(one.allows_commands, allowed);
+        let image = RunnerImage::parse(IMAGE).expect("image");
+        assert_eq!(
+            runner_update_command(&client, 7).await.expect("update"),
+            update_runner_command(&image, allowed)
+        );
+    }
 }
 
 #[tokio::test]
@@ -349,9 +375,7 @@ async fn an_older_server_is_too_old_for_every_request() {
             .await
             .expect_err("reconnect"),
         request_runner_check(&client, 7).await.expect_err("check"),
-        runner_update_command(&client, false)
-            .await
-            .expect_err("update"),
+        runner_update_command(&client, 7).await.expect_err("update"),
         client
             .create_runner_join_key(&CreateRunnerJoinKeyRequest {
                 name: "office".to_string(),
@@ -398,11 +422,12 @@ async fn a_bad_address_or_image_makes_no_key() {
     }
     assert!(server.requests().is_empty());
 
-    let server = FakeServer::start(|_| {
-        FakeResponse::json(
+    let server = FakeServer::start(|request| match request.path.as_str() {
+        "/api/v1/runners/7" => FakeResponse::json(200, runner(7, "ready")),
+        _ => FakeResponse::json(
             200,
             json!({"runners": [], "total": 0, "runner_image": "x:1; id"}),
-        )
+        ),
     });
     let api = client(&server);
     let start = good_start();
@@ -413,9 +438,7 @@ async fn a_bad_address_or_image_makes_no_key() {
         reconnect_runner(&api, 7, &start)
             .await
             .expect_err("reconnect"),
-        runner_update_command(&api, false)
-            .await
-            .expect_err("update"),
+        runner_update_command(&api, 7).await.expect_err("update"),
     ] {
         assert_eq!(error.code(), "invalid_runner_image");
     }
