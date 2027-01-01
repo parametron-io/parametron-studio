@@ -5,7 +5,6 @@ import { reportFrontendError } from "../../lib/diagnostics";
 import { errorViewOf, type ErrorView } from "../../lib/errors";
 import type { AuthConnectionRequest } from "../../lib/ipc";
 import {
-  createUser,
   listProjectTeams,
   listProjectUsers,
   listTeamMembers,
@@ -16,10 +15,9 @@ import {
   type UserIpc,
 } from "../../lib/projectSettings";
 import { reportNetworkError, reportSessionError } from "../../lib/requestStatus";
-import { Button, Dialog, EmptyState, ErrorNote, Input, Select, catalogue } from "../../ui";
+import { Button, EmptyState, ErrorNote, Select, catalogue } from "../../ui";
+import { NewUserDialog } from "../users/NewUserDialog";
 import "./project-workflows.css";
-
-type CreateField = "username" | "email" | "password";
 
 function errorCodeOf(error: unknown): string {
   if (typeof error === "object" && error !== null && "code" in error) {
@@ -29,14 +27,10 @@ function errorCodeOf(error: unknown): string {
   return "unknown";
 }
 
-function knownMessage(code: string, context: "membership" | "create"): string | null {
+function knownMessage(code: string): string | null {
   switch (code) {
     case "forbidden":
-      return context === "create"
-          ? catalogue.project.userCreateForbidden
-          : catalogue.project.teamForbidden;
-    case "user_exists":
-      return catalogue.project.userExists;
+      return catalogue.project.teamForbidden;
     case "user_not_found":
       return catalogue.project.userNotFound;
     case "team_not_found":
@@ -55,15 +49,11 @@ function knownMessage(code: string, context: "membership" | "create"): string | 
   }
 }
 
-function describeTeamError(
-  error: unknown,
-  title: string,
-  context: "membership" | "create",
-): ErrorView {
+function describeTeamError(error: unknown, title: string): ErrorView {
   reportFrontendError("project-teams", error);
   reportNetworkError(error);
   reportSessionError(error);
-  return errorViewOf(error, title, knownMessage(errorCodeOf(error), context));
+  return errorViewOf(error, title, knownMessage(errorCodeOf(error)));
 }
 
 export interface ProjectTeamsPageProps {
@@ -71,7 +61,10 @@ export interface ProjectTeamsPageProps {
   authenticated: boolean;
   online?: boolean;
   projectSlug: string;
+  projectName: string;
   currentUsername?: string;
+  /** Only administrators add users to the server. */
+  isInstanceAdmin?: boolean;
 }
 
 export function ProjectTeamsPage({
@@ -79,7 +72,9 @@ export function ProjectTeamsPage({
   authenticated,
   online = true,
   projectSlug,
+  projectName,
   currentUsername,
+  isInstanceAdmin = false,
 }: ProjectTeamsPageProps) {
   const identity = `${connection.baseUrl}|${currentUsername ?? ""}`;
   const [teams, setTeams] = useState<ProjectTeamIpc[]>([]);
@@ -98,11 +93,7 @@ export function ProjectTeamsPage({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
-  const [createUsername, setCreateUsername] = useState("");
-  const [createEmail, setCreateEmail] = useState("");
-  const [createPassword, setCreatePassword] = useState("");
-  const [fieldErrors, setFieldErrors] = useState<Partial<Record<CreateField, string>>>({});
-  const [createError, setCreateError] = useState<ErrorView | null>(null);
+  const [membersNonce, setMembersNonce] = useState(0);
 
   const mountedRef = useRef(true);
   const authRef = useRef(authenticated);
@@ -189,7 +180,7 @@ export function ProjectTeamsPage({
           setForbidden(true);
           setLoadError(null);
         } else {
-          setLoadError(describeTeamError(loadFailure, catalogue.errors.titles.teamsLoad, "membership"));
+          setLoadError(describeTeamError(loadFailure, catalogue.errors.titles.teamsLoad));
         }
       });
     return () => {
@@ -226,12 +217,12 @@ export function ProjectTeamsPage({
         reportFrontendError("project-teams", memberError);
         setMembers([]);
         setLoadingMembers(false);
-        setMembersError(describeTeamError(memberError, catalogue.errors.titles.teamMembersLoad, "membership"));
+        setMembersError(describeTeamError(memberError, catalogue.errors.titles.teamMembersLoad));
       });
     return () => {
       active = false;
     };
-  }, [authenticated, online, connection, projectSlug, selectedTeam]);
+  }, [authenticated, online, connection, projectSlug, selectedTeam, membersNonce]);
 
   const allUsers = useMemo(() => {
     const byId = new Map<number, UserIpc>();
@@ -318,7 +309,7 @@ export function ProjectTeamsPage({
       }
     } catch (error: unknown) {
       if (!isCurrent(context.identity, context.baseUrl)) return;
-      setMutationError(describeTeamError(error, catalogue.errors.titles.teamSave, "membership"));
+      setMutationError(describeTeamError(error, catalogue.errors.titles.teamSave));
     } finally {
       finishMutation(context);
     }
@@ -335,80 +326,23 @@ export function ProjectTeamsPage({
       await updateMembers(context, userIds, catalogue.project.teamSaved);
     } catch (error: unknown) {
       if (!isCurrent(context.identity, context.baseUrl)) return;
-      setMutationError(describeTeamError(error, catalogue.errors.titles.teamSave, "membership"));
+      setMutationError(describeTeamError(error, catalogue.errors.titles.teamSave));
     } finally {
       finishMutation(context);
     }
   };
 
-  const submitCreateUser = async (event?: { preventDefault: () => void }) => {
-    event?.preventDefault();
-    if (submittingRef.current || busy || !online || !authenticated || forbidden) return;
-    const errors: Partial<Record<CreateField, string>> = {};
-    if (!createUsername.trim()) errors.username = catalogue.project.usernameRequired;
-    if (!createEmail.trim()) errors.email = catalogue.project.emailRequired;
-    if (!createPassword) errors.password = catalogue.project.passwordRequired;
-    if (Object.keys(errors).length > 0) {
-      setFieldErrors(errors);
-      return;
-    }
-    setFieldErrors({});
-    setCreateError(null);
-    setMutationError(null);
-    setStatusMessage(null);
-    const capturedConnection = connection;
+  /** The new user is in a team of this project, and can be added to others. */
+  const showCreatedUser = () => {
+    setMembersNonce((value) => value + 1);
     const capturedIdentity = identityRef.current;
-    const capturedBase = capturedConnection.baseUrl;
-    const capturedTeam = selectedTeam;
-    submittingRef.current = true;
-    setBusy(true);
-    let created: UserIpc | null = null;
-    try {
-      created = await createUser({
-        connection: capturedConnection,
-        username: createUsername.trim(),
-        email: createEmail.trim(),
-        password: createPassword,
-      });
-      if (!isCurrent(capturedIdentity, capturedBase)) return;
-      setProjectUsers((previous) =>
-        previous.some((user) => user.id === created?.id) ? previous : [...previous, created as UserIpc],
-      );
-      if (capturedTeam) {
-        const userIds = [...new Set([...members.map((member) => member.userId), created.id])].sort(
-          (left, right) => left - right,
-        );
-        const response = await replaceTeamMembers({
-          connection: capturedConnection,
-          project: projectSlug,
-          team: capturedTeam,
-          userIds,
-        });
-        if (!isCurrent(capturedIdentity, capturedBase)) return;
-        const sorted = [...response.members].sort(
-          (left, right) => left.username.localeCompare(right.username) || left.userId - right.userId,
-        );
-        setMembers(sorted);
-      }
-      setCreateOpen(false);
-      setCreateUsername("");
-      setCreateEmail("");
-      setCreatePassword("");
-      setCreateError(null);
-      setStatusMessage(catalogue.project.userCreatedAndAdded);
-    } catch (error: unknown) {
-      if (!isCurrent(capturedIdentity, capturedBase)) return;
-      if (created) {
-        setCreateOpen(false);
-        setCreatePassword("");
-        setMutationError(describeTeamError(error, catalogue.errors.titles.teamSave, "membership"));
-      } else {
-        setCreateError(describeTeamError(error, catalogue.errors.titles.userCreate, "create"));
-      }
-    } finally {
-      submittingRef.current = false;
-      if (isCurrent(capturedIdentity, capturedBase)) setBusy(false);
-    }
+    const capturedBase = connection.baseUrl;
+    void listUsers({ connection, limit: 200, offset: 0 }).then(
+      (response) => {
+        if (isCurrent(capturedIdentity, capturedBase)) setServerUsers(response.users);
+      },
+      () => undefined,
+    );
   };
 
   if (!authenticated) {
@@ -536,77 +470,29 @@ export function ProjectTeamsPage({
                 {catalogue.project.addToTeam}
               </Button>
             </div>
-            <div className="project-workflows-actions">
-              <Button
-                variant="secondary"
-                disabled={busy || !online}
-                onClick={() => {
-                  setCreateOpen((value) => !value);
-                  setCreateError(null);
-                  setFieldErrors({});
-                }}
-              >
-                {createOpen ? catalogue.project.closeNewUser : catalogue.project.addNewUser}
-              </Button>
-            </div>
+            {isInstanceAdmin && (
+              <div className="project-workflows-actions">
+                <Button
+                  variant="secondary"
+                  disabled={busy || !online}
+                  onClick={() => setCreateOpen(true)}
+                >
+                  {catalogue.users.add}
+                </Button>
+              </div>
+            )}
           </div>
         </>
       )}
 
-      {createOpen && (
-        <Dialog
-          open
-          title={catalogue.project.newUserTitle}
-          onClose={() => {
-            if (!busy) setCreateOpen(false);
-          }}
-          footer={
-            <>
-              <Button variant="secondary" disabled={busy} onClick={() => setCreateOpen(false)}>
-                {catalogue.common.cancel}
-              </Button>
-              <Button type="submit" disabled={busy || !online} onClick={() => void submitCreateUser()}>
-                {busy ? catalogue.project.creatingUser : catalogue.project.createUser}
-              </Button>
-            </>
-          }
-        >
-          <form
-            className="studio-new-project-form"
-            onSubmit={(event) => void submitCreateUser(event)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && event.target instanceof HTMLInputElement) {
-                event.preventDefault();
-                void submitCreateUser();
-              }
-            }}
-          >
-            <p className="studio-muted">{catalogue.project.newUserIntro}</p>
-            <Input
-              label={catalogue.project.usernameLabel}
-              value={createUsername}
-              error={fieldErrors.username}
-              disabled={busy}
-              onChange={(event) => setCreateUsername(event.target.value)}
-            />
-            <Input
-              label={catalogue.project.emailLabel}
-              value={createEmail}
-              error={fieldErrors.email}
-              disabled={busy}
-              onChange={(event) => setCreateEmail(event.target.value)}
-            />
-            <Input
-              label={catalogue.project.passwordLabel}
-              type="password"
-              value={createPassword}
-              error={fieldErrors.password}
-              disabled={busy}
-              onChange={(event) => setCreatePassword(event.target.value)}
-            />
-            {createError && <ErrorNote error={createError} />}
-          </form>
-        </Dialog>
+      {createOpen && isInstanceAdmin && (
+        <NewUserDialog
+          connection={connection}
+          paused={!online}
+          place={{ project: projectSlug, projectName, team: selectedTeam }}
+          onClose={() => setCreateOpen(false)}
+          onCreated={showCreatedUser}
+        />
       )}
     </section>
   );

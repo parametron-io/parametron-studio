@@ -4,7 +4,6 @@ vi.mock("./invoke", () => ({ invoke: vi.fn() }));
 
 import { invoke } from "./invoke";
 import {
-  createUser,
   getApprovalSettings,
   listProjectTeams,
   listProjectUsers,
@@ -46,20 +45,6 @@ describe("projectSettings typed IPC wrappers", () => {
         team: "managers",
         needed: 2,
         askAgain: false,
-      },
-    });
-    await createUser({
-      connection,
-      username: "newbie",
-      email: "newbie@example.test",
-      password: "secret-pass",
-    });
-    expect(mockedInvoke).toHaveBeenLastCalledWith("user_create", {
-      request: {
-        connection,
-        username: "newbie",
-        email: "newbie@example.test",
-        password: "secret-pass",
       },
     });
     await listUsers({ connection, limit: 200, offset: 0 });

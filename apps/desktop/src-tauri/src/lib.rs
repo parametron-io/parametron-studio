@@ -1,3 +1,5 @@
+mod admin_users;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -64,22 +66,22 @@ use studio_ipc::{
     SettingsSaveRequest, SetupCheckIpc, SetupChecksResponse, SetupCompanyIpc, SetupCompleteRequest,
     SetupStateIpc, SetupStatusResponse, SetupVerifyRequest, StateLoadResponse, StateSaveRequest,
     StudioEvent, StudioSettingsIpc, StudioStateIpc, StudioVersionResponse, TeamMembersListRequest,
-    TeamMembersReplaceRequest, TeamMembersResponse, ThemePreferenceIpc, UserCreateRequest, UserIpc,
-    UsersListRequest, UsersListResponse, ValidatePdmConfigRequest, WorkItemAttachmentIpc,
-    WorkItemCommentAddRequest, WorkItemCommentIpc, WorkItemCreateRequest, WorkItemDetailRequest,
-    WorkItemDetailResponse, WorkItemIpc, WorkItemLinkedPathsResponse,
-    WorkItemLinkedPathsSetRequest, WorkItemPatchRequest, WorkItemRelationAddRequest,
-    WorkItemRelationIpc, WorkItemRelationRemoveRequest, WorkItemRelationRemoveResponse,
-    WorkItemReviewIpc, WorkItemsListRequest, WorkItemsListResponse, WorkingOnEntryIpc,
-    WorkspaceAppendRequest, WorkspaceChangeIpc, WorkspaceCheckinRequest, WorkspaceCheckinResponse,
-    WorkspaceCheckinResultIpc, WorkspaceCheckoutRequest, WorkspaceCheckoutResponse,
-    WorkspaceFileIpc, WorkspaceFileLockIpc, WorkspaceHeartbeatRequest, WorkspaceHeartbeatResponse,
-    WorkspaceHeartbeatResultIpc, WorkspaceKeptFileIpc, WorkspaceLoadRequest, WorkspaceLoadResponse,
-    WorkspaceLockConflictIpc, WorkspaceLockHolderIpc, WorkspaceLockReleaseResultIpc,
-    WorkspaceLockStateIpc, WorkspaceLocksRequest, WorkspaceLocksResponse,
-    WorkspaceMaterializedFileIpc, WorkspaceMetadataIpc, WorkspaceReleaseLocksRequest,
-    WorkspaceReleaseResponse, WorkspaceRepositoryCheckoutRequest, WorkspaceRepositoryLockIpc,
-    WorkspaceTransferLockRequest, WorkspaceTransferResponse, EVENT_CHANNEL,
+    TeamMembersReplaceRequest, TeamMembersResponse, ThemePreferenceIpc, UserIpc, UsersListRequest,
+    UsersListResponse, ValidatePdmConfigRequest, WorkItemAttachmentIpc, WorkItemCommentAddRequest,
+    WorkItemCommentIpc, WorkItemCreateRequest, WorkItemDetailRequest, WorkItemDetailResponse,
+    WorkItemIpc, WorkItemLinkedPathsResponse, WorkItemLinkedPathsSetRequest, WorkItemPatchRequest,
+    WorkItemRelationAddRequest, WorkItemRelationIpc, WorkItemRelationRemoveRequest,
+    WorkItemRelationRemoveResponse, WorkItemReviewIpc, WorkItemsListRequest, WorkItemsListResponse,
+    WorkingOnEntryIpc, WorkspaceAppendRequest, WorkspaceChangeIpc, WorkspaceCheckinRequest,
+    WorkspaceCheckinResponse, WorkspaceCheckinResultIpc, WorkspaceCheckoutRequest,
+    WorkspaceCheckoutResponse, WorkspaceFileIpc, WorkspaceFileLockIpc, WorkspaceHeartbeatRequest,
+    WorkspaceHeartbeatResponse, WorkspaceHeartbeatResultIpc, WorkspaceKeptFileIpc,
+    WorkspaceLoadRequest, WorkspaceLoadResponse, WorkspaceLockConflictIpc, WorkspaceLockHolderIpc,
+    WorkspaceLockReleaseResultIpc, WorkspaceLockStateIpc, WorkspaceLocksRequest,
+    WorkspaceLocksResponse, WorkspaceMaterializedFileIpc, WorkspaceMetadataIpc,
+    WorkspaceReleaseLocksRequest, WorkspaceReleaseResponse, WorkspaceRepositoryCheckoutRequest,
+    WorkspaceRepositoryLockIpc, WorkspaceTransferLockRequest, WorkspaceTransferResponse,
+    EVENT_CHANNEL,
 };
 use tauri::Emitter;
 
@@ -1236,24 +1238,6 @@ fn map_team_members(result: studio_core::pdm::model::TeamMembersResult) -> TeamM
     }
 }
 
-async fn user_create_impl(
-    auth_state: &AuthState,
-    request: UserCreateRequest,
-) -> Result<UserIpc, IpcError> {
-    let manager = manager_for(auth_state, &request.connection)?;
-    let user = manager
-        .client()
-        .create_user(&studio_core::pdm::model::CreateUserRequest {
-            username: request.username,
-            email: request.email,
-            password: studio_core::SecretString::new(request.password),
-            is_instance_admin: None,
-        })
-        .await
-        .map_err(|error| map_auth_error(error.into()))?;
-    Ok(map_user(user))
-}
-
 async fn users_list_impl(
     auth_state: &AuthState,
     request: UsersListRequest,
@@ -1650,14 +1634,6 @@ async fn browse_compare_impl(
         .await
         .map_err(map_browse_error)?;
     Ok(map_diff_result(diff))
-}
-
-#[tauri::command]
-async fn user_create(
-    auth_state: tauri::State<'_, AuthState>,
-    request: UserCreateRequest,
-) -> Result<UserIpc, IpcError> {
-    user_create_impl(&auth_state, request).await
 }
 
 #[tauri::command]
@@ -4026,6 +4002,18 @@ pub fn run() {
             setup_verify,
             setup_complete,
             admin_server_get,
+            admin_users::admin_users_list,
+            admin_users::admin_user_get,
+            admin_users::admin_user_options,
+            admin_users::admin_password_new,
+            admin_users::admin_user_create,
+            admin_users::admin_user_add_to_team,
+            admin_users::admin_user_update,
+            admin_users::admin_user_password_set,
+            admin_users::admin_user_sign_out,
+            admin_users::admin_user_deactivate,
+            admin_users::admin_user_reactivate,
+            admin_users::admin_user_release,
             admin_server_storage_test,
             admin_server_email_test,
             runners_list,
@@ -4043,7 +4031,6 @@ pub fn run() {
             auth_issue_api_token,
             auth_list_api_tokens,
             auth_revoke_api_token,
-            user_create,
             users_list,
             project_users,
             project_team_members_list,
@@ -4148,7 +4135,7 @@ mod tests {
         }
     }
 
-    fn start_server(
+    pub(crate) fn start_server(
         mut responder: impl FnMut(&str, &str) -> (u16, String) + Send + 'static,
     ) -> (String, thread::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
@@ -5073,7 +5060,7 @@ mod tests {
         assert!(!shown.contains("temporary-one") && !shown.contains("my-own-secret"));
     }
 
-    fn session_store(base_url: &str) -> InMemoryCredentialStore {
+    pub(crate) fn session_store(base_url: &str) -> InMemoryCredentialStore {
         let store = InMemoryCredentialStore::new();
         let session = serde_json::json!({
             "base_url": base_url, "token_kind": "session", "token": "pdp_sess_x",
@@ -5293,10 +5280,6 @@ mod tests {
                     200,
                     r#"{"token":"pdp_sess_teams-secret","token_type":"Bearer","expires_at":"2099-01-01T00:00:00Z","user":{"id":1,"username":"alice","email":"alice@example.test","isInstanceAdmin":true,"createdAt":"now"}}"#.to_string(),
                 ),
-                ("POST", "/api/v1/users") => (
-                    201,
-                    r#"{"id":9,"username":"newbie","email":"newbie@example.test","isInstanceAdmin":false,"createdAt":"now"}"#.to_string(),
-                ),
                 ("GET", "/api/v1/users?limit=200&offset=0") => (
                     200,
                     r#"{"users":[{"id":1,"username":"alice","email":"alice@example.test","isInstanceAdmin":true,"createdAt":"now"},{"id":9,"username":"newbie","email":"newbie@example.test","isInstanceAdmin":false,"createdAt":"now"}],"total":2,"limit":200,"offset":0}"#.to_string(),
@@ -5336,20 +5319,6 @@ mod tests {
         )
         .await
         .expect("login");
-        let created = user_create_impl(
-            &state,
-            UserCreateRequest {
-                connection: connection.clone(),
-                username: "newbie".to_string(),
-                email: "newbie@example.test".to_string(),
-                password: "secret-user-password".to_string(),
-            },
-        )
-        .await
-        .expect("create user");
-        assert_eq!(created.id, 9);
-        assert_eq!(created.username, "newbie");
-        assert!(!format!("{created:?}").contains("secret-user-password"));
         let users = users_list_impl(
             &state,
             UsersListRequest {

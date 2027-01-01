@@ -13,6 +13,8 @@ export type AppRoute =
     }
   | { name: "notifications" }
   | { name: "settings" }
+  | { name: "users" }
+  | { name: "user"; userId: number; username: string }
   | { name: "runners" }
   | { name: "runner_add" }
   | { name: "runner"; runnerId: number; runnerName: string }
@@ -24,17 +26,24 @@ export function isRunnerRoute(route: AppRoute): route is RunnerRoute {
   return route.name === "runners" || route.name === "runner_add" || route.name === "runner";
 }
 
+export type UserRoute = Extract<AppRoute, { name: "users" | "user" }>;
+
+export function isUserRoute(route: AppRoute): route is UserRoute {
+  return route.name === "users" || route.name === "user";
+}
+
 /** The pages behind "Admin". */
-export type AdminRoute = RunnerRoute | Extract<AppRoute, { name: "server" }>;
+export type AdminRoute = UserRoute | RunnerRoute | Extract<AppRoute, { name: "server" }>;
 
 export function isAdminRoute(route: AppRoute): route is AdminRoute {
-  return isRunnerRoute(route) || route.name === "server";
+  return isUserRoute(route) || isRunnerRoute(route) || route.name === "server";
 }
 
 const PLAIN_ROUTES = [
   "projects",
   "notifications",
   "settings",
+  "users",
   "runners",
   "runner_add",
   "server",
@@ -48,6 +57,13 @@ export function parseRoute(value: unknown): AppRoute {
   const plain = PLAIN_ROUTES.find((name) => name === candidate.name);
   if (plain) {
     return { name: plain };
+  }
+  if (
+    candidate.name === "user" &&
+    typeof candidate.userId === "number" &&
+    typeof candidate.username === "string"
+  ) {
+    return { name: "user", userId: candidate.userId, username: candidate.username };
   }
   if (
     candidate.name === "runner" &&

@@ -31,6 +31,7 @@ const PATH_SEGMENT_ENCODE_SET: &AsciiSet = &NON_ALPHANUMERIC
 
 const RUNNERS_PATH: &str = "/api/v1/runners";
 const ADMIN_SERVER_PATH: &str = "/api/v1/admin/server";
+const ADMIN_USERS_PATH: &str = "/api/v1/admin/users";
 
 /// The server answers a test within 30 seconds. The rest is for a slow network.
 const ADMIN_TEST_LIMIT: Duration = Duration::from_secs(60);
@@ -609,10 +610,6 @@ impl PdmClient {
 
     pub async fn disable_bootstrap_token(&self) -> Result<BootstrapStatus, PdmError> {
         self.post_no_body("/api/v1/auth/bootstrap/disable").await
-    }
-
-    pub async fn create_user(&self, request: &CreateUserRequest) -> Result<User, PdmError> {
-        self.post_json("/api/v1/users", request).await
     }
 
     pub async fn list_users(
@@ -1962,6 +1959,83 @@ impl PdmClient {
             .endpoint_url(&format!("{ADMIN_SERVER_PATH}/{kind}/test"), &[])?;
         let limit = Some(ADMIN_TEST_LIMIT);
         self.send_once(&Method::POST, url, body, RequestAuth::Bearer, limit)
+            .await
+    }
+
+    // -----------------------------------------------------------------------
+    // Users for administrators (parametron-pdm#152)
+    // -----------------------------------------------------------------------
+
+    pub async fn admin_users(&self, limit: u32, offset: usize) -> Result<AdminUserList, PdmError> {
+        let (limit, offset) = (limit.to_string(), offset.to_string());
+        self.get_json_query(ADMIN_USERS_PATH, &[("limit", &limit), ("offset", &offset)])
+            .await
+    }
+
+    pub async fn admin_user(&self, user_id: i64) -> Result<AdminUserDetail, PdmError> {
+        self.get_json(&format!("{ADMIN_USERS_PATH}/{user_id}"))
+            .await
+    }
+
+    pub async fn admin_create_user(
+        &self,
+        request: &AdminCreateUserRequest,
+    ) -> Result<AdminCreateUserResult, PdmError> {
+        self.post_maybe_email(ADMIN_USERS_PATH, request).await
+    }
+
+    pub async fn admin_update_user(
+        &self,
+        user_id: i64,
+        request: &AdminUpdateUserRequest,
+    ) -> Result<Value, PdmError> {
+        self.patch_json(&format!("{ADMIN_USERS_PATH}/{user_id}"), request)
+            .await
+    }
+
+    pub async fn admin_set_password(
+        &self,
+        user_id: i64,
+        request: &AdminSetPasswordRequest,
+    ) -> Result<AdminSetPasswordResult, PdmError> {
+        self.post_maybe_email(&format!("{ADMIN_USERS_PATH}/{user_id}/password"), request)
+            .await
+    }
+
+    pub async fn admin_sign_out_user(&self, user_id: i64) -> Result<AdminSignOutResult, PdmError> {
+        self.post_no_body(&format!("{ADMIN_USERS_PATH}/{user_id}/sign-out"))
+            .await
+    }
+
+    pub async fn disable_user(
+        &self,
+        user_id: i64,
+        request: &DisableUserRequest,
+    ) -> Result<User, PdmError> {
+        self.post_json(&format!("/api/v1/users/{user_id}/disable"), request)
+            .await
+    }
+
+    pub async fn enable_user(&self, user_id: i64) -> Result<User, PdmError> {
+        self.post_no_body(&format!("/api/v1/users/{user_id}/enable"))
+            .await
+    }
+
+    pub async fn admin_settings(&self) -> Result<AdminSettings, PdmError> {
+        self.get_json("/api/v1/admin/settings").await
+    }
+
+    /// Sent once. The server answers after the email, which can take long, and
+    /// without the answer nobody would know the password.
+    async fn post_maybe_email<T: DeserializeOwned, B: Serialize>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> Result<T, PdmError> {
+        let url = self.config.endpoint_url(path, &[])?;
+        let body = serde_json::to_vec(body).map_err(|_| PdmError::RequestEncoding)?;
+        let limit = Some(ADMIN_TEST_LIMIT);
+        self.send_once(&Method::POST, url, Some(&body), RequestAuth::Bearer, limit)
             .await
     }
 }

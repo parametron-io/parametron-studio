@@ -2,19 +2,33 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../lib/projectSettings", () => ({
-  createUser: vi.fn(),
   listProjectTeams: vi.fn(),
   listProjectUsers: vi.fn(),
   listTeamMembers: vi.fn(),
   listUsers: vi.fn(),
   replaceTeamMembers: vi.fn(),
 }));
+vi.mock("../../lib/adminUsers", () => ({
+  adminPasswordNew: vi.fn(),
+  adminUserAddToTeam: vi.fn(),
+  adminUserCreate: vi.fn(),
+  adminUserOptions: vi.fn(),
+  adminUsersList: vi.fn(),
+}));
+vi.mock("../../lib/browse", () => ({ browseProjects: vi.fn() }));
 vi.mock("../../lib/diagnostics", () => ({
   reportFrontendError: vi.fn(),
 }));
 
 import {
-  createUser,
+  adminPasswordNew,
+  adminUserAddToTeam,
+  adminUserCreate,
+  adminUserOptions,
+  adminUsersList,
+} from "../../lib/adminUsers";
+import { browseProjects } from "../../lib/browse";
+import {
   listProjectTeams,
   listProjectUsers,
   listTeamMembers,
@@ -32,7 +46,6 @@ const mockedProjectUsers = vi.mocked(listProjectUsers);
 const mockedUsers = vi.mocked(listUsers);
 const mockedMembers = vi.mocked(listTeamMembers);
 const mockedReplace = vi.mocked(replaceTeamMembers);
-const mockedCreateUser = vi.mocked(createUser);
 
 const connection = {
   baseUrl: "https://pdm.example.test",
@@ -106,6 +119,7 @@ function renderPage(overrides: Partial<Parameters<typeof ProjectTeamsPage>[0]> =
       authenticated
       online
       projectSlug="alpha"
+      projectName="Alpha"
       currentUsername="alice"
       {...overrides}
     />,
@@ -219,74 +233,52 @@ describe("ProjectTeamsPage", () => {
     expect(await screen.findByText("No members in this team.")).toBeInTheDocument();
   });
 
-  it("creates a new user and assigns them to the selected team with validation, Enter/click guard, and refusals", async () => {
-    renderPage();
+  it("opens the one dialog for new users, for administrators only", async () => {
+    const member = renderPage();
     await screen.findByLabelText("Add existing user");
-    fireEvent.click(screen.getByRole("button", { name: "Add new user" }));
-    const dialog = await screen.findByRole("dialog", { name: "Create user" });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Create user" }));
-    expect(await within(dialog).findByText("Enter a username.")).toBeInTheDocument();
-    fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "newbie" } });
-    fireEvent.change(within(dialog).getByLabelText("Email"), { target: { value: "newbie@example.test" } });
-    fireEvent.change(within(dialog).getByLabelText("Password"), { target: { value: "secret-pass" } });
+    expect(screen.queryByRole("button", { name: "New user" })).not.toBeInTheDocument();
+    member.unmount();
 
-    const pendingCreate = deferred<UserIpc>();
-    mockedCreateUser.mockReturnValueOnce(pendingCreate.promise);
-    const create = within(dialog).getByRole("button", { name: "Create user" });
-    fireEvent.click(create);
-    fireEvent.click(create);
-    fireEvent.keyDown(within(dialog).getByLabelText("Username"), { key: "Enter" });
-    expect(mockedCreateUser).toHaveBeenCalledTimes(1);
-    expect(mockedCreateUser).toHaveBeenCalledWith({
-      connection,
-      username: "newbie",
-      email: "newbie@example.test",
-      password: "secret-pass",
+    const password = ["made", "by", "test"].join("-");
+    vi.mocked(adminUsersList).mockResolvedValue([]);
+    vi.mocked(adminUserOptions).mockResolvedValue({
+      role: "member",
+      minPasswordLength: 8,
+      changeTemporaryPassword: true,
+      email: "not_set_up",
     });
-    mockedReplace.mockResolvedValueOnce({
-      projectSlug: "alpha",
-      teamSlug: "managers",
-      members: [
-        ...membersManagers.members,
-        {
-          id: 7,
-          projectId: 3,
-          teamSlug: "managers",
-          userId: 9,
-          username: "newbie",
-          email: "newbie@example.test",
-          createdAt: "now",
-        },
-      ],
-    });
-    await act(async () => {
-      pendingCreate.resolve(newbie);
-    });
+    vi.mocked(adminPasswordNew).mockResolvedValue(password);
+    vi.mocked(adminUserCreate).mockResolvedValue({ id: 9, email: "not_requested" });
+    vi.mocked(adminUserAddToTeam).mockResolvedValue();
+    vi.mocked(browseProjects).mockResolvedValue({ projects: [] });
+    renderPage({ isInstanceAdmin: true });
+    await screen.findByLabelText("Add existing user");
+    fireEvent.change(screen.getByLabelText("Team"), { target: { value: "mechanical" } });
+    screen.getByRole("button", { name: "New user" }).focus();
+    fireEvent.click(screen.getByRole("button", { name: "New user" }));
+    expect(await screen.findByLabelText("Add to a project")).toHaveDisplayValue("Alpha");
+    const dialog = within(screen.getByRole("dialog", { name: "New user" }));
     await waitFor(() =>
-      expect(mockedReplace).toHaveBeenCalledWith({
-        connection,
-        project: "alpha",
-        team: "managers",
-        userIds: [2, 9],
-      }),
+      expect(dialog.getByLabelText("Team")).toHaveDisplayValue("Mechanical Engineering"),
     );
-    expect(await screen.findByText("Created user and added to team.")).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "Create user" })).not.toBeInTheDocument();
-    expect(await screen.findByText("newbie")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Add new user" }));
-    const secondDialog = await screen.findByRole("dialog", { name: "Create user" });
-    expect(within(secondDialog).getByLabelText("Password")).toHaveValue("");
-    fireEvent.change(within(secondDialog).getByLabelText("Username"), { target: { value: "blocked" } });
-    fireEvent.change(within(secondDialog).getByLabelText("Email"), { target: { value: "blocked@example.test" } });
-    fireEvent.change(within(secondDialog).getByLabelText("Password"), { target: { value: "secret-pass" } });
-    mockedCreateUser.mockRejectedValueOnce({ code: "forbidden", message: "instance admin only" });
-    fireEvent.click(within(secondDialog).getByRole("button", { name: "Create user" }));
-    expect(await within(secondDialog).findByRole("alert")).toHaveTextContent(
-      "Only a PDM instance administrator can create users.",
-    );
-    expect(within(secondDialog).getByLabelText("Username")).toHaveValue("blocked");
-    expect(within(secondDialog).getByLabelText("Email")).toHaveValue("blocked@example.test");
+    fireEvent.change(dialog.getByLabelText("Username"), { target: { value: "newbie" } });
+    fireEvent.change(dialog.getByLabelText("Email"), { target: { value: newbie.email } });
+    mockedMembers.mockClear();
+    mockedUsers.mockResolvedValue({ users: [bob, newbie], total: 2, limit: 200, offset: 0 });
+    fireEvent.click(dialog.getByRole("button", { name: "Add user" }));
+    const added = within(await screen.findByRole("dialog", { name: "User added" }));
+    expect(adminUserAddToTeam).toHaveBeenCalledExactlyOnceWith({
+      connection,
+      userId: 9,
+      project: "alpha",
+      team: "mechanical",
+    });
+    // The page behind it shows the new member without a new visit.
+    await waitFor(() => expect(mockedMembers).toHaveBeenCalledTimes(1));
+    fireEvent.click(added.getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New user" })).toHaveFocus();
+    expect(document.body.innerHTML).not.toContain(password);
   });
 
   it("covers forbidden, error retry, empty, and offline preserved states", async () => {
@@ -312,7 +304,7 @@ describe("ProjectTeamsPage", () => {
     empty.unmount();
 
     mockedTeams.mockResolvedValue(teamsResponse);
-    const offline = renderPage();
+    const offline = renderPage({ isInstanceAdmin: true });
     await screen.findByRole("button", { name: "Remove carol" });
     const callsBeforeOffline = [mockedTeams.mock.calls.length, mockedMembers.mock.calls.length];
     offline.rerender(
@@ -320,7 +312,9 @@ describe("ProjectTeamsPage", () => {
         connection={connection}
         authenticated
         online={false}
+        isInstanceAdmin
         projectSlug="alpha"
+        projectName="Alpha"
         currentUsername="alice"
       />,
     );
@@ -328,7 +322,7 @@ describe("ProjectTeamsPage", () => {
     expect(screen.getByText("carol")).toBeInTheDocument();
     expect(screen.getByLabelText("Team")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Remove carol" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Add new user" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "New user" })).toBeDisabled();
     expect(mockedReplace).not.toHaveBeenCalled();
     expect(mockedTeams.mock.calls.length).toBe(callsBeforeOffline[0]);
     expect(mockedMembers.mock.calls.length).toBe(callsBeforeOffline[1]);
@@ -349,7 +343,7 @@ describe("ProjectTeamsPage", () => {
     await screen.findByLabelText("Add existing user");
     fireEvent.click(screen.getByRole("button", { name: "Add to team" }));
     rendered.rerender(
-      <ProjectTeamsPage connection={connection} authenticated={false} online projectSlug="alpha" />,
+      <ProjectTeamsPage connection={connection} authenticated={false} online projectSlug="alpha" projectName="Alpha" />,
     );
     await act(async () => {
       pending.resolve({
@@ -360,31 +354,5 @@ describe("ProjectTeamsPage", () => {
     });
     expect(screen.getByText("Sign in to view repositories")).toBeInTheDocument();
     expect(screen.queryByText("Team membership updated.")).not.toBeInTheDocument();
-    rendered.unmount();
-
-    const secondPending = deferred<UserIpc>();
-    mockedCreateUser.mockReturnValueOnce(secondPending.promise);
-    const second = renderPage();
-    await screen.findByLabelText("Add existing user");
-    fireEvent.click(screen.getByRole("button", { name: "Add new user" }));
-    const dialog = await screen.findByRole("dialog", { name: "Create user" });
-    fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "late" } });
-    fireEvent.change(within(dialog).getByLabelText("Email"), { target: { value: "late@example.test" } });
-    fireEvent.change(within(dialog).getByLabelText("Password"), { target: { value: "secret-pass" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Create user" }));
-    second.rerender(
-      <ProjectTeamsPage
-        connection={{ ...connection, baseUrl: "https://other.example.test" }}
-        authenticated
-        online
-        projectSlug="alpha"
-        currentUsername="bob"
-      />,
-    );
-    await screen.findByLabelText("Add existing user");
-    await act(async () => {
-      secondPending.resolve(newbie);
-    });
-    expect(screen.queryByText("Created user and added to team.")).not.toBeInTheDocument();
   });
 });

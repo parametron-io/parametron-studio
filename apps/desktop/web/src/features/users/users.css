@@ -1,0 +1,175 @@
+/* Sizes follow docs/design/admin/mockup.html. */
+.users-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--soft);
+}
+
+.users-tools .ui-input {
+  flex: 1 1 200px;
+  width: auto;
+  max-width: 320px;
+}
+
+.users-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.users-chip {
+  padding: 5px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.users-chip[aria-pressed="true"] {
+  border-color: var(--muted);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.users-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.users-avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--line);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.users-tag {
+  display: inline-block;
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.users-tag-admin {
+  border-color: var(--mine);
+  color: var(--mine);
+}
+
+.users-since {
+  margin-left: 12px;
+}
+
+.users-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 18px;
+}
+
+.users-form,
+.users-roles {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.users-roles[aria-disabled="true"] {
+  opacity: 1;
+}
+
+/* The role that counts stays readable when it cannot be changed. */
+.users-roles input:disabled {
+  opacity: 1;
+}
+
+.users-role-name {
+  font-weight: 500;
+}
+
+.users-grow {
+  flex: 1;
+}
+
+.users-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.users-rows li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 16px;
+  border-top: 1px solid var(--soft);
+}
+
+.users-rows li:first-child {
+  border-top: 0;
+}
+
+.users-secret,
+.users-password {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.users-secret .admin-mono {
+  flex: 1;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--deep);
+}
+
+/* The button stands beside the field, not beside its label or its error. */
+.users-password {
+  align-items: flex-start;
+}
+
+.users-password .ui-field {
+  flex: 1;
+}
+
+.users-password .ui-button {
+  margin-top: 26px;
+}
+
+@media (max-width: 860px) {
+  .users-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* In a small window names and addresses stay whole. */
+@media (max-width: 1100px) {
+  .users-table :is(th, td) {
+    padding-inline: 7px;
+  }
+
+  .users-table .users-avatar {
+    display: none;
+  }
+
+  .users-table :is(td, .admin-link) {
+    overflow-wrap: break-word;
+  }
+
+  .users-table :is(th, .admin-status) {
+    white-space: normal;
+  }
+}

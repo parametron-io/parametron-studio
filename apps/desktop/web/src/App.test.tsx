@@ -2,6 +2,12 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./lib/adminServer", () => ({ adminServerGet: vi.fn() }));
+vi.mock("./lib/adminUsers", () => ({
+  adminUsersList: vi.fn(),
+  adminUserOptions: vi.fn(),
+  adminUserGet: vi.fn(),
+  adminUserUpdate: vi.fn(),
+}));
 vi.mock("./lib/ipc", () => ({
   ping: vi.fn(),
   onStudioEvent: vi.fn(),
@@ -136,6 +142,13 @@ vi.mock("./lib/settings", async (importOriginal) => {
 import { App } from "./App";
 import { diagnosticsExport, reportFrontendError } from "./lib/diagnostics";
 import { adminServerGet } from "./lib/adminServer";
+import {
+  adminUserGet,
+  adminUserOptions,
+  adminUserUpdate,
+  adminUsersList,
+  type AdminUser,
+} from "./lib/adminUsers";
 import { browseBranches, browseProjects, browseRepositories, browseTree, type BrowseProject, type BrowseRepository } from "./lib/browse";
 import { createProject } from "./lib/projects";
 import { runnerCreate, runnersList, type Runner } from "./lib/runners";
@@ -413,6 +426,20 @@ describe("App shell and PDM connection/auth boundary", () => {
       allowsCommands: false,
       createdAt: "2026-12-31T12:00:00Z",
     };
+    const account: AdminUser = {
+      id: admin.id,
+      username: admin.username,
+      email: admin.email,
+      role: "admin",
+      ownProjectLimit: false,
+      projectsOwned: 0,
+      projectsCount: 0,
+      createdAt: "2026-12-31T12:00:00Z",
+      lastSignInAt: "2026-12-31T12:00:00Z",
+      disabled: false,
+      sessions: 1,
+      serverAccount: false,
+    };
     const answer = (runners: Runner[]) => ({ runners, runnerImage: "example/runner:0.2.0" });
     const button = (name: string) => screen.findByRole("button", { name });
 
@@ -421,6 +448,47 @@ describe("App shell and PDM connection/auth boundary", () => {
       mockedAuthStatus.mockResolvedValue(signedIn);
       mockedAuthValidateSession.mockResolvedValue(signedIn);
       vi.mocked(runnersList).mockResolvedValue(answer([]));
+      vi.mocked(adminUsersList).mockResolvedValue([account]);
+      vi.mocked(adminUserGet).mockResolvedValue({ user: account, projects: [], checkedOut: [] });
+      vi.mocked(adminUserOptions).mockResolvedValue({
+        role: "member",
+        minPasswordLength: 8,
+        changeTemporaryPassword: true,
+        email: "not_set_up",
+      });
+    });
+
+    it("begins with the users, and a new own name asks the server who is signed in", async () => {
+      render(<App />);
+      fireEvent.click(await button("Admin"));
+      await waitFor(() => expect(screen.getByRole("heading", { name: "Users" })).toHaveFocus());
+      fireEvent.click(await button(admin.username));
+      await waitFor(() =>
+        expect(screen.getByRole("heading", { name: admin.username })).toHaveFocus(),
+      );
+      const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+      expect(breadcrumb).toHaveTextContent(`Admin/Users/${admin.username}`);
+      expect(screen.getByText(/^This is you\. You cannot deactivate/)).toBeInTheDocument();
+
+      fireEvent.change(screen.getByLabelText("Username"), { target: { value: "new.name" } });
+      mockedAuthValidateSession.mockClear();
+      mockedAuthValidateSession.mockResolvedValue({
+        authenticated: true,
+        baseUrl: "http://127.0.0.1:8080",
+        user: { ...admin, username: "new.name" },
+      });
+      vi.mocked(adminUserUpdate).mockResolvedValue();
+      const renamed = { ...account, username: "new.name" };
+      vi.mocked(adminUsersList).mockResolvedValue([renamed]);
+      vi.mocked(adminUserGet).mockResolvedValue({ user: renamed, projects: [], checkedOut: [] });
+      fireEvent.click(await button("Save"));
+      expect(await screen.findByRole("heading", { name: "new.name" })).toBeInTheDocument();
+      expect(breadcrumb).toHaveTextContent("Admin/Users/new.name");
+      // The new name is at the top, and the page is still this one.
+      expect(await screen.findByText("NE")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "new.name" })).toBeInTheDocument();
+      fireEvent.click(within(breadcrumb).getByRole("button", { name: "Users" }));
+      expect(await screen.findByRole("heading", { name: "Users" })).toBeInTheDocument();
     });
 
     it("has a way in only for instance administrators", async () => {
@@ -435,6 +503,7 @@ describe("App shell and PDM connection/auth boundary", () => {
     it("never keeps the key in the history, and going back skips the form", async () => {
       render(<App />);
       fireEvent.click(await button("Admin"));
+      fireEvent.click(await button("Runners"));
       expect(await screen.findByText("No runners yet")).toBeInTheDocument();
       fireEvent.click(await button("Add runner"));
       expect(await screen.findByRole("heading", { name: "Add a runner" })).toHaveFocus();
@@ -474,12 +543,14 @@ describe("App shell and PDM connection/auth boundary", () => {
     it("has a menu in front of the page, with the current page", async () => {
       render(<App />);
       fireEvent.click(await button("Admin"));
+      fireEvent.click(await button("Runners"));
       await waitFor(() =>
         expect(screen.getByRole("heading", { name: "Runners" })).toHaveFocus(),
       );
       const entry = within(menu()).getByRole("button", { name: "Runners" });
       const server = within(menu()).getByRole("button", { name: "Server" });
-      expect(within(menu()).getAllByRole("button")).toEqual([entry, server]);
+      const users = within(menu()).getByRole("button", { name: "Users" });
+      expect(within(menu()).getAllByRole("button")).toEqual([users, entry, server]);
       expect(entry).toHaveAttribute("aria-current", "page");
       expect(menu().compareDocumentPosition(screen.getByRole("main"))).toBe(
         Node.DOCUMENT_POSITION_FOLLOWING,
@@ -524,6 +595,7 @@ describe("App shell and PDM connection/auth boundary", () => {
       vi.mocked(runnersList).mockResolvedValue(answer([runner]));
       render(<App />);
       fireEvent.click(await button("Admin"));
+      fireEvent.click(await button("Runners"));
       fireEvent.click(await button("lab-runner"));
       expect(await screen.findByRole("heading", { name: "Connect lab-runner" })).toBeInTheDocument();
       fireEvent.click(await button("parametron"));
@@ -536,6 +608,7 @@ describe("App shell and PDM connection/auth boundary", () => {
     it("says so when the admin role is lost, and never shows the area again", async () => {
       render(<App />);
       fireEvent.click(await button("Admin"));
+      fireEvent.click(await button("Runners"));
       fireEvent.click(await button("Add runner"));
       expect(await screen.findByRole("heading", { name: "Add a runner" })).toBeInTheDocument();
       signIn(false);
@@ -585,6 +658,7 @@ describe("App shell and PDM connection/auth boundary", () => {
     it("shows one message when the connection is lost", async () => {
       render(<App />);
       fireEvent.click(await button("Admin"));
+      fireEvent.click(await button("Runners"));
       expect(await screen.findByText("No runners yet")).toBeInTheDocument();
       act(() => {
         window.dispatchEvent(new Event("offline"));
@@ -1961,7 +2035,7 @@ describe("App shell and PDM connection/auth boundary", () => {
         currentPassword: "temporary-one",
         newPassword: "my-own-secret",
       });
-      expect(mockedAuthValidateSession).toHaveBeenCalled();
+      await waitFor(() => expect(mockedAuthValidateSession).toHaveBeenCalled());
     });
 
     it("is asked for after a restart, and kept nowhere", async () => {

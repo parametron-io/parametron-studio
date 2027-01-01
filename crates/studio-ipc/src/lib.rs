@@ -538,6 +538,242 @@ pub struct AdminServerTestResponse {
     pub error_code: Option<String>,
 }
 
+/// A user as administrators see it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserIpc {
+    pub id: i64,
+    pub username: String,
+    pub email: String,
+    /// `admin`, `manager` or `member`.
+    pub role: String,
+    /// The limit that counts. Missing means no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_limit: Option<i64>,
+    /// The limit is set for this person, not the default of the server.
+    pub own_project_limit: bool,
+    pub projects_owned: i64,
+    pub projects_count: i64,
+    pub created_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_sign_in_at: Option<String>,
+    pub disabled: bool,
+    pub sessions: i64,
+    /// The account of the server itself.
+    pub server_account: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUsersResponse {
+    pub users: Vec<AdminUserIpc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserProjectIpc {
+    pub slug: String,
+    pub name: String,
+    pub owner: bool,
+    /// Names of the teams.
+    pub teams: Vec<String>,
+}
+
+/// One repository. `project` and `repository` are slugs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserCheckedOutIpc {
+    pub project: String,
+    pub repository: String,
+    pub since: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserDetailResponse {
+    pub user: AdminUserIpc,
+    pub projects: Vec<AdminUserProjectIpc>,
+    pub checked_out: Vec<AdminUserCheckedOutIpc>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SignInEmailIpc {
+    Ready,
+    NotSetUp,
+    LocalAddress,
+    UnusableAddress,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserOptionsResponse {
+    pub role: String,
+    /// Missing means no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_projects: Option<i64>,
+    pub min_password_length: u32,
+    pub change_temporary_password: bool,
+    pub email: SignInEmailIpc,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserRequest {
+    pub connection: AuthConnectionRequest,
+    pub user_id: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminPasswordNewRequest {
+    pub min_length: u32,
+}
+
+/// Debug output redacts the password.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminPasswordNewResponse {
+    pub password: String,
+}
+
+impl fmt::Debug for AdminPasswordNewResponse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AdminPasswordNewResponse")
+            .field("password", &"[REDACTED]")
+            .finish()
+    }
+}
+
+/// Debug output redacts the password.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserCreateRequest {
+    pub connection: AuthConnectionRequest,
+    pub username: String,
+    pub email: String,
+    pub password: String,
+    pub role: String,
+    pub must_change_password: bool,
+    pub send_email: bool,
+}
+
+impl fmt::Debug for AdminUserCreateRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AdminUserCreateRequest")
+            .field("connection", &self.connection)
+            .field("username", &self.username)
+            .field("email", &self.email)
+            .field("password", &"[REDACTED]")
+            .field("role", &self.role)
+            .field("must_change_password", &self.must_change_password)
+            .field("send_email", &self.send_email)
+            .finish()
+    }
+}
+
+/// `failed`: the change was made, but the email did not go out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AdminUserEmailIpc {
+    Sent,
+    Failed,
+    NotRequested,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserCreateResponse {
+    pub id: i64,
+    pub email: AdminUserEmailIpc,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserAddToTeamRequest {
+    pub connection: AuthConnectionRequest,
+    pub user_id: i64,
+    pub project: String,
+    pub team: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(tag = "kind")]
+pub enum ProjectLimitIpc {
+    Default,
+    None,
+    Own { projects: i64 },
+}
+
+/// Only what is set is changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserUpdateRequest {
+    pub connection: AuthConnectionRequest,
+    pub user_id: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_limit: Option<ProjectLimitIpc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserPasswordSetRequest {
+    pub connection: AuthConnectionRequest,
+    pub user_id: i64,
+    pub send_email: bool,
+}
+
+/// Debug output redacts the password.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserPasswordSetResponse {
+    pub email: AdminUserEmailIpc,
+    /// Missing when the email went out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password: Option<String>,
+}
+
+impl fmt::Debug for AdminUserPasswordSetResponse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AdminUserPasswordSetResponse")
+            .field("email", &self.email)
+            .field("password", &self.password.as_ref().map(|_| "[REDACTED]"))
+            .finish()
+    }
+}
+
+/// How many were still valid.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserSignOutResponse {
+    pub sessions: i64,
+    pub tokens: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserDeactivateRequest {
+    pub connection: AuthConnectionRequest,
+    pub user_id: i64,
+    pub release_checked_out: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserReleaseRequest {
+    pub connection: AuthConnectionRequest,
+    pub user_id: i64,
+    pub project: String,
+    pub repository: String,
+}
+
 /// Credential-free user summary returned by auth commands.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -720,15 +956,6 @@ pub struct UserIpc {
     pub is_instance_admin: bool,
     pub disabled: bool,
     pub created_at: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UserCreateRequest {
-    pub connection: AuthConnectionRequest,
-    pub username: String,
-    pub email: String,
-    pub password: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

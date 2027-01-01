@@ -19,6 +19,8 @@ export interface ProjectPageProps {
   authenticated: boolean;
   online?: boolean;
   currentUsername?: string;
+  /** May add users to the server. */
+  isInstanceAdmin?: boolean;
   /** This person owns the project, and the server has limits that only admins change. */
   showStorage?: boolean;
   project: BrowseProject;
@@ -39,6 +41,7 @@ export function ProjectPage({
   authenticated,
   online = true,
   currentUsername,
+  isInstanceAdmin = false,
   showStorage = false,
   project,
   onOpenRepository,
@@ -205,7 +208,9 @@ export function ProjectPage({
           authenticated={authenticated}
           online={online}
           projectSlug={project.slug}
+          projectName={project.name}
           currentUsername={currentUsername}
+          isInstanceAdmin={isInstanceAdmin}
         />
       )}
       {section === "workflows" && (

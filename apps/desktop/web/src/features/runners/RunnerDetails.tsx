@@ -1,17 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
-import { browseProjects, browseRepositories } from "../../lib/browse";
 import { reportFrontendError } from "../../lib/diagnostics";
 import { errorMessageOf } from "../../lib/errors";
 import type { AuthConnectionRequest } from "../../lib/ipc";
 import { reportNetworkError } from "../../lib/requestStatus";
 import { dateText, hasConnected, imageVersion } from "../../lib/runnerView";
 import { runnerUpdateCommand, type Runner } from "../../lib/runners";
-import { showToast } from "../../lib/toast";
 import type { AppRoute } from "../../shell/route";
 import { ErrorMessage, catalogue } from "../../ui";
 import { Box, LinkButton } from "../admin/AdminParts";
-import { fill } from "../admin/adminText";
+import { fill, inSentence } from "../admin/adminText";
+import { useOpenPlace } from "../admin/useOpenPlace";
 import { Command, CopyButton } from "./RunnerParts";
 import { lastSeen } from "./runnerText";
 
@@ -90,55 +89,12 @@ export function RunnerDetails({
   const seen = lastSeen(runner, now);
   const job = runner.currentJob;
   const { project } = runner;
-  const activeRef = useRef(true);
-  useEffect(() => {
-    activeRef.current = true;
-    return () => {
-      activeRef.current = false;
-    };
-  }, []);
-
-  /** A runner has only the names, but the pages need the whole project and repository. */
-  const open = async (projectSlug: string, repositorySlug?: string) => {
-    const pageOf = async (): Promise<AppRoute | null> => {
-      const { projects } = await browseProjects({ connection, includeArchived: true });
-      const found = projects.find((item) => item.slug === projectSlug);
-      if (!found || !repositorySlug) {
-        return found ? { name: "project", project: found } : null;
-      }
-      const { repositories } = await browseRepositories({
-        connection,
-        project: projectSlug,
-        includeArchived: true,
-      });
-      const repository = repositories.find((item) => item.slug === repositorySlug);
-      return repository
-        ? { name: "repository", project: found, repository, section: "files" }
-        : null;
-    };
-    try {
-      const page = await pageOf();
-      if (!activeRef.current) {
-        return;
-      }
-      if (page) {
-        onNavigate(page);
-      } else {
-        showToast(text.openFailed, "error");
-      }
-    } catch (error: unknown) {
-      if (activeRef.current) {
-        showToast(text.openFailed, "error");
-        reportNetworkError(error);
-        reportFrontendError("runner-open", error);
-      }
-    }
-  };
+  const open = useOpenPlace(connection, onNavigate);
   return (
     <>
       {runner.phase === "offline" && (
         <Box title={text.offlineTitle} action={<CopyButton command={LOG_COMMAND} />}>
-          <p>{fill(text.offlineText, { seen: seen.charAt(0).toLowerCase() + seen.slice(1) })}</p>
+          <p>{fill(text.offlineText, { seen: inSentence(seen) })}</p>
           <p className="admin-muted">{text.offlineLook}</p>
           <Command label={text.logLabel}>{LOG_COMMAND}</Command>
         </Box>
