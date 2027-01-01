@@ -10,8 +10,10 @@ import { runnerUpdateCommand, type Runner } from "../../lib/runners";
 import { showToast } from "../../lib/toast";
 import type { AppRoute } from "../../shell/route";
 import { ErrorMessage, catalogue } from "../../ui";
-import { Box, Command, CopyButton, LinkButton } from "./RunnerParts";
-import { fill, lastSeen } from "./runnerText";
+import { Box, LinkButton } from "../admin/AdminParts";
+import { fill } from "../admin/adminText";
+import { Command, CopyButton } from "./RunnerParts";
+import { lastSeen } from "./runnerText";
 
 const text = catalogue.runners;
 const LOG_COMMAND = "docker logs --tail 50 parametron-runner";
@@ -137,7 +139,7 @@ export function RunnerDetails({
       {runner.phase === "offline" && (
         <Box title={text.offlineTitle} action={<CopyButton command={LOG_COMMAND} />}>
           <p>{fill(text.offlineText, { seen: seen.charAt(0).toLowerCase() + seen.slice(1) })}</p>
-          <p className="runners-muted">{text.offlineLook}</p>
+          <p className="admin-muted">{text.offlineLook}</p>
           <Command label={text.logLabel}>{LOG_COMMAND}</Command>
         </Box>
       )}
@@ -150,7 +152,7 @@ export function RunnerDetails({
         />
       )}
       <Box title={text.details}>
-        <dl className="runners-facts">
+        <dl className="admin-facts">
           <dt>{text.columns.workingOn}</dt>
           <dd>
             {job ? (
@@ -182,7 +184,7 @@ export function RunnerDetails({
             {!hasConnected(runner) ? (
               text.notKnown
             ) : runner.allowsCommands ? (
-              <span className="runners-warn">{text.allowed}</span>
+              <span className="admin-warn">{text.allowed}</span>
             ) : (
               text.notAllowed
             )}

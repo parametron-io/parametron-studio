@@ -1,24 +1,21 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 
-import { errorMessageOf } from "../../lib/errors";
 import type { AuthConnectionRequest } from "../../lib/ipc";
-import {
-  errorCodeOf,
-  isNetworkError,
-  isSessionError,
-  isSignedOutError,
-} from "../../lib/requestStatus";
 import { connectStage, runnerStatus } from "../../lib/runnerView";
 import type { Runner, RunnerConnectResponse } from "../../lib/runners";
 import { showToast } from "../../lib/toast";
 import type { AppRoute, RunnerRoute } from "../../shell/route";
 import { Button, catalogue } from "../../ui";
+import { AdminPage, type AdminView } from "../admin/AdminPage";
+import { ActionButton, LinkButton, Message } from "../admin/AdminParts";
+import { adminPageStatus } from "../admin/adminStatus";
+import { fill } from "../admin/adminText";
 import { RunnerAdd } from "./RunnerAdd";
 import { RunnerConnect, type IssuedCommand } from "./RunnerConnect";
 import { RunnerDetails } from "./RunnerDetails";
 import { RemoveRunnerDialog, RenewRunnerDialog } from "./RunnerDialogs";
-import { ActionButton, LinkButton, StatusText, type StartValues } from "./RunnerParts";
-import { PAUSED_ID, errorDetails, fill, lastSeen } from "./runnerText";
+import { StatusText, type StartValues } from "./RunnerParts";
+import { lastSeen } from "./runnerText";
 import { useRunners } from "./useRunners";
 import "./runners.css";
 
@@ -37,22 +34,14 @@ export interface RunnersPagesProps {
   onNavigate: (route: AppRoute, replace?: boolean) => void;
   /** The server answered. */
   onAnswer: () => void;
-}
-
-interface View {
-  title: ReactNode;
-  /** The title is only for screen readers. */
-  hiddenTitle?: boolean;
-  lead?: ReactNode;
-  back?: boolean;
-  actions?: ReactNode;
-  body: ReactNode;
+  /** The server says that the user is not an administrator. */
+  onForbidden?: () => void;
 }
 
 function List({ runners, now, onOpen }: { runners: Runner[]; now: Date; onOpen: (runner: Runner) => void }) {
   return (
-    <section className="runners-box">
-      <table className="runners-table">
+    <section className="admin-box">
+      <table className="admin-table">
         <thead>
           <tr>
             <th scope="col">{text.columns.name}</th>
@@ -73,7 +62,7 @@ function List({ runners, now, onOpen }: { runners: Runner[]; now: Date; onOpen: 
                 {runner.currentJob ? (
                   `${runner.currentJob.project.name} / ${runner.currentJob.repo.name}`
                 ) : (
-                  <span className="runners-muted">{text.nothing}</span>
+                  <span className="admin-muted">{text.nothing}</span>
                 )}
               </td>
               <td>{lastSeen(runner, now)}</td>
@@ -88,60 +77,7 @@ function List({ runners, now, onOpen }: { runners: Runner[]; now: Date; onOpen: 
   );
 }
 
-function Message({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="runners-box">
-      <div className="runners-message">
-        <h2>{title}</h2>
-        {children}
-      </div>
-    </section>
-  );
-}
-
-function LoadError({
-  error,
-  offline,
-  onRetry,
-}: {
-  error: unknown;
-  offline: boolean;
-  onRetry: () => void;
-}) {
-  const details = errorDetails(error);
-  const description = offline
-    ? text.noConnection
-    : errorCodeOf(error) === "server_too_old"
-      ? errorMessageOf(error, text.errorText)
-      : text.errorText;
-  return (
-    <Message title={text.errorTitle}>
-      <p>{description}</p>
-      <Button onClick={onRetry}>{text.tryAgain}</Button>
-      {details && (
-        <details className="runners-muted">
-          <summary>{text.details}</summary>
-          <span className="runners-mono">{details}</span>
-        </details>
-      )}
-    </Message>
-  );
-}
-
-const LOADING: View = {
-  title: <span className="runners-skeleton runners-skeleton-title" role="img" aria-label={text.loading} />,
-  body: (
-    <section className="runners-box" aria-busy="true" aria-label={text.loading}>
-      {[60, 48, 70].map((width) => (
-        <div className="runners-skeleton-row" key={width}>
-          <span className="runners-skeleton" style={{ width: `${width}%` }} />
-        </div>
-      ))}
-    </section>
-  ),
-};
-
-/** The pages behind "Admin": list, add, connect and one runner. */
+/** The runner pages of the admin area: list, add, connect and one runner. */
 export function RunnersPages({
   connection,
   authenticated,
@@ -151,16 +87,17 @@ export function RunnersPages({
   headingRef,
   onNavigate,
   onAnswer,
+  onForbidden,
 }: RunnersPagesProps) {
   const [issued, setIssued] = useState<IssuedCommand | null>(null);
   const [connectingId, setConnectingId] = useState<number | null>(null);
   const [dialog, setDialog] = useState<{ kind: "remove" | "renew"; runner: Runner } | null>(null);
-  const { data, error, refresh, change } = useRunners(
-    connection,
-    authenticated && isInstanceAdmin,
-    connectingId === null ? PAGE_INTERVAL_MS : CONNECT_INTERVAL_MS,
+  const { data, error, refresh, change } = useRunners(connection, {
+    enabled: authenticated && isInstanceAdmin,
+    interval: connectingId === null ? PAGE_INTERVAL_MS : CONNECT_INTERVAL_MS,
     onAnswer,
-  );
+    onForbidden,
+  });
 
   const runnerId = route.name === "runner" ? route.runnerId : null;
   const pageKey = runnerId === null ? route.name : `runner:${runnerId}`;
@@ -183,10 +120,6 @@ export function RunnersPages({
     setConnectingId(nextConnectingId);
   }
 
-  useEffect(() => {
-    document.documentElement.scrollTop = 0;
-  }, [pageKey]);
-
   const issuedAt = issued?.createdAt;
   useEffect(() => {
     if (issuedAt !== undefined) {
@@ -206,12 +139,12 @@ export function RunnersPages({
     }
   }, [removedName]);
 
-  const denied = !isInstanceAdmin || errorCodeOf(error) === "forbidden";
-  const signedOut = !authenticated || isSessionError(error) || isSignedOutError(error);
-  const paused = offline || isNetworkError(error);
+  const status = adminPageStatus({ authenticated, isInstanceAdmin, offline, error });
+  const { denied, paused } = status;
   const now = new Date();
 
   const openList = () => onNavigate({ name: "runners" });
+  const back = { label: text.all, onClick: openList };
 
   const takeCommand = (response: RunnerConnectResponse, values: StartValues) => {
     change((runners) => [
@@ -227,7 +160,7 @@ export function RunnersPages({
     });
   };
 
-  const listView = (runners: Runner[]): View => {
+  const listView = (runners: Runner[]): AdminView => {
     const addButton = (
       <ActionButton paused={paused} onClick={() => onNavigate({ name: "runner_add" })}>
         {text.add}
@@ -256,12 +189,12 @@ export function RunnersPages({
     };
   };
 
-  const runnerView = (shown: Runner, imageName: string, storageOrigin?: string): View => {
+  const runnerView = (shown: Runner, imageName: string, storageOrigin?: string): AdminView => {
     const openDialog = (kind: "remove" | "renew") => () => setDialog({ kind, runner: shown });
     if (stage) {
       const ready = stage === "ready";
       return {
-        back: true,
+        back,
         title: fill(ready ? text.readyTitle : text.connectTitle, { name: shown.name }),
         lead: ready && text.readyLead,
         actions: ready && (
@@ -297,7 +230,7 @@ export function RunnersPages({
       };
     }
     return {
-      back: true,
+      back,
       title: shown.name,
       lead: <StatusText status={runnerStatus(shown)} />,
       actions: (
@@ -324,7 +257,7 @@ export function RunnersPages({
     };
   };
 
-  const view = ((): View => {
+  const view = ((): AdminView | null => {
     if (denied) {
       return {
         title: text.title,
@@ -337,20 +270,14 @@ export function RunnersPages({
       };
     }
     if (!data) {
-      return error && !signedOut
-        ? {
-            title: text.title,
-            hiddenTitle: true,
-            body: <LoadError error={error} offline={paused} onRetry={() => void refresh()} />,
-          }
-        : LOADING;
+      return null;
     }
     if (route.name === "runners") {
       return listView(data.runners);
     }
     if (route.name === "runner_add") {
       return {
-        back: true,
+        back,
         title: text.addTitle,
         lead: text.addLead,
         body: (
@@ -376,42 +303,23 @@ export function RunnersPages({
         ),
       };
     }
-    return runner ? runnerView(runner, data.runnerImage, data.storageOrigin) : LOADING;
+    return runner ? runnerView(runner, data.runnerImage, data.storageOrigin) : null;
   })();
 
   return (
     <>
-      {paused && !denied && (
-        <div className="runners-band" role="status">
-          <span id={PAUSED_ID}>
-            {text.noConnection}
-            {data && ` ${text.noConnectionText}`}
-          </span>
-          <Button variant="secondary" onClick={() => void refresh()}>
-            {text.tryAgain}
-          </Button>
-        </div>
-      )}
-      <div className="runners-page">
-        {view.back && (
-          <div>
-            <LinkButton onClick={openList}>{text.all}</LinkButton>
-          </div>
-        )}
-        <div className={view.hiddenTitle ? "runners-hidden" : "runners-head"} key="head">
-          <div>
-            <h1 ref={headingRef} tabIndex={-1}>
-              {view.title}
-            </h1>
-            {view.lead && <p>{view.lead}</p>}
-          </div>
-          {view.actions && <div className="runners-actions">{view.actions}</div>}
-        </div>
-        {data && Boolean(error) && !paused && !denied && !signedOut && (
-          <LoadError error={error} offline={false} onRetry={() => void refresh()} />
-        )}
-        {view.body}
-      </div>
+      <AdminPage
+        className="runners-page"
+        name={text.title}
+        view={view}
+        loaded={data !== null}
+        error={error}
+        errorTitle={text.errorTitle}
+        errorText={text.errorText}
+        status={status}
+        headingRef={headingRef}
+        onRetry={() => void refresh()}
+      />
       {dialog?.kind === "remove" && !denied && (
         <RemoveRunnerDialog
           connection={connection}

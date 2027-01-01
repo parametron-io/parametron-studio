@@ -2,7 +2,7 @@ import markOnDark from "../assets/brand/parametron-mark-on-dark.svg";
 import markOnLight from "../assets/brand/parametron-mark-on-light.svg";
 import type { ServerStatus } from "../lib/requestStatus";
 import { catalogue } from "../ui";
-import { isRunnerRoute, type AppRoute, type RunnerRoute } from "./route";
+import { isAdminRoute, isRunnerRoute, type AppRoute, type RunnerRoute } from "./route";
 import { BackIcon, BellIcon, SettingsIcon, UserIcon } from "./ShellIcons";
 
 export interface TopBarProps {
@@ -19,6 +19,8 @@ export interface TopBarProps {
   onSettings: () => void;
   /** Only for instance administrators. */
   onAdmin?: () => void;
+  /** The admin area only says that the user may not see it. */
+  adminDenied: boolean;
   onRunners: () => void;
   onProfile: () => void;
 }
@@ -80,6 +82,7 @@ export function TopBar({
   onNotifications,
   onSettings,
   onAdmin,
+  adminDenied,
   onRunners,
   onProfile,
 }: TopBarProps) {
@@ -121,7 +124,13 @@ export function TopBar({
         <span className="studio-brand-name">{catalogue.brand.wordmark}</span>
       </button>
 
-      {isRunnerRoute(route) ? (
+      {adminDenied ? (
+        <nav className="studio-breadcrumb" aria-label={catalogue.nav.breadcrumbLabel}>
+          <span className="studio-breadcrumb-area" aria-current="page">
+            {catalogue.nav.admin}
+          </span>
+        </nav>
+      ) : isRunnerRoute(route) ? (
         <RunnersBreadcrumb route={route} onRunners={onRunners} />
       ) : (
         <nav className="studio-breadcrumb" aria-label={catalogue.nav.breadcrumbLabel}>
@@ -176,7 +185,7 @@ export function TopBar({
           <button
             type="button"
             className="studio-admin-button"
-            aria-pressed={isRunnerRoute(route)}
+            aria-pressed={isAdminRoute(route)}
             onClick={onAdmin}
           >
             {catalogue.nav.admin}

@@ -8,10 +8,11 @@ import { reportNetworkError } from "../../lib/requestStatus";
 import { defaultRunnerAddress, webHost } from "../../lib/runnerView";
 import { runnerCreate, type Runner, type RunnerConnectResponse } from "../../lib/runners";
 import { Button, ErrorMessage, Input, Select, catalogue } from "../../ui";
+import { ActionButton } from "../admin/AdminParts";
+import { fill } from "../admin/adminText";
 import { BusyLabel } from "../../shell/AuthCard";
-import { ActionButton, StartFields, type StartValues } from "./RunnerParts";
+import { StartFields, type StartValues } from "./RunnerParts";
 import { checkAddress, checkName, fieldErrorOf, type FieldErrors } from "./runnerErrors";
-import { fill } from "./runnerText";
 
 const text = catalogue.runners;
 
@@ -171,8 +172,8 @@ export function RunnerAdd({
 
   return (
     <div className="runners-add">
-      <form className="runners-box runners-form" noValidate onSubmit={(event) => void submit(event)}>
-        <div className="runners-box-body">
+      <form className="admin-box runners-form" noValidate onSubmit={(event) => void submit(event)}>
+        <div className="admin-box-body">
           <Input
             ref={nameRef}
             label={text.name}
@@ -218,7 +219,7 @@ export function RunnerAdd({
             }}
           />
           {failure && <ErrorMessage title={text.createFailed} message={failure} />}
-          <div className="runners-actions runners-actions-end">
+          <div className="admin-actions admin-actions-end">
             <Button variant="secondary" onClick={onCancel}>
               {text.cancel}
             </Button>

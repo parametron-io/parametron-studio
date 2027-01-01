@@ -457,6 +457,97 @@ describe("App shell and PDM connection/auth boundary", () => {
       expect(document.body.innerHTML).not.toContain("join-abcde");
     });
 
+    const signIn = (isInstanceAdmin: boolean) => {
+      const signedIn = {
+        authenticated: true,
+        baseUrl: "http://127.0.0.1:8080",
+        user: { ...alice, isInstanceAdmin },
+      };
+      mockedAuthStatus.mockResolvedValue(signedIn);
+      mockedAuthValidateSession.mockResolvedValue(signedIn);
+    };
+    const menu = () => screen.getByRole("navigation", { name: "Admin" });
+
+    it("has a menu in front of the page, with the current page", async () => {
+      render(<App />);
+      fireEvent.click(await button("Admin"));
+      expect(await screen.findByRole("heading", { name: "Runners" })).toHaveFocus();
+      const entry = within(menu()).getByRole("button", { name: "Runners" });
+      expect(within(menu()).getAllByRole("button")).toEqual([entry]);
+      expect(entry).toHaveAttribute("aria-current", "page");
+      expect(menu().compareDocumentPosition(screen.getByRole("main"))).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+      expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent(
+        /^Admin\/Runners$/,
+      );
+      fireEvent.click(await button("Add runner"));
+      expect(await screen.findByRole("heading", { name: "Add a runner" })).toBeInTheDocument();
+      expect(entry).toHaveAttribute("aria-current", "page");
+      fireEvent.click(entry);
+      expect(await screen.findByRole("heading", { name: "Runners" })).toHaveFocus();
+    });
+
+    it("comes back to the page that was open last", async () => {
+      vi.mocked(runnersList).mockResolvedValue(answer([runner]));
+      render(<App />);
+      fireEvent.click(await button("Admin"));
+      fireEvent.click(await button("lab-runner"));
+      expect(await screen.findByRole("heading", { name: "Connect lab-runner" })).toBeInTheDocument();
+      fireEvent.click(await button("parametron"));
+      expect(await screen.findByText("Alpha")).toBeInTheDocument();
+      expect(screen.queryByRole("navigation", { name: "Admin" })).not.toBeInTheDocument();
+      fireEvent.click(await button("Admin"));
+      expect(await screen.findByRole("heading", { name: "Connect lab-runner" })).toBeInTheDocument();
+    });
+
+    it("says so when the admin role is lost, and never shows the area again", async () => {
+      render(<App />);
+      fireEvent.click(await button("Admin"));
+      fireEvent.click(await button("Add runner"));
+      expect(await screen.findByRole("heading", { name: "Add a runner" })).toBeInTheDocument();
+      signIn(false);
+      vi.mocked(runnersList).mockRejectedValue({ code: "forbidden", message: "" });
+      // A window that comes back to the front asks the server again.
+      fireEvent(document, new Event("visibilitychange"));
+      expect(await screen.findByRole("heading", { name: "This area is for admins" })).toHaveFocus();
+      expect(screen.queryByRole("navigation", { name: "Admin" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Admin" })).not.toBeInTheDocument();
+      expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent(/^Admin$/);
+
+      fireEvent.click(await button("Go to my projects"));
+      expect(await screen.findByText("Alpha")).toBeInTheDocument();
+      vi.mocked(runnersList).mockClear();
+      fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
+      fireEvent.click(await button("Back"));
+      await screen.findByText("Alpha");
+      // One more step back is the form for a runner.
+      const back = new Promise((resolve) =>
+        window.addEventListener("popstate", () => resolve(window.history.state), {
+          capture: true,
+          once: true,
+        }),
+      );
+      await act(async () => {
+        window.history.back();
+        expect(await back).toMatchObject({ studioRoute: { name: "runner_add" } });
+      });
+      expect(await screen.findByText("Alpha")).toBeInTheDocument();
+      expect(window.history.state).toMatchObject({ studioRoute: { name: "projects" } });
+      expect(screen.queryByText("This area is for admins")).not.toBeInTheDocument();
+      expect(runnersList).not.toHaveBeenCalled();
+    });
+
+    it("sends someone who is not an admin from the history to the projects", async () => {
+      signIn(false);
+      window.history.replaceState({ studioRoute: { name: "runners" } }, "");
+      render(<App />);
+      expect(await screen.findByText("Alpha")).toBeInTheDocument();
+      expect(screen.queryByText("This area is for admins")).not.toBeInTheDocument();
+      expect(window.history.state).toMatchObject({ studioRoute: { name: "projects" } });
+      expect(runnersList).not.toHaveBeenCalled();
+    });
+
     it("shows one message when the connection is lost", async () => {
       render(<App />);
       fireEvent.click(await button("Admin"));

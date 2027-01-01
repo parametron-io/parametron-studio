@@ -1,94 +1,30 @@
-import { useId, type MouseEvent, type ReactNode, type Ref } from "react";
+import { useId, type Ref } from "react";
 
 import { reportFrontendError } from "../../lib/diagnostics";
 import { webHost, type RunnerStatus } from "../../lib/runnerView";
 import { showToast } from "../../lib/toast";
-import { Button, Input, catalogue, type ButtonProps } from "../../ui";
-import { PAUSED_ID } from "./runnerText";
+import { Button, Input, catalogue } from "../../ui";
 
 const text = catalogue.runners;
-
-/** While paused it keeps the focus, does nothing, and says why. */
-export function ActionButton({ paused, onClick, ...props }: ButtonProps & { paused: boolean }) {
-  return (
-    <Button
-      {...props}
-      {...(paused
-        ? { "aria-disabled": true, "aria-describedby": PAUSED_ID, title: text.noConnection }
-        : {})}
-      onClick={(event: MouseEvent<HTMLButtonElement>) => {
-        if (paused) {
-          event.preventDefault();
-        } else {
-          onClick?.(event);
-        }
-      }}
-    />
-  );
-}
-
-export function LinkButton({
-  children,
-  paused = false,
-  onClick,
-}: {
-  children: ReactNode;
-  paused?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      className="runners-link"
-      {...(paused
-        ? { "aria-disabled": true, "aria-describedby": PAUSED_ID, title: text.noConnection }
-        : {})}
-      onClick={paused ? undefined : onClick}
-    >
-      {children}
-    </button>
-  );
-}
 
 const DOTS: Record<RunnerStatus, string> = {
   ready: "",
   working: "",
-  waiting: "runners-dot-open",
-  checking: "runners-dot-open",
-  unknown: "runners-dot-open",
-  update_needed: "runners-dot-warn",
-  offline: "runners-dot-bad",
-  freecad_problem: "runners-dot-bad",
-  storage_problem: "runners-dot-bad",
+  waiting: "admin-dot-open",
+  checking: "admin-dot-open",
+  unknown: "admin-dot-open",
+  update_needed: "admin-dot-warn",
+  offline: "admin-dot-bad",
+  freecad_problem: "admin-dot-bad",
+  storage_problem: "admin-dot-bad",
 };
 
 export function StatusText({ status }: { status: RunnerStatus }) {
   return (
-    <span className="runners-status">
-      <i className={`runners-dot ${DOTS[status]}`} aria-hidden="true" />
+    <span className="admin-status">
+      <i className={`admin-dot ${DOTS[status]}`} aria-hidden="true" />
       {text.status[status]}
     </span>
-  );
-}
-
-export function Box({
-  title,
-  action,
-  children,
-}: {
-  title: string;
-  action?: ReactNode;
-  children: ReactNode;
-}) {
-  const id = useId();
-  return (
-    <section className="runners-box" aria-labelledby={id}>
-      <header>
-        <h2 id={id}>{title}</h2>
-        {action}
-      </header>
-      <div className="runners-box-body">{children}</div>
-    </section>
   );
 }
 
@@ -151,11 +87,11 @@ export function StartFields({
         onChange={(event) => onChange({ address: event.target.value })}
       />
       {host && !host.encrypted && !addressError && (
-        <div className="runners-note runners-note-warn" role="status">
+        <div className="admin-note admin-note-warn" role="status">
           {text.notEncrypted}
         </div>
       )}
-      <label className="runners-check">
+      <label className="admin-check">
         <input
           type="checkbox"
           checked={values.allowCommands}
@@ -170,13 +106,13 @@ export function StartFields({
         />
         <span>
           {text.commands}
-          <span className="runners-hint" id={commandsHintId}>
+          <span className="admin-hint" id={commandsHintId}>
             {text.commandsHint}
           </span>
         </span>
       </label>
       {values.allowCommands && (
-        <div className="runners-note runners-note-warn" role="status">
+        <div className="admin-note admin-note-warn" role="status">
           {text.commandsWarning}
         </div>
       )}

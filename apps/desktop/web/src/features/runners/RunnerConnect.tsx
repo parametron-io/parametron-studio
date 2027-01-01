@@ -7,8 +7,9 @@ import { reportNetworkError } from "../../lib/requestStatus";
 import { webHost, type ConnectStage } from "../../lib/runnerView";
 import { runnerCheck, type Runner } from "../../lib/runners";
 import { ErrorMessage, catalogue } from "../../ui";
-import { ActionButton, Box, Command, CopyButton } from "./RunnerParts";
-import { fill } from "./runnerText";
+import { ActionButton, Box } from "../admin/AdminParts";
+import { fill } from "../admin/adminText";
+import { Command, CopyButton } from "./RunnerParts";
 
 const text = catalogue.runners;
 const SLOW_AFTER_MS = 5 * 60 * 1000;
@@ -65,7 +66,7 @@ function Steps({
   const storageTitle = { ok: steps.storageOk, failed: steps.storageFailed };
   const storageState = storage[stage];
   return (
-    <section className="runners-box" aria-live="polite">
+    <section className="admin-box" aria-live="polite">
       <ul className="runners-steps">
         {stage === "waiting" ? (
           <Step state="now" title={steps.waiting} detail={steps.waitingText} />
@@ -177,7 +178,7 @@ export function RunnerConnect({
   const server = webHost(issued?.address ?? "");
 
   const renewButton = (primary = false) => (
-    <div className="runners-actions">
+    <div className="admin-actions">
       <ActionButton variant={primary ? "primary" : "secondary"} paused={paused} onClick={onRenew}>
         {text.newCommand}
       </ActionButton>
@@ -185,14 +186,14 @@ export function RunnerConnect({
   );
 
   const problem = (title: string, description: string, more?: ReactNode) => (
-    <div className="runners-note runners-note-bad">
+    <div className="admin-note admin-note-bad">
       <p>
         <b>{title}</b>
       </p>
       <p>{description}</p>
       {more}
       {testError && <ErrorMessage title={text.testFailed} message={testError} />}
-      <div className="runners-actions">
+      <div className="admin-actions">
         <ActionButton paused={paused} disabled={testing} onClick={() => void testAgain()}>
           {text.testAgain}
         </ActionButton>
@@ -206,12 +207,12 @@ export function RunnerConnect({
   const left: Record<ConnectStage, () => ReactNode> = {
     ready: () => null,
     testing: () => (
-      <div className="runners-note">
+      <div className="admin-note">
         <p>{text.commandDone}</p>
       </div>
     ),
     expired: () => (
-      <div className="runners-note runners-note-warn">
+      <div className="admin-note admin-note-warn">
         <p>
           <b>{text.expiredTitle}</b>
         </p>
@@ -233,7 +234,7 @@ export function RunnerConnect({
         runner.check?.detail && (
           <details>
             <summary>{text.freecadSaid}</summary>
-            <p className="runners-mono">{runner.check.detail}</p>
+            <p className="admin-mono">{runner.check.detail}</p>
           </details>
         ),
       ),
@@ -242,10 +243,10 @@ export function RunnerConnect({
         <>
           <Box title={text.runTitle} action={<CopyButton primary command={command} />}>
             <Command label={text.commandLabel}>{command}</Command>
-            <p className="runners-hint">{text.runHint}</p>
+            <p className="admin-hint">{text.runHint}</p>
           </Box>
           {slow && server && (
-            <div className="runners-note">
+            <div className="admin-note">
               <p>
                 <b>{text.slowTitle}</b> {text.slowText}
               </p>
@@ -290,11 +291,11 @@ export function RunnerConnect({
 
   return (
     <>
-      <p className="runners-hidden" role="status">
+      <p className="admin-hidden" role="status">
         {announced}
       </p>
-      <div className={stage === "ready" || stage === "expired" ? "runners-column" : "runners-add"}>
-        {stage !== "ready" && <div className="runners-column">{left[stage]()}</div>}
+      <div className={stage === "ready" || stage === "expired" ? "admin-column" : "runners-add"}>
+        {stage !== "ready" && <div className="admin-column">{left[stage]()}</div>}
         {stage !== "expired" && (
           <Steps stage={stage} runner={runner} hasStorage={storage !== null} />
         )}
