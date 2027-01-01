@@ -1,7 +1,10 @@
 /* eslint-disable react-hooks/set-state-in-effect -- auth/settings/notification/history effects synchronize async IPC and browser state. */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { ToastHost } from "./components/ToastHost";
+import { AdminMenu } from "./features/admin/AdminMenu";
+import { AdminDenied } from "./features/admin/AdminPage";
+import { FIRST_ADMIN_ROUTE } from "./features/admin/adminMenu";
 import { RunnersPages } from "./features/runners/RunnersPages";
 import { NotificationInbox } from "./features/notifications/NotificationInbox";
 import {
@@ -69,8 +72,9 @@ import { SignInScreen } from "./shell/SignInScreen";
 import { ThisComputerScreen, type ThisComputerValues } from "./shell/ThisComputerScreen";
 import { TopBar } from "./shell/TopBar";
 import {
-  isRunnerRoute,
+  isAdminRoute,
   routeFromHistoryState,
+  type AdminRoute,
   type AppRoute,
   type RepositorySection,
 } from "./shell/route";
@@ -190,7 +194,12 @@ export function App() {
   );
   const [studioVersionValue, setStudioVersionValue] = useState("");
   const [pdmVersionState, setPdmVersionState] = useState<PdmVersionState>({ kind: "unknown" });
+  const mainRef = useRef<HTMLElement>(null);
   const mainHeadingRef = useRef<HTMLHeadingElement>(null);
+  // This visit to the admin area began with the admin role, or lost it since.
+  const [adminVisit, setAdminVisit] = useState<"none" | "open" | "forbidden">("none");
+  /** The admin page that was open last, by server. */
+  const lastAdminRouteRef = useRef(new Map<string, AdminRoute>());
   const seenNotificationIdsRef = useRef<Set<number>>(new Set());
 
   const connection = useMemo<AuthConnectionRequest>(
@@ -215,6 +224,18 @@ export function App() {
     : suspendedShellKey && suspendedShellKey.startsWith(`${connection.baseUrl}|`)
       ? suspendedShellKey
       : null;
+  // A session that ended keeps the page behind the sign-in as it was.
+  const isInstanceAdmin = auth?.user ? auth.user.isInstanceAdmin : null;
+  const inAdminArea = isAdminRoute(route);
+  if (!inAdminArea && adminVisit !== "none") {
+    setAdminVisit("none");
+  } else if (inAdminArea && adminVisit === "none" && isInstanceAdmin) {
+    setAdminVisit("open");
+  }
+  // Who was no admin when the page opened, for example through the history.
+  const adminRefused = inAdminArea && adminVisit === "none" && isInstanceAdmin === false;
+  const adminDenied =
+    inAdminArea && !adminRefused && (adminVisit === "forbidden" || isInstanceAdmin === false);
   const setupOfServer =
     serverSetup && serverSetup.serverUrl === connection.baseUrl ? serverSetup.status : null;
   const navigationContext = `${connection.baseUrl}|${activeIdentity}`;
@@ -224,8 +245,9 @@ export function App() {
   const sessionValidationRef = useRef<{ key: string; promise: Promise<void> } | null>(null);
   const healthRequestRef = useRef(0);
   const mountedRef = useRef(true);
-  const routeFocusKey =
-    route.name === "repository"
+  const routeFocusKey = adminDenied
+    ? "admin_denied"
+    : route.name === "repository"
       ? `repository:${route.repository.id}`
       : route.name === "project"
         ? `project:${route.project.id}`
@@ -480,8 +502,29 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    if (mainRef.current) {
+      // Only the page of the admin area scrolls by itself.
+      mainRef.current.scrollTop = 0;
+    }
     mainHeadingRef.current?.focus({ preventScroll: true });
   }, [routeFocusKey, settingsReady]);
+
+  useEffect(() => {
+    if (isAdminRoute(route) && adminVisit === "open" && isInstanceAdmin) {
+      lastAdminRouteRef.current.set(connection.baseUrl, route);
+    }
+  }, [adminVisit, connection.baseUrl, isInstanceAdmin, route]);
+
+  useLayoutEffect(() => {
+    if (adminRefused) {
+      const projects: AppRoute = { name: "projects" };
+      window.history.replaceState(
+        { studioRoute: projects, studioContextKey: contextRef.current },
+        "",
+      );
+      setRoute(projects);
+    }
+  }, [adminRefused]);
 
   const suspendShellForSessionExpiry = useCallback((baseUrl: string, preserveKey: string | null) => {
     setAuth({ authenticated: false, baseUrl, reason: "unauthorized" });
@@ -1108,8 +1151,6 @@ export function App() {
 
   const showShell = Boolean(shellKey) && isSetUp(settings);
   const usernameValue = auth?.user?.username ?? "";
-  // A session that ended keeps the page behind the sign-in as it was.
-  const isInstanceAdmin = auth?.user ? auth.user.isInstanceAdmin : null;
   const heading =
     route.name === "projects"
       ? noProjects
@@ -1227,7 +1268,7 @@ export function App() {
     <>
       <div
         key={shellKey ?? "no-shell"}
-        className="studio-shell"
+        className={inAdminArea ? "studio-shell studio-shell-admin" : "studio-shell"}
         aria-hidden={gate ? true : undefined}
         {...(gate ? { inert: true } : {})}
       >
@@ -1250,122 +1291,148 @@ export function App() {
           }}
           onNotifications={() => navigate({ name: "notifications" })}
           onSettings={() => navigate({ name: "settings" })}
-          onAdmin={isInstanceAdmin ? () => navigate({ name: "runners" }) : undefined}
+          onAdmin={
+            isInstanceAdmin && !adminDenied
+              ? () => {
+                  if (!inAdminArea) {
+                    navigate(
+                      lastAdminRouteRef.current.get(connection.baseUrl) ?? FIRST_ADMIN_ROUTE,
+                    );
+                  }
+                }
+              : undefined
+          }
+          adminDenied={adminDenied}
           onRunners={() => navigate({ name: "runners" })}
           onProfile={() => setProfileOpen(true)}
         />
-        <main
-          className={isRunnerRoute(route) ? "studio-main runners-main" : "studio-main"}
-          id="studio-main"
-        >
-          {!online && !isRunnerRoute(route) && (
-            <div className="studio-offline-banner" role="status">
-              You are offline. PDM requests and live streams will retry when connectivity returns.
-            </div>
+        <div className="studio-body">
+          {isAdminRoute(route) && !adminDenied && !adminRefused && (
+            <AdminMenu route={route} onNavigate={navigate} />
           )}
-          {showVersionMismatch && (
-            <div className="studio-version-banner" role="status" aria-label="Version mismatch">
-              <strong>{catalogue.settings.versionMismatchTitle}</strong> {mismatchText}
-            </div>
-          )}
-          {isRunnerRoute(route) ? (
-            <RunnersPages
-              connection={connection}
-              authenticated={authenticated}
-              isInstanceAdmin={isInstanceAdmin !== false}
-              offline={!online || serverStatus === "offline"}
-              route={route}
-              headingRef={mainHeadingRef}
-              onNavigate={(next, replace) => (replace ? replaceRoute(next) : navigate(next))}
-              onAnswer={() => {
-                if (serverStatus === "offline") {
-                  void validateSessionNow();
-                }
-              }}
-            />
-          ) : (
-            <header className="studio-header">
-              <h1 ref={mainHeadingRef} tabIndex={-1}>
-                {heading}
-              </h1>
-              {lead && <p className="studio-lead">{lead}</p>}
-            </header>
-          )}
-
-          {route.name === "projects" && (
-            <ProjectsPage
-              connection={connection}
-              authenticated={authenticated}
-              online={online}
-              authError={authError}
-              onOpenProject={(project) => navigate({ name: "project", project })}
-              onOpenSettings={() => navigate({ name: "settings" })}
-              onEmptyChange={setNoProjects}
-            />
-          )}
-          {route.name === "project" && (
-            <ProjectPage
-              connection={connection}
-              authenticated={authenticated}
-              online={online}
-              currentUsername={auth?.user?.username}
-              project={route.project}
-              onOpenRepository={(repository) =>
-                navigate({
-                  name: "repository",
-                  project: route.project,
-                  repository,
-                  section: "files",
-                })
-              }
-            />
-          )}
-          {route.name === "repository" && (
-            <RepositoryPage
-              connection={connection}
-              authenticated={authenticated}
-              project={route.project}
-              repository={route.repository}
-              section={route.section}
-              defaultWorkspaceFolder={settings.workspaceFolder}
-              online={online}
-              currentUsername={auth?.user?.username}
-              onSectionChange={replaceRepositorySection}
-            />
-          )}
-          {route.name === "notifications" && (
-            <section className="studio-page" aria-label={catalogue.notifications.title}>
-              <NotificationInbox
+          <main
+            ref={mainRef}
+            className={adminDenied ? "studio-main studio-main-alone" : "studio-main"}
+            id="studio-main"
+          >
+            {!online && !inAdminArea && (
+              <div className="studio-offline-banner" role="status">
+                You are offline. PDM requests and live streams will retry when connectivity returns.
+              </div>
+            )}
+            {showVersionMismatch && (
+              <div className="studio-version-banner" role="status" aria-label="Version mismatch">
+                <strong>{catalogue.settings.versionMismatchTitle}</strong> {mismatchText}
+              </div>
+            )}
+            {adminRefused ? null : adminDenied ? (
+              <AdminDenied
+                headingRef={mainHeadingRef}
+                onProjects={() => navigate({ name: "projects" })}
+              />
+            ) : isAdminRoute(route) ? (
+              <RunnersPages
                 connection={connection}
                 authenticated={authenticated}
-                unreadCount={unreadCount}
-                unreadCountCapped={unreadCountCapped}
-                streamState={streamState}
-                streamRetryInMs={streamRetryInMs}
-                streamHeartbeatCount={streamHeartbeatCount}
-                streamError={streamError}
-                onUnreadCountChange={(count, capped) => {
-                  setUnreadCount(count);
-                  setUnreadCountCapped(capped);
+                isInstanceAdmin={isInstanceAdmin !== false}
+                offline={!online || serverStatus === "offline"}
+                route={route}
+                headingRef={mainHeadingRef}
+                onNavigate={(next, replace) => (replace ? replaceRoute(next) : navigate(next))}
+                onAnswer={() => {
+                  if (serverStatus === "offline") {
+                    void validateSessionNow();
+                  }
+                }}
+                onForbidden={() => {
+                  setAdminVisit("forbidden");
+                  void validateSessionNow();
                 }}
               />
-            </section>
-          )}
-          {route.name === "settings" && (
-            <SettingsView
-              settings={settings}
-              managedPath={managedSettingsPath}
-              onSaveSettings={saveSettingsValues}
-              auth={auth}
-              authBusy={authBusy}
-              onSignOut={() => void submitLogout()}
-              diagnosticsBusy={diagnosticsBusy}
-              onExportDiagnostics={() => void exportDiagnostics()}
-              studioVersion={studioVersionValue}
-              pdmVersion={pdmVersionLabel}
-            />
-          )}
-        </main>
+            ) : (
+              <header className="studio-header">
+                <h1 ref={mainHeadingRef} tabIndex={-1}>
+                  {heading}
+                </h1>
+                {lead && <p className="studio-lead">{lead}</p>}
+              </header>
+            )}
+
+            {route.name === "projects" && (
+              <ProjectsPage
+                connection={connection}
+                authenticated={authenticated}
+                online={online}
+                authError={authError}
+                onOpenProject={(project) => navigate({ name: "project", project })}
+                onOpenSettings={() => navigate({ name: "settings" })}
+                onEmptyChange={setNoProjects}
+              />
+            )}
+            {route.name === "project" && (
+              <ProjectPage
+                connection={connection}
+                authenticated={authenticated}
+                online={online}
+                currentUsername={auth?.user?.username}
+                project={route.project}
+                onOpenRepository={(repository) =>
+                  navigate({
+                    name: "repository",
+                    project: route.project,
+                    repository,
+                    section: "files",
+                  })
+                }
+              />
+            )}
+            {route.name === "repository" && (
+              <RepositoryPage
+                connection={connection}
+                authenticated={authenticated}
+                project={route.project}
+                repository={route.repository}
+                section={route.section}
+                defaultWorkspaceFolder={settings.workspaceFolder}
+                online={online}
+                currentUsername={auth?.user?.username}
+                onSectionChange={replaceRepositorySection}
+              />
+            )}
+            {route.name === "notifications" && (
+              <section className="studio-page" aria-label={catalogue.notifications.title}>
+                <NotificationInbox
+                  connection={connection}
+                  authenticated={authenticated}
+                  unreadCount={unreadCount}
+                  unreadCountCapped={unreadCountCapped}
+                  streamState={streamState}
+                  streamRetryInMs={streamRetryInMs}
+                  streamHeartbeatCount={streamHeartbeatCount}
+                  streamError={streamError}
+                  onUnreadCountChange={(count, capped) => {
+                    setUnreadCount(count);
+                    setUnreadCountCapped(capped);
+                  }}
+                />
+              </section>
+            )}
+            {route.name === "settings" && (
+              <SettingsView
+                settings={settings}
+                managedPath={managedSettingsPath}
+                onSaveSettings={saveSettingsValues}
+                auth={auth}
+                authBusy={authBusy}
+                onSignOut={() => void submitLogout()}
+                diagnosticsBusy={diagnosticsBusy}
+                onExportDiagnostics={() => void exportDiagnostics()}
+                studioVersion={studioVersionValue}
+                pdmVersion={pdmVersionLabel}
+              />
+            )}
+          </main>
+        </div>
         <ProfileDialog
           open={profileOpen}
           onClose={() => setProfileOpen(false)}

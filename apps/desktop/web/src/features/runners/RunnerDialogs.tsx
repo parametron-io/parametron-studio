@@ -13,16 +13,11 @@ import {
 } from "../../lib/runners";
 import { BusyLabel } from "../../shell/AuthCard";
 import { Button, Dialog, ErrorMessage, catalogue } from "../../ui";
+import { ActionButton } from "../admin/AdminParts";
+import { fill } from "../admin/adminText";
 import type { IssuedCommand } from "./RunnerConnect";
-import {
-  ActionButton,
-  Command,
-  CopyButton,
-  StartFields,
-  type StartValues,
-} from "./RunnerParts";
+import { Command, CopyButton, StartFields, type StartValues } from "./RunnerParts";
 import { checkAddress, fieldErrorOf } from "./runnerErrors";
-import { fill } from "./runnerText";
 
 const text = catalogue.runners;
 const CLEAN_UP_COMMAND = "docker rm -f parametron-runner\ndocker volume rm parametron-runner";
@@ -90,7 +85,7 @@ export function RemoveRunnerDialog({
   return (
     <Dialog
       open
-      className="runners-dialog"
+      className="admin-dialog"
       closeButton={false}
       title={fill(text.removeTitle, { name: runner.name })}
       onClose={close}
@@ -198,7 +193,7 @@ export function RenewRunnerDialog({
   return (
     <Dialog
       open
-      className="runners-dialog"
+      className="admin-dialog"
       closeButton={false}
       title={fill(text.renewTitle, { name: runner.name })}
       onClose={close}

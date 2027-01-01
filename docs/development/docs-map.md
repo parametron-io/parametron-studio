@@ -66,6 +66,7 @@ design manifest live in `parametron-docs`:
 | Servers with a certificate from the company's own authority | [ADR 0035](../decisions/0035-certificate-authorities-of-the-computer.md) |
 | Requests and start commands for runners | [ADR 0036](../decisions/0036-runner-requests.md) |
 | Screens for runners | [ADR 0037](../decisions/0037-runner-screens.md) |
+| Admin area: menu, page frame, access | [ADR 0038](../decisions/0038-admin-area.md) |
 | Phase closure audit checklist and validation evidence | [Phase Closure Audit](phase-closure-audit.md) |
 | Future 3D/Office/PDF viewer and PR approval extension boundaries | [Future Viewer and Approval Boundaries](future-viewers-and-approvals.md) |
 

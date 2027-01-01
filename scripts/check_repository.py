@@ -99,6 +99,7 @@ REQUIRED_FILES = (
     "apps/desktop/web/src/shell/ConnectScreen.tsx",
     "apps/desktop/web/src/shell/AuthCard.tsx",
     "docs/design/first-setup/mockup.html",
+    "docs/design/admin/mockup.html",
     "apps/desktop/web/src/shell/ProjectsPage.tsx",
     "apps/desktop/web/src/shell/NewProjectDialog.tsx",
     "apps/desktop/web/src/shell/NewRepositoryDialog.tsx",

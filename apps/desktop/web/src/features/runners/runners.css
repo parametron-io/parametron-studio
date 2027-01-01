@@ -1,275 +1,23 @@
 /* Sizes follow docs/design/runners/mockup.html. */
-.studio-main.runners-main {
-  width: 100%;
-  margin: 0;
-  padding: 0;
-}
-
-.runners-main > .studio-version-banner {
-  margin: 14px 24px 0;
-}
-
-.runners-band {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  padding: 9px 16px;
-  border-bottom: 1px solid var(--line);
-  background: color-mix(in srgb, var(--warn) 16%, var(--panel));
-  font-size: 14px;
-}
-
-.runners-band > span {
-  flex: 1;
-}
-
-.runners-page {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
+.admin-page.runners-page {
   max-width: 1088px;
   padding: 26px 24px 90px;
 }
 
-.runners-page,
-.runners-dialog {
-  font-size: 14px;
-  line-height: 1.45;
-}
-
-.runners-page *,
-.runners-dialog * {
-  min-width: 0;
-}
-
-:is(.runners-page, .runners-dialog) :is(h1, h2, p) {
-  margin: 0;
-}
-
-:is(.runners-page, .runners-dialog) :focus-visible {
-  outline-offset: 1px;
-}
-
-.runners-page h1 {
-  font-size: 23px;
-  font-weight: 600;
-  line-height: 1.15;
-  letter-spacing: -0.01em;
-  overflow-wrap: anywhere;
-}
-
-.runners-page h2 {
-  font-size: 15px;
-  font-weight: 600;
-}
-
-:is(.runners-page, .runners-dialog, .runners-band) .ui-button {
-  min-height: 34px;
-  padding: 0 13px;
-  font-size: 14px;
-  font-weight: 400;
-  white-space: nowrap;
-}
-
-:is(.runners-page, .runners-dialog, .runners-band) .ui-button-primary {
-  font-weight: 600;
-}
-
-.runners-page .ui-button-danger {
-  background: var(--panel);
-}
-
-:is(.runners-page, .runners-dialog) [aria-disabled="true"],
-:is(.runners-page, .runners-dialog) .ui-input:read-only:not(select) {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-
-.runners-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 12px 16px;
-}
-
-.runners-head > div:first-child {
-  flex: 1 1 300px;
-}
-
-.runners-head > div > p {
-  max-width: 66ch;
-  margin-top: 4px;
-  color: var(--muted);
-}
-
-.runners-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.runners-link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  text-decoration: underline;
-  text-decoration-color: var(--line);
-  text-underline-offset: 3px;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-
-.runners-link:hover {
-  text-decoration-color: currentColor;
-}
-
-.runners-muted {
-  color: var(--muted);
-}
-
-.runners-warn {
-  color: var(--warn);
-}
-
-.runners-hint {
-  display: block;
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.runners-mono,
 .runners-command {
   font-family: var(--font-mono);
   font-size: 12.5px;
   overflow-wrap: anywhere;
 }
 
-.runners-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.runners-actions-end {
-  justify-content: flex-end;
-}
-
-.runners-box {
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel);
-}
-
-.runners-box > header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  padding: 11px 16px;
-  border-bottom: 1px solid var(--soft);
-}
-
-.runners-box > header h2 {
-  flex: 1;
-}
-
-.runners-box-body,
 .runners-form {
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
 
-.runners-box-body {
-  padding: 16px;
-}
-
-.runners-box.runners-form {
+.admin-box.runners-form {
   display: block;
-}
-
-.runners-message {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 34px 16px;
-}
-
-.runners-message p {
-  max-width: 60ch;
-  color: var(--muted);
-}
-
-.runners-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.runners-table :is(th, td) {
-  padding: 10px 12px;
-  border-top: 1px solid var(--soft);
-  text-align: left;
-}
-
-.runners-table th {
-  border-top: 0;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.runners-table :is(th, td):first-child {
-  padding-left: 16px;
-}
-
-.runners-table td {
-  overflow-wrap: anywhere;
-}
-
-.runners-table tbody tr:hover {
-  background: var(--surface);
-}
-
-.runners-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  white-space: nowrap;
-}
-
-.runners-head .runners-status {
-  color: var(--muted);
-}
-
-.runners-dot {
-  flex: none;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--mint);
-}
-
-.runners-dot-warn {
-  background: var(--warn);
-}
-
-.runners-dot-bad {
-  background: var(--bad);
-}
-
-.runners-dot-open {
-  border: 2px solid var(--muted);
-  background: none;
 }
 
 .runners-add {
@@ -279,95 +27,12 @@
   gap: 28px;
 }
 
-.runners-column {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
-:is(.runners-page, .runners-dialog) .ui-field {
-  gap: 5px;
-}
-
-:is(.runners-page, .runners-dialog) .ui-field-label {
-  color: var(--ink);
-  font-family: var(--font-sans);
-  font-size: 14px;
-  font-weight: 500;
-  letter-spacing: normal;
-}
-
-:is(.runners-page, .runners-dialog) .ui-input {
-  width: 100%;
-  min-height: 36px;
-  padding: 6px 10px;
-  font-size: 14px;
-}
-
 .runners-add .ui-input {
   min-height: 40px;
 }
 
-:is(.runners-page, .runners-dialog) :is(.ui-field-hint, .ui-field-error) {
-  font-size: 13px;
-  font-weight: 400;
-}
-
-.runners-check {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-
-.runners-check input {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  margin: 1px 0 0;
-  accent-color: var(--mine);
-}
-
-.runners-note {
-  padding: 11px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-
-.runners-note-warn {
-  border-color: var(--warn);
-}
-
-.runners-note-bad {
-  border-color: var(--bad);
-}
-
-.runners-note p + p {
-  margin-top: 6px;
-}
-
-.runners-note b {
-  font-weight: 700;
-}
-
-.runners-note :is(.runners-command, details, ul) {
+.admin-note :is(.runners-command, details, ul) {
   margin-top: 8px;
-}
-
-.runners-note details p {
-  margin-top: 6px;
-}
-
-.runners-note :is(.runners-actions, .ui-error) {
-  margin-top: 10px;
-}
-
-.runners-note ul {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: 0;
-  padding-left: 18px;
 }
 
 .runners-command {
@@ -489,70 +154,8 @@
   line-height: 1;
 }
 
-.runners-facts {
-  display: grid;
-  grid-template-columns: 130px minmax(0, 1fr);
-  gap: 9px 14px;
-  margin: 0;
-}
-
-.runners-facts dt {
-  color: var(--muted);
-}
-
-.runners-facts dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.runners-skeleton {
-  display: block;
-  height: 14px;
-  border-radius: 3px;
-  background: var(--soft);
-}
-
-.runners-skeleton-title {
-  width: 180px;
-  height: 24px;
-}
-
-.runners-skeleton-row {
-  padding: 11px 16px;
-  border-top: 1px solid var(--soft);
-}
-
-.runners-skeleton-row:first-child {
-  border-top: 0;
-}
-
-.ui-dialog.runners-dialog {
-  width: min(500px, 100%);
-}
-
-.runners-dialog .ui-dialog-header {
-  padding: 13px 16px;
-}
-
-.runners-dialog .ui-dialog-header h2 {
-  font-size: 15px;
-  overflow-wrap: anywhere;
-}
-
-.runners-dialog .ui-dialog-body {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 16px;
-  font-size: 14px;
-}
-
-.runners-dialog .ui-dialog-footer {
-  gap: 8px;
-  padding: 13px 16px;
-}
-
-@media (max-width: 860px) {
+/* One column when the page beside the menu is narrower than 860px. */
+@media (max-width: 1064px) {
   .runners-add {
     grid-template-columns: minmax(0, 1fr);
   }

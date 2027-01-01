@@ -17,11 +17,17 @@ export type AppRoute =
   | { name: "runner_add" }
   | { name: "runner"; runnerId: number; runnerName: string };
 
-/** The pages behind "Admin". */
 export type RunnerRoute = Extract<AppRoute, { name: "runners" | "runner_add" | "runner" }>;
 
 export function isRunnerRoute(route: AppRoute): route is RunnerRoute {
   return route.name === "runners" || route.name === "runner_add" || route.name === "runner";
+}
+
+/** The pages behind "Admin". */
+export type AdminRoute = RunnerRoute;
+
+export function isAdminRoute(route: AppRoute): route is AdminRoute {
+  return isRunnerRoute(route);
 }
 
 const PLAIN_ROUTES = ["projects", "notifications", "settings", "runners", "runner_add"] as const;
