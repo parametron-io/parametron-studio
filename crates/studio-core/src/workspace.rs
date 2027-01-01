@@ -85,6 +85,12 @@ pub enum WorkspaceError {
     LocalFileChanged {
         path: String,
     },
+    /// The server refused the upload because of the size of this file.
+    FileTooLarge {
+        path: String,
+        size_bytes: i64,
+        error: Box<PdmError>,
+    },
     /// The checkout stopped after it had moved files of the person.
     CheckoutStopped {
         error: Box<WorkspaceError>,
@@ -97,6 +103,27 @@ pub enum WorkspaceError {
 }
 
 impl WorkspaceError {
+    /// See [`PdmError::limit_details`].
+    #[must_use]
+    pub fn limit_details(&self) -> Option<serde_json::Value> {
+        match self {
+            Self::Pdm(error) => error.limit_details(),
+            Self::FileTooLarge {
+                path,
+                size_bytes,
+                error,
+            } => {
+                let mut details = error
+                    .limit_details()
+                    .unwrap_or_else(|| serde_json::json!({}));
+                details["path"] = path.as_str().into();
+                details["size_bytes"] = (*size_bytes).into();
+                Some(details)
+            }
+            _ => None,
+        }
+    }
+
     #[must_use]
     pub fn code(&self) -> &str {
         match self {
@@ -118,6 +145,7 @@ impl WorkspaceError {
             Self::LockNotFound { .. } => "lock_not_found",
             Self::InvalidTransferRequest => "invalid_request",
             Self::InvalidIdempotencyKey => "invalid_idempotency_key",
+            Self::FileTooLarge { .. } => "file_too_large",
             Self::InvalidMessage => "invalid_message",
             Self::UploadTargetMismatch => "upload_target_mismatch",
             Self::DownloadTargetMismatch { .. } => "download_target_mismatch",
@@ -167,6 +195,9 @@ impl fmt::Display for WorkspaceError {
                 f.write_str("exactly one of user_id or username is required for lock transfer")
             }
             Self::InvalidIdempotencyKey => f.write_str("idempotency key is invalid"),
+            Self::FileTooLarge { path, .. } => {
+                write!(f, "{path} is too large for this repository")
+            }
             Self::InvalidMessage => {
                 f.write_str("check-in message is invalid or exceeds 4096 characters")
             }
@@ -211,6 +242,19 @@ impl From<PdmError> for WorkspaceError {
 impl From<CacheError> for WorkspaceError {
     fn from(value: CacheError) -> Self {
         Self::Cache(value)
+    }
+}
+
+/// The server sees only the content of an upload, so name the file here.
+fn too_large_or(error: PdmError, change: &WorkspaceChange) -> WorkspaceError {
+    if error.code() == "file_too_large" {
+        WorkspaceError::FileTooLarge {
+            path: change.path.clone(),
+            size_bytes: change.size_bytes,
+            error: Box::new(error),
+        }
+    } else {
+        error.into()
     }
 }
 
@@ -796,7 +840,8 @@ impl WorkspaceService {
                                 size_bytes: change.size_bytes,
                             },
                         )
-                        .await?;
+                        .await
+                        .map_err(|error| too_large_or(error, change))?;
                     if target.sha256 != sha256 || target.size_bytes != change.size_bytes {
                         return Err(WorkspaceError::UploadTargetMismatch);
                     }
@@ -3079,6 +3124,117 @@ mod tests {
         })
         .await;
         assert_nothing_checked_in(&server, result, "b.FCStd");
+    }
+
+    #[tokio::test]
+    async fn a_file_that_is_too_large_stops_only_until_it_is_taken_out() {
+        // The server may refuse the upload, or only the check-in itself.
+        for refuse_upload in [true, false] {
+            let dir = TestDir::new(&format!("too-large-{refuse_upload}"));
+            let root = dir.path.join("workspace");
+            let server = FakeServer::start(move |request| {
+                let body = || -> serde_json::Value {
+                    serde_json::from_str(&request.body).expect("json body")
+                };
+                let refusal = |details| {
+                    FakeResponse::json(
+                        413,
+                        json!({"error": {"code": "file_too_large", "message": "file is too large", "details": details}}),
+                    )
+                };
+                match (request.method.as_str(), request.path.as_str()) {
+                    ("POST", "/api/v1/repos/7/checkout") => {
+                        let mut payload = checkout_payload(vec![], "group-1", false);
+                        payload["excluded_paths"] = json!([]);
+                        FakeResponse::json(200, payload)
+                    }
+                    ("POST", "/api/v1/repos/7/objects") => {
+                        let body = body();
+                        if refuse_upload && body["size_bytes"] == 11 {
+                            return refusal(json!({"size_bytes": 11, "limit_bytes": 10}));
+                        }
+                        let digest = body["sha256"].as_str().expect("sha").to_string();
+                        FakeResponse::json(
+                            200,
+                            json!({
+                                "sha256": digest,
+                                "size_bytes": body["size_bytes"],
+                                "upload_url": format!("/upload/{digest}?signature=secret"),
+                                "expires_at": "2099-01-01T00:00:00Z",
+                                "already_present": false
+                            }),
+                        )
+                    }
+                    ("PUT", _) => FakeResponse::text(200, "ok"),
+                    ("POST", "/api/v1/repos/7/checkin") => {
+                        let body = body();
+                        let paths: Vec<_> = body["changes"]
+                            .as_array()
+                            .expect("changes")
+                            .iter()
+                            .map(|change| change["path"].clone())
+                            .collect();
+                        if paths.iter().any(|path| path == "b.FCStd") {
+                            return refusal(
+                                json!({"path": "b.FCStd", "size_bytes": 11, "limit_bytes": 10}),
+                            );
+                        }
+                        FakeResponse::json(
+                            200,
+                            json!({
+                                "repo_id": 7,
+                                "branch": "main",
+                                "base_commit_sha": "base-commit-1",
+                                "commit_sha": "commit-2",
+                                "request_hash": "req-hash",
+                                "idempotency_key": "key",
+                                "changed_paths": paths
+                            }),
+                        )
+                    }
+                    _ => FakeResponse::text(404, "not found"),
+                }
+            });
+            let service = service(&server, &dir.path);
+            service
+                .checkout(
+                    &root,
+                    7,
+                    checkout_request(&["a.FCStd"], "file", false),
+                    WorkspaceLabels::default(),
+                )
+                .await
+                .expect("checkout");
+            fs::write(root.join("files/a.FCStd"), b"small").expect("a");
+            fs::write(root.join("files/b.FCStd"), b"second part").expect("b");
+            let options = || WorkspaceCheckinOptions {
+                message: Some("New parts".to_string()),
+                ..WorkspaceCheckinOptions::default()
+            };
+
+            let error = service
+                .check_in(&root, options())
+                .await
+                .expect_err("too large");
+            assert_eq!(error.code(), "file_too_large");
+            assert_eq!(
+                error.limit_details(),
+                Some(json!({"path": "b.FCStd", "size_bytes": 11, "limit_bytes": 10}))
+            );
+            let workspace = Workspace::load(&root).expect("workspace");
+            assert_eq!(workspace.metadata().lock_group_id, "group-1");
+            assert_eq!(workspace.metadata().base_commit_sha, "base-commit-1");
+            assert_eq!(
+                fs::read(root.join("files/b.FCStd")).expect("b stays"),
+                b"second part"
+            );
+            assert_eq!(workspace.detect_changes().expect("changes").len(), 2);
+
+            fs::remove_file(root.join("files/b.FCStd")).expect("take b out");
+            let outcome = service.check_in(&root, options()).await.expect("check-in");
+            assert_eq!(outcome.result.changed_paths, ["a.FCStd"]);
+            assert!(outcome.metadata.pending_checkin.is_none());
+        }
     }
 
     #[tokio::test]

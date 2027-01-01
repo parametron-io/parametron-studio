@@ -9,6 +9,7 @@ import {
   type BrowseRepository,
 } from "../../lib/browse";
 import { reportFrontendError } from "../../lib/diagnostics";
+import { limitMessageOf } from "../../lib/limits";
 import { reportNetworkError, reportSessionError } from "../../lib/requestStatus";
 import type { AuthConnectionRequest } from "../../lib/ipc";
 import {
@@ -114,7 +115,9 @@ function describeWorkflowError(error: unknown, fallback: string): WorkflowErrorV
       message = "Typed WorkItem fields are invalid. Review the field diagnostics.";
       break;
     case "quota_exceeded":
-      message = "Project storage quota is exceeded; attachment upload was not started.";
+      message =
+        (details ? limitMessageOf(error) : null) ??
+        "Project storage quota is exceeded; attachment upload was not started.";
       break;
     case "attachment_too_large":
       message = "Attachment exceeds the maximum 25 MiB PDM limit.";

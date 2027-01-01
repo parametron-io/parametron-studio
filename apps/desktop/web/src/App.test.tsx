@@ -471,7 +471,9 @@ describe("App shell and PDM connection/auth boundary", () => {
     it("has a menu in front of the page, with the current page", async () => {
       render(<App />);
       fireEvent.click(await button("Admin"));
-      expect(await screen.findByRole("heading", { name: "Runners" })).toHaveFocus();
+      await waitFor(() =>
+        expect(screen.getByRole("heading", { name: "Runners" })).toHaveFocus(),
+      );
       const entry = within(menu()).getByRole("button", { name: "Runners" });
       expect(within(menu()).getAllByRole("button")).toEqual([entry]);
       expect(entry).toHaveAttribute("aria-current", "page");
@@ -485,7 +487,9 @@ describe("App shell and PDM connection/auth boundary", () => {
       expect(await screen.findByRole("heading", { name: "Add a runner" })).toBeInTheDocument();
       expect(entry).toHaveAttribute("aria-current", "page");
       fireEvent.click(entry);
-      expect(await screen.findByRole("heading", { name: "Runners" })).toHaveFocus();
+      await waitFor(() =>
+        expect(screen.getByRole("heading", { name: "Runners" })).toHaveFocus(),
+      );
     });
 
     it("comes back to the page that was open last", async () => {
@@ -510,7 +514,9 @@ describe("App shell and PDM connection/auth boundary", () => {
       vi.mocked(runnersList).mockRejectedValue({ code: "forbidden", message: "" });
       // A window that comes back to the front asks the server again.
       fireEvent(document, new Event("visibilitychange"));
-      expect(await screen.findByRole("heading", { name: "This area is for admins" })).toHaveFocus();
+      await waitFor(() =>
+        expect(screen.getByRole("heading", { name: "This area is for admins" })).toHaveFocus(),
+      );
       expect(screen.queryByRole("navigation", { name: "Admin" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Admin" })).not.toBeInTheDocument();
       expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent(/^Admin$/);
@@ -1850,6 +1856,60 @@ describe("App shell and PDM connection/auth boundary", () => {
       );
     });
   });
+  describe("roles and limits", () => {
+    const signedInAs = (more: object) => ({
+      authenticated: true,
+      baseUrl: "http://127.0.0.1:8080",
+      user: { ...alice, ...more },
+    });
+    const manager = (projectsOwned: number, projectLimit?: number) =>
+      signedInAs({ role: "manager", canCreateProjects: true, projectsOwned, projectLimit });
+    const member = signedInAs({ role: "member", canCreateProjects: false, projectsOwned: 0 });
+    const newProject = () => screen.queryByRole("button", { name: "New project" });
+
+    it("tells a member without projects whom to ask", async () => {
+      mockedAuthStatus.mockResolvedValue(member);
+      mockedAuthValidateSession.mockResolvedValue(member);
+      mockedBrowseProjects.mockResolvedValue({ projects: [] });
+      render(<App />);
+      expect(
+        await screen.findByText("You are not in a project yet. Ask your admin to add you."),
+      ).toBeVisible();
+      expect(newProject()).not.toBeInTheDocument();
+    });
+
+    it("follows a change of the role and the limit without a new sign-in", async () => {
+      mockedAuthStatus.mockResolvedValue(manager(5, 5));
+      mockedAuthValidateSession.mockResolvedValue(manager(5, 5));
+      render(<App />);
+      expect(await screen.findByText("You own 5 of 5 projects. Ask your admin for more.")).toBeVisible();
+      mockedAuthValidateSession.mockResolvedValue(manager(5, 10));
+      fireEvent(window, new Event("focus"));
+      await waitFor(() => expect(newProject()).not.toHaveAttribute("aria-disabled"));
+      mockedAuthValidateSession.mockResolvedValue(member);
+      fireEvent(window, new Event("focus"));
+      await waitFor(() => expect(newProject()).not.toBeInTheDocument());
+      expect(screen.getByText("Alpha")).toBeVisible();
+    });
+
+    it("asks for the limit when only the role is known, and again after a new project", async () => {
+      mockedAuthStatus.mockResolvedValue(signedInAs({ role: "manager" }));
+      mockedAuthValidateSession.mockResolvedValue(manager(4, 5));
+      render(<App />);
+      await screen.findByText("Alpha");
+      fireEvent.click(newProject() as HTMLElement);
+      expect(await screen.findByText("This is project 5 of 5.")).toBeVisible();
+      mockedAuthValidateSession.mockResolvedValue(manager(5, 5));
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Packaging line" } });
+      fireEvent.click(screen.getByRole("button", { name: "Create project" }));
+      expect(
+        await screen.findByRole("heading", { level: 1, name: "Packaging line" }),
+      ).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: "parametron" }));
+      expect(await screen.findByText("You own 5 of 5 projects. Ask your admin for more.")).toBeVisible();
+    });
+  });
+
   it("creates a project, opens it, and returns to Projects with the new project listed", async () => {
     const createdProject = {
       ...projects[0],

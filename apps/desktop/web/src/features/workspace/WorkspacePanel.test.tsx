@@ -370,6 +370,48 @@ describe("WorkspacePanel repository checkout and locks", () => {
     expect(screen.getByRole("button", { name: "Check in" })).toBeDisabled();
   });
 
+  it("names a file that is too large and keeps the check-in for the next try", async () => {
+    const small = loadedResponse.changes ?? [];
+    const big = { ...small[0], path: "parts/big.FCStd" };
+    let current: WorkspaceLoadResponse = {
+      ...loadedResponse,
+      changes: [...small, big],
+    };
+    mockedLoad.mockImplementation(async () => current);
+    mockedCheckin.mockRejectedValueOnce({
+      code: "file_too_large",
+      message: "raw",
+      details: {
+        path: big.path,
+        size_bytes: 612 * 1024 ** 2,
+        limit_bytes: 500 * 1024 ** 2,
+      },
+    });
+    renderPanel();
+    fireEvent.click(await screen.findByRole("button", { name: "Check in" }));
+    const dialog = await screen.findByRole("dialog", { name: "Check in changes" });
+    const message = within(dialog).getByLabelText("Message (optional)");
+    fireEvent.change(message, { target: { value: "New parts" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Check in" }));
+    expect(
+      await within(dialog).findByText(
+        "parts/big.FCStd is too large: 612 MB. This repository takes files up to 500 MB. Nothing was checked in.",
+      ),
+    ).toBeVisible();
+    expect(message).toHaveValue("New parts");
+    expect(within(dialog).getByText(big.path)).toBeVisible();
+
+    // The person takes the file out of the folder.
+    current = loadedResponse;
+    await waitFor(() => expect(within(dialog).queryByText(big.path)).not.toBeInTheDocument(), {
+      timeout: 3000,
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Check in" }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(mockedCheckin).toHaveBeenCalledTimes(2);
+    expect(mockedCheckin.mock.calls[1][0]).toEqual(mockedCheckin.mock.calls[0][0]);
+  });
+
   it.each(["Check in", "Release"])("can check out again after: %s", async (action) => {
     const onBranch = (from: WorkspaceMetadataIpc) => ({ ...from, branch: "feature-x" });
     let current: WorkspaceLoadResponse = { ...loadedResponse, metadata: onBranch(metadata) };

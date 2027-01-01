@@ -49,6 +49,12 @@ export interface AuthUserSummary {
   isInstanceAdmin: boolean;
   disabled: boolean;
   createdAt: string;
+  /** "admin", "manager" or "member". Missing from a server without roles. */
+  role?: string;
+  canCreateProjects?: boolean;
+  projectsOwned?: number;
+  /** With `projectsOwned`, a missing value means no limit. */
+  projectLimit?: number;
 }
 
 export type AuthTokenKind = "session" | "api_token";

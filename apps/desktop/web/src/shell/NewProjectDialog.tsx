@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { BrowseProject } from "../lib/browse";
 import { errorMessageOf } from "../lib/errors";
 import type { AuthConnectionRequest } from "../lib/ipc";
+import { limitMessageOf, projectNumberText, type ProjectCreation } from "../lib/limits";
 import { suggestProjectIdentifier } from "../lib/projectIdentifier";
 import { createProject, type ProjectVisibility } from "../lib/projects";
 import { errorCodeOf, isNetworkError, reportSessionError } from "../lib/requestStatus";
@@ -10,6 +11,9 @@ import { Button, Dialog, ErrorMessage, Input, Select, catalogue } from "../ui";
 
 export interface NewProjectDialogProps {
   connection: AuthConnectionRequest;
+  creation: ProjectCreation;
+  /** The server refused because of the role or the limit. */
+  onLimit?: () => void;
   onClose: () => void;
   onCreated: (project: BrowseProject) => void;
   refreshProjects: (connection: AuthConnectionRequest) => Promise<BrowseProject[]>;
@@ -34,6 +38,8 @@ function visibilityHint(visibility: ProjectVisibility): string {
 
 export function NewProjectDialog({
   connection,
+  creation,
+  onLimit,
   onClose,
   onCreated,
   refreshProjects,
@@ -123,7 +129,11 @@ export function NewProjectDialog({
       }
       const code = errorCodeOf(error);
       const backendMessage = errorMessageOf(error, "");
-      if (code === "invalid_name") {
+      const limitMessage = limitMessageOf(error);
+      if (limitMessage) {
+        setFormError(limitMessage);
+        onLimit?.();
+      } else if (code === "invalid_name") {
         setNameError(backendMessage || catalogue.projects.nameInvalid);
       } else if (code === "invalid_slug") {
         setIdentifierError(backendMessage || catalogue.projects.identifierInvalid);
@@ -212,6 +222,9 @@ export function NewProjectDialog({
           options={VISIBILITY_OPTIONS}
           onChange={(event) => setVisibility(event.target.value as ProjectVisibility)}
         />
+        {creation.kind === "limited" && (
+          <p className="studio-muted">{projectNumberText(creation.next, creation.limit)}</p>
+        )}
         {formError && <ErrorMessage message={formError} />}
       </form>
     </Dialog>

@@ -46,6 +46,28 @@ export const catalogue = {
   errors: {
     defaultTitle: "Something went wrong",
   },
+  limits: {
+    projectsFull: "You own {owned} of {limit} projects. Ask your admin for more.",
+    projectsFullPlain: "You own as many projects as you may. Ask your admin for more.",
+    projectForbidden: "Your account cannot create projects. Ask your admin.",
+    projectNumber: "This is project {next} of {limit}.",
+    repositoriesFull:
+      "This project has {limit} of {limit} repositories. An admin can raise the limit.",
+    repositoriesFullPlain:
+      "This project has as many repositories as it may. An admin can raise the limit.",
+    storageTitle: "Storage",
+    storageLoading: "Loading storage...",
+    storageFailed: "Storage could not be loaded.",
+    storageUsed: "{used} used",
+    storageUsedOf: "{used} of {limit} used",
+    storageAdminOnly: "Only an admin can change this limit.",
+    storageFull:
+      "This project has not enough storage left. {used} of {limit} is used, and this needs {needed} more.",
+    storageFullPlain: "This project has not enough storage left.",
+    fileTooLarge:
+      "{path} is too large: {size}. This repository takes files up to {limit}. Nothing was checked in.",
+    fileTooLargePlain: "A file is too large for this repository. Nothing was checked in.",
+  },
   projects: {
     title: "Projects",
     lead: "Choose a project to browse its repositories.",
@@ -55,6 +77,7 @@ export const catalogue = {
     noneLeadAdmin: "Your server is ready. Start with a project.",
     noneLead:
       "You are not in a project yet. Ask your administrator to add you, or create your own.",
+    noneLeadMember: "You are not in a project yet. Ask your admin to add you.",
     noneCreateTitle: "Create a project",
     signedOutTitle: "Sign in to view projects",
     signedOutDescription: "Open Settings to configure the PDM server and sign in.",

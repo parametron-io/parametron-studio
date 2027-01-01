@@ -139,6 +139,38 @@ impl PdmError {
         }
     }
 
+    /// The numbers, and the file, of an answer that refuses because of a limit.
+    /// Nothing else of `details` is passed on.
+    #[must_use]
+    pub fn limit_details(&self) -> Option<Value> {
+        let keys: &[&str] = match self.code() {
+            "project_limit_reached" => &["limit", "owned"],
+            "repository_limit_reached" => &["limit"],
+            "quota_exceeded" => &[
+                "limit_bytes",
+                "used_bytes",
+                "reserved_bytes",
+                "additional_bytes",
+            ],
+            "file_too_large" => &["path", "size_bytes", "limit_bytes"],
+            _ => return None,
+        };
+        let details = self.details()?.as_object()?;
+        let known: serde_json::Map<String, Value> = keys
+            .iter()
+            .filter_map(|key| {
+                let value = details.get(*key)?;
+                let fits = if *key == "path" {
+                    value.is_string()
+                } else {
+                    value.is_i64()
+                };
+                fits.then(|| ((*key).to_string(), value.clone()))
+            })
+            .collect();
+        (!known.is_empty()).then_some(Value::Object(known))
+    }
+
     #[must_use]
     pub fn request_id(&self) -> Option<&str> {
         match self {
@@ -382,6 +414,41 @@ mod tests {
         assert_eq!(error.code(), "quota_exceeded");
         assert_eq!(error.status(), Some(409));
         assert!(error.request_id() == Some("req-1"));
+    }
+
+    #[test]
+    fn limit_details_pass_on_only_what_is_known() {
+        let error = |code: &str, details: Value| PdmError::Api {
+            status: 409,
+            code: code.to_string(),
+            message: String::new(),
+            details: Some(details),
+            request_id: None,
+        };
+        assert_eq!(
+            error(
+                "file_too_large",
+                serde_json::json!({"path": "a.FCStd", "size_bytes": 3, "limit_bytes": "2", "upload_url": "https://x.test"})
+            )
+            .limit_details(),
+            Some(serde_json::json!({"path": "a.FCStd", "size_bytes": 3}))
+        );
+        assert_eq!(
+            error(
+                "project_limit_reached",
+                serde_json::json!({"limit": 5, "owned": 6})
+            )
+            .limit_details(),
+            Some(serde_json::json!({"limit": 5, "owned": 6}))
+        );
+        assert_eq!(
+            error("forbidden", serde_json::json!({"limit": 5})).limit_details(),
+            None
+        );
+        assert_eq!(
+            error("quota_exceeded", serde_json::json!({})).limit_details(),
+            None
+        );
     }
 
     #[test]

@@ -47,19 +47,20 @@ use studio_ipc::{
     NotificationsMarkReadRequest, NotificationsMarkReadResponse, NotificationsStreamStartRequest,
     NotificationsStreamStartResponse, NotificationsStreamStopResponse, PdmClientConfigSummary,
     PdmHealthRequest, PdmHealthResponse, PingRequest, PingResponse,
-    ProjectApprovalSettingsUpdateRequest, ProjectApprovalSettingsUpdateResponse, ProjectTeamIpc,
-    ProjectTeamMemberIpc, ProjectTeamsRequest, ProjectTeamsResponse, ProjectUsersRequest,
-    ProjectUsersResponse, PullRequestBlockerIpc, PullRequestCreateRequest,
-    PullRequestDetailRequest, PullRequestDetailResponse, PullRequestDiffRequest,
-    PullRequestMergeabilityIpc, PullRequestReleaseRequest, PullRequestRequestReviewRequest,
-    PullRequestReviewRequest, PullRequestReviewRequestMarkerIpc, PullRequestsListRequest,
-    PullRequestsListResponse, RunnerCheckIpc, RunnerConnectResponse, RunnerCreateRequest,
-    RunnerCurrentJobIpc, RunnerIpc, RunnerJobPlaceIpc, RunnerPhaseIpc, RunnerProjectIpc,
-    RunnerReconnectRequest, RunnerRequest, RunnerUpdateCommandResponse, RunnersListResponse,
-    SettingsLoadResponse, SettingsMigrateLegacyRequest, SettingsMigrateLegacyResponse,
-    SettingsSaveRequest, SetupCheckIpc, SetupChecksResponse, SetupCompanyIpc, SetupCompleteRequest,
-    SetupStateIpc, SetupStatusResponse, SetupVerifyRequest, StateLoadResponse, StateSaveRequest,
-    StudioEvent, StudioSettingsIpc, StudioStateIpc, StudioVersionResponse, TeamMembersListRequest,
+    ProjectApprovalSettingsUpdateRequest, ProjectApprovalSettingsUpdateResponse,
+    ProjectStorageRequest, ProjectStorageResponse, ProjectTeamIpc, ProjectTeamMemberIpc,
+    ProjectTeamsRequest, ProjectTeamsResponse, ProjectUsersRequest, ProjectUsersResponse,
+    PullRequestBlockerIpc, PullRequestCreateRequest, PullRequestDetailRequest,
+    PullRequestDetailResponse, PullRequestDiffRequest, PullRequestMergeabilityIpc,
+    PullRequestReleaseRequest, PullRequestRequestReviewRequest, PullRequestReviewRequest,
+    PullRequestReviewRequestMarkerIpc, PullRequestsListRequest, PullRequestsListResponse,
+    RunnerCheckIpc, RunnerConnectResponse, RunnerCreateRequest, RunnerCurrentJobIpc, RunnerIpc,
+    RunnerJobPlaceIpc, RunnerPhaseIpc, RunnerProjectIpc, RunnerReconnectRequest, RunnerRequest,
+    RunnerUpdateCommandResponse, RunnersListResponse, SettingsLoadResponse,
+    SettingsMigrateLegacyRequest, SettingsMigrateLegacyResponse, SettingsSaveRequest,
+    SetupCheckIpc, SetupChecksResponse, SetupCompanyIpc, SetupCompleteRequest, SetupStateIpc,
+    SetupStatusResponse, SetupVerifyRequest, StateLoadResponse, StateSaveRequest, StudioEvent,
+    StudioSettingsIpc, StudioStateIpc, StudioVersionResponse, TeamMembersListRequest,
     TeamMembersReplaceRequest, TeamMembersResponse, ThemePreferenceIpc, UserCreateRequest, UserIpc,
     UsersListRequest, UsersListResponse, ValidatePdmConfigRequest, WorkItemAttachmentIpc,
     WorkItemCommentAddRequest, WorkItemCommentIpc, WorkItemCreateRequest, WorkItemDetailRequest,
@@ -364,6 +365,10 @@ fn map_auth_status(status: AuthStatus) -> AuthStatusResponse {
             is_instance_admin: user.is_instance_admin,
             disabled: user.disabled,
             created_at: user.created_at,
+            role: user.role,
+            can_create_projects: user.can_create_projects,
+            projects_owned: user.projects_owned,
+            project_limit: user.project_limit,
         }),
         token_kind: status.token_kind.map(map_token_kind),
         expires_at: status.expires_at,
@@ -865,7 +870,11 @@ fn map_browse_error(error: BrowseError) -> IpcError {
         BrowseError::Pdm(pdm) => pdm.request_id().map(str::to_string),
         BrowseError::Cache(_) => None,
     };
-    IpcError::new(error.code(), error.to_string()).with_request_id(request_id)
+    let mut mapped = IpcError::new(error.code(), error.to_string()).with_request_id(request_id);
+    if let BrowseError::Pdm(pdm) = &error {
+        mapped.details = pdm.limit_details();
+    }
+    mapped
 }
 
 fn browse_service(
@@ -1174,6 +1183,22 @@ async fn project_teams_list_impl(
                 name: team.name,
             })
             .collect(),
+    })
+}
+
+async fn project_storage_impl(
+    auth_state: &AuthState,
+    request: ProjectStorageRequest,
+) -> Result<ProjectStorageResponse, IpcError> {
+    let manager = manager_for(auth_state, &request.connection)?;
+    let usage = manager
+        .client()
+        .get_project_storage_quota(&request.project)
+        .await
+        .map_err(|error| map_browse_error(error.into()))?;
+    Ok(ProjectStorageResponse {
+        used_bytes: usage.used_bytes,
+        limit_bytes: usage.storage_quota_bytes,
     })
 }
 
@@ -1510,6 +1535,14 @@ async fn project_teams(
 }
 
 #[tauri::command]
+async fn project_storage(
+    auth_state: tauri::State<'_, AuthState>,
+    request: ProjectStorageRequest,
+) -> Result<ProjectStorageResponse, IpcError> {
+    project_storage_impl(&auth_state, request).await
+}
+
+#[tauri::command]
 async fn project_approval_settings_get(
     auth_state: tauri::State<'_, AuthState>,
     request: ApprovalSettingsGetRequest,
@@ -1667,9 +1700,12 @@ fn resolve_workspace_root(raw: &str) -> Result<std::path::PathBuf, IpcError> {
 fn map_workspace_error(error: WorkspaceError) -> IpcError {
     let request_id = match &error {
         WorkspaceError::Pdm(pdm) => pdm.request_id().map(str::to_string),
+        WorkspaceError::FileTooLarge { error, .. } => error.request_id().map(str::to_string),
         _ => None,
     };
-    IpcError::new(error.code(), error.to_string()).with_request_id(request_id)
+    let mut mapped = IpcError::new(error.code(), error.to_string()).with_request_id(request_id);
+    mapped.details = error.limit_details();
+    mapped
 }
 
 fn workspace_service(
@@ -3843,6 +3879,7 @@ pub fn run() {
             project_team_members_list,
             project_team_members_replace,
             project_teams,
+            project_storage,
             project_approval_settings_get,
             project_approval_settings_update,
             browse_projects,
@@ -5278,6 +5315,120 @@ mod tests {
         assert_eq!(marker.dismissed_review_ids, vec![9]);
         assert_eq!(marker.dismissed_count, 1);
         assert!(!format!("{marker:?}").contains("pr-secret"));
+    }
+
+    #[tokio::test]
+    async fn roles_limits_and_storage_reach_the_page() {
+        let json = |status: u16, body: serde_json::Value| (status, body.to_string());
+        let user = |more: serde_json::Value| {
+            let mut user = serde_json::json!({"id": 2, "username": "mert", "email": "mert@acme.example", "isInstanceAdmin": false, "createdAt": "now"});
+            if let (Some(user), Some(more)) = (user.as_object_mut(), more.as_object()) {
+                user.extend(more.clone());
+            }
+            user
+        };
+        let mut asked = 0;
+        let (base_url, _) = start_server(move |method, path| {
+            match (method, path) {
+                ("POST", "/api/v1/auth/login") => json(
+                    200,
+                    serde_json::json!({"token": "pdp_session_x", "token_type": "Bearer", "expires_at": "2099-01-01T00:00:00Z", "user": user(serde_json::json!({"role": "manager"}))}),
+                ),
+                ("GET", "/api/v1/auth/me") => {
+                    asked += 1;
+                    json(
+                        200,
+                        match asked {
+                            1 => user(
+                                serde_json::json!({"role": "manager", "can_create_projects": true, "projects_owned": 5, "project_limit": 5}),
+                            ),
+                            2 => user(
+                                serde_json::json!({"role": "manager", "can_create_projects": true, "projects_owned": 5, "project_limit": null}),
+                            ),
+                            // An older server.
+                            _ => user(serde_json::json!({})),
+                        },
+                    )
+                }
+                ("POST", "/api/v1/projects") => json(
+                    409,
+                    serde_json::json!({"error": {"code": "project_limit_reached", "message": "limit", "details": {"limit": 5, "owned": 5, "token": "x"}}}),
+                ),
+                ("GET", "/api/v1/projects/alpha/storage-quota") => json(
+                    200,
+                    serde_json::json!({"project_id": 1, "storage_quota_bytes": null, "used_bytes": 7, "reserved_bytes": 0, "remaining_bytes": null}),
+                ),
+                _ => (404, "{}".to_string()),
+            }
+        });
+        let state = AuthState::with_store(InMemoryCredentialStore::new());
+        let connection = AuthConnectionRequest {
+            base_url,
+            allow_insecure_http: true,
+            request_timeout_ms: Some(2000),
+        };
+        let signed_in = auth_login_impl(
+            &state,
+            AuthLoginRequest {
+                connection: connection.clone(),
+                username: "mert".to_string(),
+                password: "test-password".to_string(),
+            },
+        )
+        .await
+        .expect("login");
+        let signed_in = signed_in.user.expect("user");
+        assert_eq!(signed_in.role.as_deref(), Some("manager"));
+        assert_eq!(signed_in.projects_owned, None);
+
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            let user = auth_validate_session_impl(&state, connection.clone())
+                .await
+                .expect("validate")
+                .user
+                .expect("user");
+            seen.push((user.role, user.projects_owned, user.project_limit));
+        }
+        let manager = Some("manager".to_string());
+        assert_eq!(
+            seen,
+            [
+                (manager.clone(), Some(5), Some(5)),
+                (manager, Some(5), None),
+                (None, None, None)
+            ]
+        );
+
+        let error = create_project_impl(
+            &state,
+            CreateProjectRequest {
+                connection: connection.clone(),
+                slug: "sixth".to_string(),
+                name: "Sixth".to_string(),
+                visibility: None,
+            },
+        )
+        .await
+        .expect_err("limit");
+        assert_eq!(error.code, "project_limit_reached");
+        assert_eq!(
+            error.details,
+            Some(serde_json::json!({"limit": 5, "owned": 5}))
+        );
+        let storage = project_storage_impl(
+            &state,
+            ProjectStorageRequest {
+                connection,
+                project: "alpha".to_string(),
+            },
+        )
+        .await
+        .expect("storage");
+        assert_eq!(
+            serde_json::to_string(&storage).expect("json"),
+            r#"{"usedBytes":7}"#
+        );
     }
 
     #[tokio::test]
