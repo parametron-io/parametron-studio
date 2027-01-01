@@ -133,7 +133,7 @@ describe("ProjectsPage", () => {
       message: "no access to projects",
     });
     const third = renderPage();
-    expect(await screen.findByText("no access to projects")).toBeInTheDocument();
+    expect(await screen.findByText("No access to projects.")).toBeInTheDocument();
     mockedBrowseProjects.mockResolvedValueOnce({ projects: [alpha] });
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByRole("button", { name: "Open project Alpha" })).toBeVisible();

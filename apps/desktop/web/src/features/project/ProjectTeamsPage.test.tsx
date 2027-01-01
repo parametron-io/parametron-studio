@@ -301,7 +301,7 @@ describe("ProjectTeamsPage", () => {
     mockedTeams.mockRejectedValueOnce({ code: "connect_failed", message: "connection refused" });
     mockedTeams.mockResolvedValueOnce(teamsResponse);
     const second = renderPage();
-    expect(await screen.findByText("Project teams could not be loaded.")).toBeInTheDocument();
+    expect(await screen.findByText("The teams could not be loaded")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByLabelText("Team")).toHaveValue("managers");
     second.unmount();

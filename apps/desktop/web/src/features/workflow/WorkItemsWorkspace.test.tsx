@@ -341,10 +341,12 @@ describe("WorkItemsWorkspace WorkItem, attachment, and pull-request flows", () =
       target: { value: '{"estimated_days":"three"}' },
     });
     fireEvent.click(screen.getByRole("button", { name: "Create issue" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("invalid_work_item_fields");
-    const diagnostics = await screen.findByLabelText("Field diagnostics");
-    expect(diagnostics).toHaveTextContent("estimated_days");
-    expect(diagnostics).toHaveTextContent("must be a number");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The issue could not be createdSome fields are not right. Check the ones below.",
+    );
+    expect(screen.getByLabelText("Fields to check")).toHaveTextContent(
+      /^estimated_days: Must be a number\.$/,
+    );
   });
 
   it("uploads, downloads through cache, deletes metadata, and presents attachment errors", async () => {
@@ -398,7 +400,7 @@ describe("WorkItemsWorkspace WorkItem, attachment, and pull-request flows", () =
     });
     fireEvent.click(screen.getByRole("button", { name: "Upload attachment" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Not enough storageProject storage quota is exceeded; attachment upload was not started.",
+      "Not enough storageThis project has not enough storage left.",
     );
 
     const GB = 1024 ** 3;
@@ -408,10 +410,10 @@ describe("WorkItemsWorkspace WorkItem, attachment, and pull-request flows", () =
       details: { limit_bytes: 20 * GB, used_bytes: 19 * GB, additional_bytes: 2 * GB },
     });
     fireEvent.click(screen.getByRole("button", { name: "Upload attachment" }));
-    // The title and the sentence are all: no code and no raw details.
+    // The title, the sentence and the closed details.
     await waitFor(() =>
       expect(screen.getByRole("alert").textContent).toBe(
-        "Not enough storageThis project has not enough storage left. 19 GB of 20 GB is used, and this needs 2 GB more.",
+        "Not enough storageThis project has not enough storage left. 19 GB of 20 GB is used, and this needs 2 GB more.Detailsquota_exceeded",
       ),
     );
   });
@@ -511,8 +513,11 @@ describe("WorkItemsWorkspace WorkItem, attachment, and pull-request flows", () =
       "merge_conflict",
       "approval_required",
     ]);
-    expect(checklist).toHaveTextContent("Changes requested must be resolved first.");
-    expect(checklist).toHaveTextContent("Pull request has merge conflicts.");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "A reviewer asked for changes.",
+      "Both branches changed the same files.",
+      "More approvals are needed.",
+    ]);
     expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Request changes" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Comment" })).toBeInTheDocument();
@@ -912,7 +917,7 @@ describe("WorkItemsWorkspace WorkItem, attachment, and pull-request flows", () =
     });
     fireEvent.click(screen.getByRole("button", { name: "Ask to review again" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "A new source-branch commit is required before asking reviewers to look again.",
+      "Check in a change to the source branch first, then ask the reviewers again.",
     );
   });
 
@@ -943,7 +948,8 @@ describe("WorkItemsWorkspace WorkItem, attachment, and pull-request flows", () =
     fireEvent.click(screen.getByRole("button", { name: "Merge into main" }));
     const dialog = await screen.findByRole("dialog", { name: "Choose which version to keep" });
     expect(dialog).toHaveTextContent("parts/bracket.FCStd");
-    expect(dialog).toHaveTextContent("binary");
+    expect(dialog).toHaveTextContent("Both branches changed this file.");
+    expect(dialog).not.toHaveTextContent("both_modified");
     expect(pullRequestRelease).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "Keep source version" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Keep target version" }));
@@ -959,7 +965,7 @@ describe("WorkItemsWorkspace WorkItem, attachment, and pull-request flows", () =
     expect(screen.queryByRole("dialog", { name: "Choose which version to keep" })).not.toBeInTheDocument();
   });
 
-  it("shows PDM merge refusals and details clearly without recalculating rules", async () => {
+  it("shows PDM merge refusals in words without recalculating rules", async () => {
     vi.mocked(pullRequestDetail).mockResolvedValue({
       pullRequest: pullRequest({
         mergeability: { mergeable: true, blockers: [] },
@@ -978,9 +984,9 @@ describe("WorkItemsWorkspace WorkItem, attachment, and pull-request flows", () =
     fireEvent.click(screen.getByRole("tab", { name: "Pull requests" }));
     fireEvent.click(await screen.findByRole("button", { name: "Merge into main" }));
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("workflow_guard_failed");
-    expect(alert).toHaveTextContent("workflow guard failed for pr.merged");
-    expect(await screen.findByLabelText("PDM error details")).toHaveTextContent("checkout-empty");
+    expect(alert.textContent).toBe(
+      "The pull request could not be mergedFiles of this repository are still checked out.Detailsworkflow_guard_failed",
+    );
   });
 
   it("shows the real state when a merge got no answer", async () => {

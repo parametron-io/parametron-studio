@@ -7,13 +7,8 @@ import {
   normalizeCheckinMessageInput,
 } from "../lib/checkinMessage";
 import type { WorkspaceChangeIpc } from "../lib/workspace";
-import { limitTitleOf } from "../lib/limits";
-import { Button, Dialog, ErrorMessage, catalogue } from "../ui";
-
-export interface CheckinDialogError {
-  code: string;
-  message: string;
-}
+import type { ErrorView } from "../lib/errors";
+import { Button, Dialog, ErrorNote, catalogue } from "../ui";
 
 export interface CheckinDialogProps {
   branch: string;
@@ -22,7 +17,7 @@ export interface CheckinDialogProps {
   changes: WorkspaceChangeIpc[] | null;
   busy: boolean;
   online: boolean;
-  error: CheckinDialogError | null;
+  error: ErrorView | null;
   onClose: () => void;
   onSubmit: (message: string | undefined) => Promise<void>;
 }
@@ -105,7 +100,7 @@ export function CheckinDialog({
             ))}
           </ul>
         )}
-        <label className="workspace-field workspace-field-wide">
+        <label className="workspace-field">
           <span>{catalogue.workspace.checkinMessageLabel}</span>
           <textarea
             ref={textareaRef}
@@ -124,7 +119,7 @@ export function CheckinDialog({
             {length} / {CHECKIN_MESSAGE_MAX_LENGTH}
           </span>
         </p>
-        {error && <ErrorMessage title={limitTitleOf(error.code) ?? error.code} message={error.message} />}
+        {error && <ErrorNote error={error} />}
       </form>
     </Dialog>
   );

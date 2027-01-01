@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import type { BrowseProject } from "../lib/browse";
+import { reportFrontendError } from "../lib/diagnostics";
 import { errorMessageOf } from "../lib/errors";
 import type { AuthConnectionRequest } from "../lib/ipc";
 import { limitMessageOf, projectNumberText, type ProjectCreation } from "../lib/limits";
@@ -105,6 +106,7 @@ export function NewProjectDialog({
       }
       onCreated(created);
     } catch (error: unknown) {
+      reportFrontendError("new-project", error);
       if (!mountedRef.current) {
         return;
       }

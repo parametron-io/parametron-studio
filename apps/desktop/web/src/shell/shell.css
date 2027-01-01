@@ -1175,6 +1175,12 @@ header + .studio-setup-row {
   gap: 0.75rem;
 }
 
+/* These forms are columns: a wide field must not grow in height. */
+.studio-new-project-form > label,
+.workflow-create-form > label {
+  flex: none;
+}
+
 .studio-new-project-form > p {
   margin: 0;
   line-height: 1.45;

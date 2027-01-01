@@ -399,7 +399,7 @@ describe("WorkspacePanel repository checkout and locks", () => {
       ),
     ).toBeVisible();
     expect(within(dialog).getByText("This file is too large")).toBeVisible();
-    expect(within(dialog).queryByText("file_too_large")).not.toBeInTheDocument();
+    expect(within(dialog).getByText("file_too_large")).not.toBeVisible();
     expect(message).toHaveValue("New parts");
     expect(within(dialog).getByText(big.path)).toBeVisible();
 

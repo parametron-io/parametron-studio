@@ -190,7 +190,7 @@ describe("ProjectWorkflowsPage", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Save approval settings" }));
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("approval settings failed policy validation");
+    expect(alert).toHaveTextContent("Approval settings failed policy validation.");
     expect(needed).toHaveValue("2");
 
     mockedUpdate.mockRejectedValueOnce({ code: "forbidden", message: "policy:admin required" });

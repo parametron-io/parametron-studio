@@ -260,7 +260,6 @@
 
 .workflow-list,
 .workflow-comments,
-.workflow-diagnostics,
 .workflow-conflicts ul {
   margin: 0;
   padding: 0;
@@ -271,7 +270,6 @@
 }
 
 .workflow-list li,
-.workflow-diagnostics li,
 .workflow-conflicts li {
   display: flex;
   flex-wrap: wrap;
@@ -321,8 +319,7 @@
   gap: 0.45rem;
 }
 
-.workflow-code,
-.workflow-details {
+.workflow-code {
   margin: 0;
   max-height: 220px;
   overflow: auto;
@@ -336,24 +333,6 @@
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-.workflow-error {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  padding: 0.8rem 0.95rem;
-  border: 1px solid color-mix(in srgb, var(--bad) 40%, transparent);
-  border-radius: 0.7rem;
-  background: color-mix(in srgb, var(--bad) 16%, transparent);
-  color: var(--bad);
-  font-size: 0.82rem;
-}
-
-.workflow-error strong {
-  color: var(--bad);
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
 }
 
 .workflow-diagnostic-field {

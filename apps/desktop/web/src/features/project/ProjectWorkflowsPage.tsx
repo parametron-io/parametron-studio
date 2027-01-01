@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { reportFrontendError } from "../../lib/diagnostics";
-import { errorMessageOf } from "../../lib/errors";
+import { errorViewOf, type ErrorView } from "../../lib/errors";
 import type { AuthConnectionRequest } from "../../lib/ipc";
 import {
   getApprovalSettings,
@@ -13,13 +13,8 @@ import {
   type ProjectTeamIpc,
 } from "../../lib/projectSettings";
 import { reportNetworkError, reportSessionError } from "../../lib/requestStatus";
-import { Button, EmptyState, ErrorMessage, Select, catalogue } from "../../ui";
+import { Button, EmptyState, ErrorNote, Select, catalogue } from "../../ui";
 import "./project-workflows.css";
-
-interface WorkflowErrorView {
-  code: string;
-  message: string;
-}
 
 function errorCodeOf(error: unknown): string {
   if (typeof error === "object" && error !== null && "code" in error) {
@@ -33,41 +28,33 @@ function isForbidden(error: unknown): boolean {
   return errorCodeOf(error) === "forbidden";
 }
 
-function describeWorkflowError(error: unknown, fallback: string): WorkflowErrorView {
-  reportFrontendError("project-workflows", error);
-  reportNetworkError(error);
-  reportSessionError(error);
-  const code = errorCodeOf(error);
-  let message = errorMessageOf(error, fallback);
+function knownMessage(code: string): string | null {
   switch (code) {
     case "forbidden":
-      message = catalogue.project.workflowsForbiddenDescription;
-      break;
+      return catalogue.project.workflowsForbiddenDescription;
     case "invalid_team":
-      message = "Choose an existing project team.";
-      break;
+      return "Choose an existing project team.";
     case "invalid_needed":
-      message = "Approvals needed must be 0, 1, 2, or 3.";
-      break;
-    case "invalid_policy":
-      message = message || "PDM rejected the approval policy change.";
-      break;
+      return "Approvals needed must be 0, 1, 2, or 3.";
     case "project_archived":
-      message = "This project is archived; approval settings cannot be changed.";
-      break;
+      return "This project is archived; approval settings cannot be changed.";
     case "project_not_found":
     case "not_found":
-      message = "The project was not found.";
-      break;
+      return "The project was not found.";
     case "unauthorized":
     case "authentication_required":
     case "session_expired":
-      message = "Your PDM session is not valid. Sign in again to continue.";
-      break;
+      return catalogue.errors.signInAgain;
     default:
-      break;
+      return null;
   }
-  return { code, message };
+}
+
+function describeWorkflowError(error: unknown, title: string): ErrorView {
+  reportFrontendError("project-workflows", error);
+  reportNetworkError(error);
+  reportSessionError(error);
+  return errorViewOf(error, title, knownMessage(errorCodeOf(error)));
 }
 
 export interface ProjectWorkflowsPageProps {
@@ -94,10 +81,10 @@ export function ProjectWorkflowsPage({
   const [needed, setNeeded] = useState("1");
   const [askAgain, setAskAgain] = useState(true);
   const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState<WorkflowErrorView | null>(null);
+  const [loadError, setLoadError] = useState<ErrorView | null>(null);
   const [forbidden, setForbidden] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<WorkflowErrorView | null>(null);
+  const [saveError, setSaveError] = useState<ErrorView | null>(null);
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [prSummary, setPrSummary] = useState<ApprovalSettingsPRSummaryIpc | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -183,7 +170,7 @@ export function ProjectWorkflowsPage({
           setForbidden(true);
           setLoadError(null);
         } else {
-          setLoadError(describeWorkflowError(loadFailure, catalogue.project.workflowsLoadFailed));
+          setLoadError(describeWorkflowError(loadFailure, catalogue.errors.titles.approvalsLoad));
         }
       });
     return () => {
@@ -233,7 +220,7 @@ export function ProjectWorkflowsPage({
       });
     } catch (saveFailure: unknown) {
       if (!isCurrent(capturedIdentity, capturedBase)) return;
-      setSaveError(describeWorkflowError(saveFailure, catalogue.project.workflowsSaveFailed));
+      setSaveError(describeWorkflowError(saveFailure, catalogue.errors.titles.approvalsSave));
     } finally {
       submittingRef.current = false;
       if (isCurrent(capturedIdentity, capturedBase)) setSaving(false);
@@ -282,7 +269,7 @@ export function ProjectWorkflowsPage({
       {!online && !loaded && !loading && null}
       {!loading && loadError && (
         <>
-          <ErrorMessage title={catalogue.project.workflowsLoadFailed} message={loadError.message} />
+          <ErrorNote error={loadError} />
           <div className="project-workflows-actions">
             <Button variant="secondary" onClick={() => setReloadNonce((value) => value + 1)}>
               {catalogue.project.workflowsRetry}
@@ -315,7 +302,7 @@ export function ProjectWorkflowsPage({
               </p>
             </section>
           )}
-          {saveError && <ErrorMessage title={saveError.code} message={saveError.message} />}
+          {saveError && <ErrorNote error={saveError} />}
           <form
             className="project-workflows-form"
             onSubmit={(event) => void submit(event)}

@@ -1,7 +1,8 @@
 /* eslint-disable react-hooks/set-state-in-effect -- notification list/stream effects synchronize IPC and SSE events into view state. */
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { describeNotificationError, type NotificationErrorView } from "../../lib/notificationErrors";
+import type { ErrorView } from "../../lib/errors";
+import { describeNotificationError } from "../../lib/notificationErrors";
 import { reportSessionError } from "../../lib/requestStatus";
 import { showToast } from "../../lib/toast";
 import type { AuthConnectionRequest, NotificationStreamStateKind } from "../../lib/ipc";
@@ -11,6 +12,7 @@ import {
   notificationsMarkRead,
   type NotificationIpc,
 } from "../../lib/notifications";
+import { ErrorNote, catalogue } from "../../ui";
 import "./notifications.css";
 
 const PAGE_SIZE = 50;
@@ -121,7 +123,7 @@ export interface NotificationInboxProps {
   streamState?: NotificationStreamStateKind;
   streamRetryInMs?: number;
   streamHeartbeatCount?: number;
-  streamError?: NotificationErrorView | null;
+  streamError?: ErrorView | null;
   onUnreadCountChange?: (count: number, capped: boolean) => void;
 }
 
@@ -139,7 +141,7 @@ export function NotificationInbox({
   const [notifications, setNotifications] = useState<NotificationIpc[]>([]);
   const onUnreadCountChangeRef = useRef(onUnreadCountChange);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<NotificationErrorView | null>(null);
+  const [error, setError] = useState<ErrorView | null>(null);
   const [readFilter, setReadFilter] = useState<ReadFilter>("all");
   const [eventTypeDraft, setEventTypeDraft] = useState("");
   const [eventTypeFilter, setEventTypeFilter] = useState("");
@@ -193,7 +195,7 @@ export function NotificationInbox({
         reportSessionError(listError);
         setNotifications([]);
         setLoading(false);
-        setError(describeNotificationError(listError, "Notifications could not be loaded."));
+        setError(describeNotificationError(listError, catalogue.errors.titles.notificationsLoad));
       });
     return () => {
       active = false;
@@ -282,7 +284,7 @@ export function NotificationInbox({
       onUnreadCountChange?.(Math.max(0, unreadCount - 1), unreadCountCapped);
     } catch (markError: unknown) {
       reportSessionError(markError);
-      setError(describeNotificationError(markError, "Notification could not be marked read."));
+      setError(describeNotificationError(markError, catalogue.errors.titles.notificationRead));
     } finally {
       setBusyId(null);
     }
@@ -299,7 +301,7 @@ export function NotificationInbox({
       onUnreadCountChange?.(0, false);
     } catch (markError: unknown) {
       reportSessionError(markError);
-      setError(describeNotificationError(markError, "Notifications could not be marked read."));
+      setError(describeNotificationError(markError, catalogue.errors.titles.notificationsRead));
     } finally {
       setMarkingAll(false);
     }
@@ -391,10 +393,7 @@ export function NotificationInbox({
       </div>
 
       {visibleError && (
-        <div className="notifications-error" role="alert">
-          <strong>{visibleError.code}</strong>
-          <span>{visibleError.message}</span>
-        </div>
+        <ErrorNote error={visibleError} />
       )}
 
       {loading && (

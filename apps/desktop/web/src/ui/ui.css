@@ -155,6 +155,30 @@
   font-weight: 600;
 }
 
+.ui-error > span {
+  overflow-wrap: anywhere;
+}
+
+.ui-error ul {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+
+.ui-error-details {
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.ui-error-details summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.ui-error-details > span {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
 .ui-dialog-backdrop {
   position: fixed;
   inset: 0;
@@ -167,8 +191,11 @@
 
 .ui-dialog {
   width: min(32rem, 100%);
+  /* Only the body scrolls: title and buttons stay in view. */
+  display: flex;
+  flex-direction: column;
   max-height: calc(100vh - 2rem);
-  overflow: auto;
+  overflow: hidden;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--panel);
@@ -178,6 +205,11 @@
 
 .ui-dialog:focus {
   outline: none;
+}
+
+.ui-dialog-header,
+.ui-dialog-footer {
+  flex: none;
 }
 
 .ui-dialog-header {
@@ -216,6 +248,8 @@
 }
 
 .ui-dialog-body {
+  min-height: 0;
+  overflow: auto;
   padding: 1rem;
   font-size: 0.86rem;
 }

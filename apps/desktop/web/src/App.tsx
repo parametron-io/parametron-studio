@@ -7,10 +7,8 @@ import { AdminDenied } from "./features/admin/AdminPage";
 import { FIRST_ADMIN_ROUTE } from "./features/admin/adminMenu";
 import { RunnersPages } from "./features/runners/RunnersPages";
 import { NotificationInbox } from "./features/notifications/NotificationInbox";
-import {
-  describeNotificationError,
-  type NotificationErrorView,
-} from "./lib/notificationErrors";
+import { describeNotificationError } from "./lib/notificationErrors";
+import type { ErrorView } from "./lib/errors";
 import { diagnosticsExport, reportFrontendError } from "./lib/diagnostics";
 import {
   notificationsList,
@@ -183,7 +181,7 @@ export function App() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [unreadCountCapped, setUnreadCountCapped] = useState(false);
-  const [streamError, setStreamError] = useState<NotificationErrorView | null>(null);
+  const [streamError, setStreamError] = useState<ErrorView | null>(null);
   const [streamState, setStreamState] = useState<NotificationStreamStateKind>("stopped");
   const [streamRetryInMs, setStreamRetryInMs] = useState<number | undefined>(undefined);
   const [streamHeartbeatCount, setStreamHeartbeatCount] = useState(0);
@@ -835,10 +833,10 @@ export function App() {
           refreshUnreadCount();
         } else if (event.state === "unauthorized") {
           setStreamError(
-            describeNotificationError(
-              { code: event.code ?? "unauthorized", message: "stream unauthorized" },
-              "The live notification stream was unauthorized.",
-            ),
+            describeNotificationError({
+              code: event.code ?? "unauthorized",
+              message: "The server does not accept your sign-in any more.",
+            }),
           );
           void validateSessionNow();
         }
@@ -917,7 +915,7 @@ export function App() {
       }
       setStreamState("offline");
       setStreamError(
-        describeNotificationError(error, "The live notification stream could not start."),
+        describeNotificationError(error),
       );
       if (isSessionError(error)) {
         void validateSessionNow();

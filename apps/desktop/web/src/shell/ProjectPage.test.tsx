@@ -201,7 +201,7 @@ describe("ProjectPage repositories", () => {
       message: "no access to repositories",
     });
     const third = renderPage();
-    expect(await screen.findByText("no access to repositories")).toBeInTheDocument();
+    expect(await screen.findByText("No access to repositories.")).toBeInTheDocument();
     mockedBrowseRepositories.mockResolvedValueOnce({ repositories: [frame] });
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByRole("button", { name: "Open repository frame-assembly" })).toBeVisible();
@@ -297,7 +297,7 @@ describe("ProjectPage repositories", () => {
     expect(permissionAlert).toHaveTextContent("operation is not allowed for this actor");
     expect(identifierInput).toHaveValue("new-frame");
     fireEvent.click(within(dialog).getByRole("button", { name: "Create repository" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("project is archived");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Project is archived");
     expect(identifierInput).toHaveValue("new-frame");
   });
 

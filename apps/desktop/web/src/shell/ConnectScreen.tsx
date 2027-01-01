@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+import { reportFrontendError } from "../lib/diagnostics";
 import { errorMessageOf } from "../lib/errors";
 import type { AuthConnectionRequest } from "../lib/ipc";
 import { errorCodeOf } from "../lib/requestStatus";
@@ -90,6 +91,7 @@ export function ConnectScreen({
       const status = await setupStatus(connection);
       await onConnected({ serverUrl, allowInsecureHttp: allowed }, status);
     } catch (error: unknown) {
+      reportFrontendError("connect", error);
       setFailure(failureOf(error, serverUrl));
     } finally {
       setBusy(false);

@@ -28,7 +28,7 @@ static PROBE_COUNTER: AtomicU64 = AtomicU64::new(0);
 /// Stable settings error classification. Messages never include credentials.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SettingsError {
-    #[error("settings file I/O failed during {operation}: {kind}")]
+    #[error("the settings file could not be read or written: {kind}")]
     Io {
         operation: &'static str,
         kind: std::io::ErrorKind,

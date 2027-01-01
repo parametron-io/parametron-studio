@@ -118,8 +118,8 @@ impl fmt::Display for WorkflowError {
             Self::Pdm(error) => write!(f, "{error}"),
             Self::Cache(error) => write!(f, "{error}"),
             Self::InvalidInput { message, .. } => f.write_str(message),
-            Self::Io { operation, kind } => {
-                write!(f, "workflow I/O failed during {operation}: {kind}")
+            Self::Io { kind, .. } => {
+                write!(f, "the local file could not be read: {kind}")
             }
             Self::MergeUnanswered { number, state } => {
                 let still = if state == "open" { "still " } else { "" };

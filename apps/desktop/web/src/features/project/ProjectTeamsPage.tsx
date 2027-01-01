@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { reportFrontendError } from "../../lib/diagnostics";
-import { errorMessageOf } from "../../lib/errors";
+import { errorViewOf, type ErrorView } from "../../lib/errors";
 import type { AuthConnectionRequest } from "../../lib/ipc";
 import {
   createUser,
@@ -16,13 +16,8 @@ import {
   type UserIpc,
 } from "../../lib/projectSettings";
 import { reportNetworkError, reportSessionError } from "../../lib/requestStatus";
-import { Button, Dialog, EmptyState, ErrorMessage, Input, Select, catalogue } from "../../ui";
+import { Button, Dialog, EmptyState, ErrorNote, Input, Select, catalogue } from "../../ui";
 import "./project-workflows.css";
-
-interface TeamErrorView {
-  code: string;
-  message: string;
-}
 
 type CreateField = "username" | "email" | "password";
 
@@ -34,50 +29,41 @@ function errorCodeOf(error: unknown): string {
   return "unknown";
 }
 
-function describeTeamError(error: unknown, fallback: string, context: "membership" | "create"): TeamErrorView {
-  reportFrontendError("project-teams", error);
-  reportNetworkError(error);
-  reportSessionError(error);
-  const code = errorCodeOf(error);
-  let message = errorMessageOf(error, fallback);
+function knownMessage(code: string, context: "membership" | "create"): string | null {
   switch (code) {
     case "forbidden":
-      message =
-        context === "create"
+      return context === "create"
           ? catalogue.project.userCreateForbidden
           : catalogue.project.teamForbidden;
-      break;
     case "user_exists":
-      message = catalogue.project.userExists;
-      break;
-    case "invalid_username":
-    case "invalid_email":
-    case "invalid_password":
-      break;
-    case "invalid_request":
-      break;
+      return catalogue.project.userExists;
     case "user_not_found":
-      message = catalogue.project.userNotFound;
-      break;
+      return catalogue.project.userNotFound;
     case "team_not_found":
     case "not_found":
-      message = catalogue.project.teamNotFound;
-      break;
+      return catalogue.project.teamNotFound;
     case "self_lockout":
-      message = catalogue.project.selfLockout;
-      break;
+      return catalogue.project.selfLockout;
     case "project_archived":
-      message = "This project is archived; team membership cannot be changed.";
-      break;
+      return "This project is archived; team membership cannot be changed.";
     case "unauthorized":
     case "authentication_required":
     case "session_expired":
-      message = "Your PDM session is not valid. Sign in again to continue.";
-      break;
+      return catalogue.errors.signInAgain;
     default:
-      break;
+      return null;
   }
-  return { code, message };
+}
+
+function describeTeamError(
+  error: unknown,
+  title: string,
+  context: "membership" | "create",
+): ErrorView {
+  reportFrontendError("project-teams", error);
+  reportNetworkError(error);
+  reportSessionError(error);
+  return errorViewOf(error, title, knownMessage(errorCodeOf(error), context));
 }
 
 export interface ProjectTeamsPageProps {
@@ -103,12 +89,12 @@ export function ProjectTeamsPage({
   const [members, setMembers] = useState<ProjectTeamMemberIpc[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadingMembers, setLoadingMembers] = useState(false);
-  const [loadError, setLoadError] = useState<TeamErrorView | null>(null);
+  const [loadError, setLoadError] = useState<ErrorView | null>(null);
   const [forbidden, setForbidden] = useState(false);
-  const [membersError, setMembersError] = useState<TeamErrorView | null>(null);
+  const [membersError, setMembersError] = useState<ErrorView | null>(null);
   const [addUserId, setAddUserId] = useState("");
   const [busy, setBusy] = useState(false);
-  const [mutationError, setMutationError] = useState<TeamErrorView | null>(null);
+  const [mutationError, setMutationError] = useState<ErrorView | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
@@ -116,7 +102,7 @@ export function ProjectTeamsPage({
   const [createEmail, setCreateEmail] = useState("");
   const [createPassword, setCreatePassword] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<CreateField, string>>>({});
-  const [createError, setCreateError] = useState<TeamErrorView | null>(null);
+  const [createError, setCreateError] = useState<ErrorView | null>(null);
 
   const mountedRef = useRef(true);
   const authRef = useRef(authenticated);
@@ -203,7 +189,7 @@ export function ProjectTeamsPage({
           setForbidden(true);
           setLoadError(null);
         } else {
-          setLoadError(describeTeamError(loadFailure, catalogue.project.teamsLoadFailed, "membership"));
+          setLoadError(describeTeamError(loadFailure, catalogue.errors.titles.teamsLoad, "membership"));
         }
       });
     return () => {
@@ -240,7 +226,7 @@ export function ProjectTeamsPage({
         reportFrontendError("project-teams", memberError);
         setMembers([]);
         setLoadingMembers(false);
-        setMembersError(describeTeamError(memberError, catalogue.project.teamsLoadFailed, "membership"));
+        setMembersError(describeTeamError(memberError, catalogue.errors.titles.teamMembersLoad, "membership"));
       });
     return () => {
       active = false;
@@ -332,7 +318,7 @@ export function ProjectTeamsPage({
       }
     } catch (error: unknown) {
       if (!isCurrent(context.identity, context.baseUrl)) return;
-      setMutationError(describeTeamError(error, catalogue.project.teamSaveFailed, "membership"));
+      setMutationError(describeTeamError(error, catalogue.errors.titles.teamSave, "membership"));
     } finally {
       finishMutation(context);
     }
@@ -349,7 +335,7 @@ export function ProjectTeamsPage({
       await updateMembers(context, userIds, catalogue.project.teamSaved);
     } catch (error: unknown) {
       if (!isCurrent(context.identity, context.baseUrl)) return;
-      setMutationError(describeTeamError(error, catalogue.project.teamSaveFailed, "membership"));
+      setMutationError(describeTeamError(error, catalogue.errors.titles.teamSave, "membership"));
     } finally {
       finishMutation(context);
     }
@@ -415,9 +401,9 @@ export function ProjectTeamsPage({
       if (created) {
         setCreateOpen(false);
         setCreatePassword("");
-        setMutationError(describeTeamError(error, catalogue.project.teamSaveFailed, "membership"));
+        setMutationError(describeTeamError(error, catalogue.errors.titles.teamSave, "membership"));
       } else {
-        setCreateError(describeTeamError(error, catalogue.project.userCreateFailed, "create"));
+        setCreateError(describeTeamError(error, catalogue.errors.titles.userCreate, "create"));
       }
     } finally {
       submittingRef.current = false;
@@ -465,7 +451,7 @@ export function ProjectTeamsPage({
       )}
       {!loading && loadError && (
         <>
-          <ErrorMessage title={catalogue.project.teamsLoadFailed} message={loadError.message} />
+          <ErrorNote error={loadError} />
           <div className="project-workflows-actions">
             <Button variant="secondary" onClick={() => setReloadNonce((value) => value + 1)}>
               {catalogue.project.teamsRetry}
@@ -481,7 +467,7 @@ export function ProjectTeamsPage({
       )}
       {loaded && (
         <>
-          {mutationError && <ErrorMessage title={mutationError.code} message={mutationError.message} />}
+          {mutationError && <ErrorNote error={mutationError} />}
           {statusMessage && (
             <p className="studio-status" role="status">
               {statusMessage}
@@ -508,7 +494,7 @@ export function ProjectTeamsPage({
                 </p>
               )}
               {!loadingMembers && membersError && (
-                <ErrorMessage title={membersError.code} message={membersError.message} />
+                <ErrorNote error={membersError} />
               )}
               {!loadingMembers && !membersError && members.length === 0 && (
                 <p className="studio-muted">{catalogue.project.teamMembersEmpty}</p>
@@ -618,7 +604,7 @@ export function ProjectTeamsPage({
               disabled={busy}
               onChange={(event) => setCreatePassword(event.target.value)}
             />
-            {createError && <ErrorMessage title={createError.code} message={createError.message} />}
+            {createError && <ErrorNote error={createError} />}
           </form>
         </Dialog>
       )}

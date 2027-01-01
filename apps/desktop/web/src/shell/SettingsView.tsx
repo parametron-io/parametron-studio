@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 
 import { cadConfigGet, configuredFreecadPath } from "../lib/cad";
+import { reportFrontendError } from "../lib/diagnostics";
 import { errorMessageOf } from "../lib/errors";
 import { errorCodeOf } from "../lib/requestStatus";
 import {
@@ -117,6 +118,7 @@ export function SettingsView({
         setWorkspaceError(null);
       }
     } catch (error: unknown) {
+      reportFrontendError("settings", error);
       setGenericError(errorMessageOf(error, catalogue.setup.genericError));
     }
   };
@@ -130,6 +132,7 @@ export function SettingsView({
         setFreecadError(null);
       }
     } catch (error: unknown) {
+      reportFrontendError("settings", error);
       setGenericError(errorMessageOf(error, catalogue.setup.genericError));
     }
   };
@@ -155,6 +158,7 @@ export function SettingsView({
       });
       setSavedFreecadPath(freecad);
     } catch (error: unknown) {
+      reportFrontendError("settings", error);
       const code = errorCodeOf(error);
       const message = errorMessageOf(error, catalogue.setup.genericError);
       switch (fieldForError(code)) {

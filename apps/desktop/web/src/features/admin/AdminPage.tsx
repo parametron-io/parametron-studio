@@ -1,11 +1,11 @@
 import type { ReactNode, RefObject } from "react";
 
-import { errorMessageOf } from "../../lib/errors";
+import { errorDetails, errorMessageOf } from "../../lib/errors";
 import { errorCodeOf } from "../../lib/requestStatus";
-import { Button, catalogue } from "../../ui";
+import { Button, ErrorDetails, catalogue } from "../../ui";
 import { LinkButton, Message } from "./AdminParts";
 import type { AdminPageStatus } from "./adminStatus";
-import { PAUSED_ID, errorDetails } from "./adminText";
+import { PAUSED_ID } from "./adminText";
 import "./admin.css";
 
 const text = catalogue.admin;
@@ -63,7 +63,6 @@ export function AdminPage({
   headingRef,
   onRetry,
 }: AdminPageProps) {
-  const details = errorDetails(error);
   const loadError = (
     <Message title={errorTitle}>
       <p>
@@ -74,12 +73,7 @@ export function AdminPage({
             : errorText}
       </p>
       <Button onClick={onRetry}>{text.tryAgain}</Button>
-      {details && (
-        <details className="admin-muted">
-          <summary>{text.details}</summary>
-          <span className="admin-mono">{details}</span>
-        </details>
-      )}
+      <ErrorDetails details={errorDetails(error)} />
     </Message>
   );
   const failed = Boolean(error) && !signedOut && !denied;

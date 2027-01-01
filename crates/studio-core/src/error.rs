@@ -216,63 +216,36 @@ impl PdmError {
     }
 }
 
+/// The text for a person. The code, the status, `details` and the request id
+/// have their own accessors and are never part of it.
 impl fmt::Display for PdmError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Config(error) => write!(f, "configuration error ({}): {error}", error.code()),
-            Self::MissingAuthentication => {
-                write!(f, "authentication required: no bearer token configured")
+            Self::Config(error) => write!(f, "{error}"),
+            Self::MissingAuthentication => f.write_str("You are not signed in."),
+            Self::RequestEncoding => f.write_str("Studio could not write the request."),
+            Self::Api { message, .. } if message.trim().is_empty() => {
+                f.write_str("The server refused the request without a reason.")
             }
-            Self::RequestEncoding => write!(f, "request body could not be encoded"),
-            Self::Api {
-                status,
-                code,
-                message,
-                details,
-                request_id,
-            } => {
-                write!(
-                    f,
-                    "PDM API error {status} ({code}): {}",
-                    redact_text(message)
-                )?;
-                if let Some(details) = details {
-                    write!(f, " details={}", redacted_json(details))?;
-                }
-                if let Some(request_id) = request_id {
-                    write!(f, " request_id={request_id}")?;
-                }
-                Ok(())
+            Self::Api { message, .. } => f.write_str(&redact_text(message)),
+            Self::UnexpectedStatus { .. } | Self::InvalidResponse { .. } => {
+                f.write_str("The server sent an answer that Studio does not understand.")
             }
-            Self::UnexpectedStatus { status, request_id } => {
-                write!(f, "unexpected PDM HTTP status {status}")?;
-                if let Some(request_id) = request_id {
-                    write!(f, " request_id={request_id}")?;
+            Self::Transport { kind, .. } => f.write_str(match kind {
+                TransportErrorKind::Timeout => "The server did not answer in time.",
+                TransportErrorKind::Connect => "The server could not be reached.",
+                TransportErrorKind::Certificate => {
+                    "The certificate of the server could not be checked."
                 }
-                Ok(())
-            }
-            Self::InvalidResponse { status, request_id } => {
-                write!(f, "invalid PDM JSON response for HTTP status {status}")?;
-                if let Some(request_id) = request_id {
-                    write!(f, " request_id={request_id}")?;
+                TransportErrorKind::Redirect => {
+                    "The server sends Studio to another address. Check the server address."
                 }
-                Ok(())
-            }
-            Self::Transport { kind, status, .. } => {
-                write!(f, "PDM transport error ({})", kind.code())?;
-                if let Some(status) = status {
-                    write!(f, " status={status}")?;
+                TransportErrorKind::Protocol | TransportErrorKind::Other => {
+                    "The connection to the server broke."
                 }
-                Ok(())
-            }
-            Self::PresignedTransfer {
-                operation, status, ..
-            } => {
-                write!(f, "presigned object {operation} failed")?;
-                if let Some(status) = status {
-                    write!(f, " status={status}")?;
-                }
-                Ok(())
+            }),
+            Self::PresignedTransfer { operation, .. } => {
+                write!(f, "The {operation} of a file did not work.")
             }
             Self::TransferStalled { operation, limit } => write!(
                 f,
@@ -408,12 +381,63 @@ mod tests {
             assert!(!rendered.contains("secret"));
             assert!(!rendered.contains("hunter2"));
         }
-        assert!(display.contains("quota_exceeded"));
-        assert!(display.contains("[REDACTED]"));
+        assert_eq!(
+            display,
+            "failed for Bearer [REDACTED] at https://x.test/a?[REDACTED]"
+        );
+        assert!(debug.contains("quota_exceeded") && debug.contains("req-1"));
         assert!(!display.contains("?token=abc"));
         assert_eq!(error.code(), "quota_exceeded");
         assert_eq!(error.status(), Some(409));
         assert!(error.request_id() == Some("req-1"));
+    }
+
+    #[test]
+    fn display_is_a_sentence_without_code_status_details_or_request_id() {
+        let api = |message: &str| PdmError::Api {
+            status: 409,
+            code: "some_code".to_string(),
+            message: message.to_string(),
+            details: Some(serde_json::json!({"inner": 1})),
+            request_id: Some("req-1".to_string()),
+        };
+        let request_id = || Some("req-1".to_string());
+        let transport = |kind| PdmError::Transport {
+            kind,
+            status: Some(418),
+            retryable: false,
+        };
+        assert_eq!(api("branch is busy").to_string(), "branch is busy");
+        for error in [
+            api(" "),
+            PdmError::MissingAuthentication,
+            PdmError::RequestEncoding,
+            PdmError::UnexpectedStatus {
+                status: 418,
+                request_id: request_id(),
+            },
+            PdmError::InvalidResponse {
+                status: 418,
+                request_id: request_id(),
+            },
+            transport(TransportErrorKind::Timeout),
+            transport(TransportErrorKind::Connect),
+            transport(TransportErrorKind::Certificate),
+            transport(TransportErrorKind::Redirect),
+            transport(TransportErrorKind::Protocol),
+            transport(TransportErrorKind::Other),
+            PdmError::PresignedTransfer {
+                operation: "upload",
+                status: Some(418),
+                retryable: false,
+            },
+        ] {
+            let text = error.to_string();
+            assert!(text.ends_with('.'), "{text}");
+            for raw in [error.code(), "_", "req-1", "418", "{", "inner"] {
+                assert!(!text.contains(raw), "{text}");
+            }
+        }
     }
 
     #[test]

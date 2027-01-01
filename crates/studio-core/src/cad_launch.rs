@@ -102,8 +102,8 @@ impl CadLaunchError {
 impl fmt::Display for CadLaunchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::ConfigIo { operation, kind } => {
-                write!(f, "CAD configuration I/O failed during {operation}: {kind}")
+            Self::ConfigIo { kind, .. } => {
+                write!(f, "the CAD settings could not be read or written: {kind}")
             }
             Self::ConfigInvalid(message) => {
                 write!(f, "invalid CAD launch configuration: {message}")

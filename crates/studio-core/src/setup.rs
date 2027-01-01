@@ -95,9 +95,8 @@ impl SetupError {
 impl fmt::Display for SetupError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Pdm(PdmError::Api { status, code, .. }) => {
-                write!(f, "PDM API error {status} ({code})")
-            }
+            // The answer may repeat what was typed, so its text stays out.
+            Self::Pdm(PdmError::Api { .. }) => f.write_str("the server refused the request"),
             Self::Pdm(error) => write!(f, "{error}"),
             Self::Auth(error) => write!(f, "{error}"),
             Self::NotAPdmServer => write!(f, "the server is not a Parametron PDM server"),

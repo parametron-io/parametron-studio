@@ -26,7 +26,7 @@ import {
   notificationsMarkRead,
   type NotificationIpc,
 } from "../../lib/notifications";
-import type { NotificationErrorView } from "../../lib/notificationErrors";
+import type { ErrorView } from "../../lib/errors";
 import { NotificationInbox } from "./NotificationInbox";
 
 const connection = { baseUrl: "https://pdm.example.test", allowInsecureHttp: false };
@@ -66,7 +66,7 @@ function InboxHarness({
   streamState?: "connecting" | "connected" | "reconnecting" | "unauthorized" | "stopped" | "offline";
   streamRetryInMs?: number;
   streamHeartbeatCount?: number;
-  streamError?: NotificationErrorView | null;
+  streamError?: ErrorView | null;
 }) {
   const [unreadCount, setUnreadCount] = useState(initialUnread);
   const [unreadCountCapped, setUnreadCountCapped] = useState(initialCapped);
@@ -218,10 +218,17 @@ describe("NotificationInbox filters, read-state and shared stream UX", () => {
   it("surfaces shared stream errors, reconnect, unauthorized, and list RBAC deterministically", async () => {
     const first = render(
       <InboxHarness
-        streamError={{ code: "forbidden", message: "The live notification stream could not start." }}
+        streamError={{
+          code: "forbidden",
+          title: "New notifications do not arrive now",
+          message: "You do not have permission.",
+          details: "forbidden",
+        }}
       />,
     );
-    expect(await screen.findByRole("alert")).toHaveTextContent("forbidden");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "New notifications do not arrive nowYou do not have permission.",
+    );
     first.unmount();
 
     vi.mocked(notificationsList).mockRejectedValueOnce({
@@ -229,8 +236,9 @@ describe("NotificationInbox filters, read-state and shared stream UX", () => {
       message: "notifications:read required",
     });
     const second = render(<InboxHarness />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("forbidden");
-    expect(screen.getByRole("alert")).toHaveTextContent("permission to read notifications");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The notifications could not be loadedYou do not have permission to read",
+    );
     second.unmount();
 
     vi.mocked(notificationsList).mockResolvedValue({
@@ -248,12 +256,13 @@ describe("NotificationInbox filters, read-state and shared stream UX", () => {
         streamState="unauthorized"
         streamError={{
           code: "unauthorized",
-          message: "Your PDM session is not valid. Sign in again to resume notifications.",
+          title: "New notifications do not arrive now",
+          message: "Your PDM session is not valid. Sign in again to get notifications.",
+          details: "unauthorized",
         }}
       />,
     );
     expect(await screen.findByText("Live stream unauthorized")).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("unauthorized");
     expect(screen.getByRole("alert")).toHaveTextContent("session is not valid");
   });
 
