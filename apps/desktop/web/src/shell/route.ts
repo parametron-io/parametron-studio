@@ -15,6 +15,8 @@ export type AppRoute =
   | { name: "settings" }
   | { name: "users" }
   | { name: "user"; userId: number; username: string }
+  /** Of the server. `settings` are those of this Studio. */
+  | { name: "server_settings" }
   | { name: "runners" }
   | { name: "runner_add" }
   | { name: "runner"; runnerId: number; runnerName: string }
@@ -33,10 +35,18 @@ export function isUserRoute(route: AppRoute): route is UserRoute {
 }
 
 /** The pages behind "Admin". */
-export type AdminRoute = UserRoute | RunnerRoute | Extract<AppRoute, { name: "server" }>;
+export type AdminRoute =
+  | UserRoute
+  | RunnerRoute
+  | Extract<AppRoute, { name: "server_settings" | "server" }>;
 
 export function isAdminRoute(route: AppRoute): route is AdminRoute {
-  return isUserRoute(route) || isRunnerRoute(route) || route.name === "server";
+  return (
+    isUserRoute(route) ||
+    isRunnerRoute(route) ||
+    route.name === "server_settings" ||
+    route.name === "server"
+  );
 }
 
 const PLAIN_ROUTES = [
@@ -44,6 +54,7 @@ const PLAIN_ROUTES = [
   "notifications",
   "settings",
   "users",
+  "server_settings",
   "runners",
   "runner_add",
   "server",

@@ -102,6 +102,9 @@ Projects/project/repository pages, Settings, profile dialog, route history).
   `admin_user_deactivate`, `admin_user_reactivate`, `admin_user_release`: the
   accounts of the server, for instance administrators; see
   [ADR 0043](../decisions/0043-admin-users-page.md).
+- `admin_settings_get`, `admin_settings_save`, `admin_settings_logo`,
+  `admin_settings_changed_by`: the settings of the server, for instance
+  administrators; see [ADR 0044](../decisions/0044-admin-settings-page.md).
 - `auth_change_password`: replaces the password of the signed-in user, for
   instance a temporary one; see [ADR 0042](../decisions/0042-first-password.md).
 - `auth_login`: PDM username/password login (`POST /api/v1/auth/login`) stores

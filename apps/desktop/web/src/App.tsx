@@ -7,6 +7,8 @@ import { AdminDenied } from "./features/admin/AdminPage";
 import { FIRST_ADMIN_ROUTE } from "./features/admin/adminMenu";
 import { ServerPage } from "./features/admin/ServerPage";
 import { RunnersPages } from "./features/runners/RunnersPages";
+import { ServerSettingsPage } from "./features/serverSettings/ServerSettingsPage";
+import { LeaveDialog } from "./features/serverSettings/SettingsParts";
 import { UsersPages } from "./features/users/UsersPages";
 import { NotificationInbox } from "./features/notifications/NotificationInbox";
 import { describeNotificationError } from "./lib/notificationErrors";
@@ -40,7 +42,7 @@ import {
   type StudioSettingsIpc,
 } from "./lib/settings";
 import { hostOf } from "./lib/serverAddress";
-import { setupStatus, type SetupStatusResponse } from "./lib/setup";
+import { setupStatus, type SetupCompany, type SetupStatusResponse } from "./lib/setup";
 import type { SetupEntries } from "./lib/serverSetup";
 import { loadStudioState } from "./lib/studioState";
 import { showToast } from "./lib/toast";
@@ -209,6 +211,12 @@ export function App() {
   const [adminVisit, setAdminVisit] = useState<"none" | "open" | "forbidden">("none");
   /** The admin page that was open last, by server. */
   const lastAdminRouteRef = useRef(new Map<string, AdminRoute>());
+  /** The open page has changes that are not saved. */
+  const unsavedRef = useRef(false);
+  const leaveAllowedRef = useRef(false);
+  const routeRef = useRef(route);
+  /** Waits for the answer whether to leave the page with its changes. */
+  const [leaving, setLeaving] = useState<{ go: () => void } | null>(null);
   const seenNotificationIdsRef = useRef<Set<number>>(new Set());
 
   const connection = useMemo<AuthConnectionRequest>(
@@ -407,6 +415,10 @@ export function App() {
   }, [connection]);
 
   useEffect(() => {
+    routeRef.current = route;
+  }, [route]);
+
+  useEffect(() => {
     shellKeyRef.current = shellKey;
   }, [shellKey]);
 
@@ -491,7 +503,24 @@ export function App() {
         setRoute({ name: "projects" });
         return;
       }
-      setRoute(routeFromHistoryState(state));
+      const target = routeFromHistoryState(state);
+      const allowed = leaveAllowedRef.current;
+      leaveAllowedRef.current = false;
+      if (unsavedRef.current && !allowed && target.name !== routeRef.current.name) {
+        // The history has moved already, so the page is put back on top of it.
+        window.history.pushState(
+          { studioRoute: routeRef.current, studioContextKey: contextRef.current },
+          "",
+        );
+        setLeaving({
+          go: () => {
+            leaveAllowedRef.current = true;
+            window.history.back();
+          },
+        });
+        return;
+      }
+      setRoute(target);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.altKey && event.key === "ArrowLeft") || event.key === "BrowserBack") {
@@ -764,6 +793,41 @@ export function App() {
     };
   }, [connection, settingsReady, validateSessionNow]);
 
+  const companyRequestRef = useRef(0);
+  /** Ask the server for its company again. What is shown stays until the answer. */
+  const refreshCompany = useCallback(() => {
+    const request = ++companyRequestRef.current;
+    const serverUrl = connection.baseUrl;
+    setupStatus(connection)
+      .then((status) => {
+        if (request === companyRequestRef.current && connectionRef.current === connection) {
+          setServerSetup({ serverUrl, status });
+        }
+      })
+      .catch((error: unknown) => reportFrontendError("setup-status", error));
+  }, [connection]);
+  const changeCompany = (known?: Partial<SetupCompany>) => {
+    if (known) {
+      setServerSetup({
+        serverUrl: connection.baseUrl,
+        status: {
+          state: "done",
+          company: { name: "", ...setupOfServer?.company, ...known },
+        },
+      });
+    } else {
+      refreshCompany();
+    }
+  };
+  const signedInRef = useRef(false);
+  useEffect(() => {
+    // The company may have changed since Studio asked for it.
+    if (signedInRef.current && !authenticated && !mustChangePassword && settingsReady) {
+      refreshCompany();
+    }
+    signedInRef.current = authenticated;
+  }, [authenticated, mustChangePassword, refreshCompany, settingsReady]);
+
   const companyNeeded =
     settingsReady &&
     authChecked &&
@@ -974,7 +1038,16 @@ export function App() {
     };
   }, [authenticated, connection, settingsReady, validateSessionNow]);
 
-  const navigate = (next: AppRoute) => {
+  /** Changes that are not saved are lost with the page, so it asks first. */
+  const leavePage = (go: () => void) => {
+    if (unsavedRef.current) {
+      setLeaving({ go });
+    } else {
+      go();
+    }
+  };
+
+  const openRoute = (next: AppRoute) => {
     if (typeof window !== "undefined") {
       window.history.pushState(
         { studioRoute: next, studioContextKey: contextRef.current },
@@ -982,6 +1055,14 @@ export function App() {
       );
     }
     setRoute(next);
+  };
+
+  const navigate = (next: AppRoute) => {
+    if (next.name === route.name) {
+      openRoute(next);
+    } else {
+      leavePage(() => openRoute(next));
+    }
   };
 
   const replaceRoute = (next: AppRoute) => {
@@ -1456,6 +1537,17 @@ export function App() {
                   userEmail={auth?.user?.email ?? ""}
                   studioVersion={studioVersionValue}
                 />
+              ) : route.name === "server_settings" ? (
+                <ServerSettingsPage
+                  key={connection.baseUrl}
+                  {...adminPageProps}
+                  company={setupOfServer?.company}
+                  onNavigate={navigate}
+                  onCompanyChanged={changeCompany}
+                  onUnsaved={(unsaved) => {
+                    unsavedRef.current = unsaved;
+                  }}
+                />
               ) : isUserRoute(route) ? (
                 <UsersPages
                   {...adminPageProps}
@@ -1566,10 +1658,24 @@ export function App() {
           onClose={() => setProfileOpen(false)}
           auth={auth}
           authBusy={authBusy}
-          onSignOut={() => void submitLogout()}
+          onSignOut={() => {
+            if (unsavedRef.current) {
+              setProfileOpen(false);
+            }
+            leavePage(() => void submitLogout());
+          }}
           themePreference={themePreference}
           onThemeChange={changeTheme}
         />
+        {leaving && (
+          <LeaveDialog
+            onStay={() => setLeaving(null)}
+            onLeave={() => {
+              setLeaving(null);
+              leaving.go();
+            }}
+          />
+        )}
       </div>
       {gate}
       <ToastHost />

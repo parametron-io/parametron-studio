@@ -13,7 +13,12 @@ const entry = (title: string): AdminMenuEntry => ({
 describe("AdminMenu", () => {
   it("has only the pages that exist, and no line for a group without them", () => {
     render(<AdminMenu route={{ name: "runners" }} onNavigate={vi.fn()} />);
-    expect(ADMIN_MENU.flat().map(({ title }) => title)).toEqual(["Users", "Runners", "Server"]);
+    expect(ADMIN_MENU.flat().map(({ title }) => title)).toEqual([
+      "Users",
+      "Settings",
+      "Runners",
+      "Server",
+    ]);
     // All three groups have pages.
     expect(screen.getAllByRole("separator")).toHaveLength(2);
   });

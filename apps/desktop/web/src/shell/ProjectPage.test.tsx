@@ -241,7 +241,13 @@ describe("ProjectPage repositories", () => {
     expect(within(dialog).queryByLabelText("Name")).not.toBeInTheDocument();
     const identifierInput = within(dialog).getByLabelText("Identifier");
     const visibility = within(dialog).getByLabelText("Visibility");
-    expect(visibility).toHaveValue("private");
+    expect(visibility).toHaveDisplayValue("Default of this server");
+    expect([...visibility.querySelectorAll("option")].map((option) => option.textContent)).toEqual([
+      "Default of this server",
+      "Private",
+      "Internal",
+      "Public",
+    ]);
 
     mockedCreateRepository.mockRejectedValueOnce({
       code: "repository_exists",
@@ -264,6 +270,9 @@ describe("ProjectPage repositories", () => {
     });
     fireEvent.change(visibility, { target: { value: "public" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create repository" }));
+    expect(mockedCreateRepository).toHaveBeenLastCalledWith(
+      expect.objectContaining({ visibility: "public" }),
+    );
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "repository visibility cannot be broader than project visibility",
     );
@@ -399,7 +408,6 @@ describe("ProjectPage repositories", () => {
       connection,
       project: "alpha",
       slug: "new-frame",
-      visibility: "private",
     });
   });
 
