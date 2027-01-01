@@ -325,7 +325,11 @@ fn config_from_connection(connection: &AuthConnectionRequest) -> Result<PdmClien
 }
 
 fn map_auth_error(error: AuthError) -> IpcError {
-    IpcError::new(error.code(), error.to_string())
+    let request_id = match &error {
+        AuthError::Pdm(pdm) => pdm.request_id().map(str::to_string),
+        _ => None,
+    };
+    IpcError::new(error.code(), error.to_string()).with_request_id(request_id)
 }
 
 fn manager_for(
@@ -5523,6 +5527,7 @@ mod tests {
         .await
         .expect_err("merge conflict");
         assert_eq!(error.code, "merge_conflict");
+        assert_eq!(error.message, "pull request has merge conflicts");
         let details = error.details.as_ref().expect("details");
         assert_eq!(details["conflicts"][0]["path"], "parts/a.FCStd");
         assert_eq!(details["conflicts"][0]["kind"], "binary");

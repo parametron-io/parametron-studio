@@ -165,7 +165,7 @@ impl fmt::Display for WorkspaceError {
                 f.write_str("workspace metadata already exists at this folder")
             }
             Self::WorkspaceNotFound => f.write_str("workspace metadata was not found"),
-            Self::InvalidMetadata => f.write_str("workspace metadata is invalid"),
+            Self::InvalidMetadata => f.write_str("what Studio saved in this folder is damaged"),
             Self::WorkspacePathMustBeAbsolute => {
                 f.write_str("workspace folder must be an absolute path")
             }
@@ -175,7 +175,7 @@ impl fmt::Display for WorkspaceError {
                 f.write_str("workspace folder and cache folder must not overlap")
             }
             Self::NoActiveLockGroup => f.write_str("workspace has no active lock group"),
-            Self::ActiveLockGroup => f.write_str("workspace still has an active lock group"),
+            Self::ActiveLockGroup => f.write_str("this repository is still checked out here"),
             Self::LockExpired { expires_at } => {
                 write!(f, "workspace lock lease expired at {expires_at}")
             }
@@ -214,9 +214,11 @@ impl fmt::Display for WorkspaceError {
                 )
             }
             Self::CheckoutStopped { error, kept_files } => {
+                let error = error.to_string();
                 write!(
                     f,
-                    "{error}. The checkout is not finished. Files you changed were kept:"
+                    "{}. The checkout is not finished. Files you changed were kept:",
+                    error.trim_end_matches('.')
                 )?;
                 for (index, file) in kept_files.iter().enumerate() {
                     let separator = if index == 0 { "" } else { "," };
@@ -224,8 +226,11 @@ impl fmt::Display for WorkspaceError {
                 }
                 Ok(())
             }
-            Self::Io { operation, kind } => {
-                write!(f, "workspace I/O failed during {operation}: {kind}")
+            Self::Io { kind, .. } => {
+                write!(
+                    f,
+                    "a file in the work folder could not be read or written: {kind}"
+                )
             }
         }
     }

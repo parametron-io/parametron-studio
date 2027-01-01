@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import type { BrowseRepository } from "../lib/browse";
+import { reportFrontendError } from "../lib/diagnostics";
 import { errorMessageOf } from "../lib/errors";
 import type { AuthConnectionRequest } from "../lib/ipc";
 import { limitMessageOf, repositoryLimitOf } from "../lib/limits";
@@ -88,6 +89,7 @@ export function NewRepositoryDialog({
       }
       onCreated(created);
     } catch (error: unknown) {
+      reportFrontendError("new-repository", error);
       if (!mountedRef.current) {
         return;
       }

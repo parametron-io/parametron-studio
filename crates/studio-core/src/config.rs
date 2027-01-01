@@ -28,7 +28,7 @@ pub enum ConfigError {
     CredentialsNotAllowed,
     #[error("base URL query/fragment is not allowed")]
     QueryOrFragmentNotAllowed,
-    #[error("plaintext HTTP base URL requires allow_insecure_http=true")]
+    #[error("HTTPS is required unless insecure HTTP is allowed for this connection")]
     InsecureHttpRejected,
     #[error("timeouts must be positive")]
     InvalidTimeout,

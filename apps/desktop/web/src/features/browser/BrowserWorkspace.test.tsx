@@ -489,7 +489,7 @@ describe("BrowserWorkspace read-only browsing UI", () => {
     });
     const { unmount } = render(<BrowserWorkspace connection={connection} authenticated />);
     const forbidden = await screen.findByRole("alert");
-    expect(forbidden).toHaveTextContent("forbidden");
+    expect(forbidden).toHaveTextContent("The projects could not be loaded");
     expect(forbidden).toHaveTextContent("You do not have permission");
     unmount();
 
@@ -499,8 +499,9 @@ describe("BrowserWorkspace read-only browsing UI", () => {
       message: "bad path",
     });
     const second = render(<BrowserWorkspace connection={connection} authenticated />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("invalid_path");
-    expect(screen.getByRole("alert")).toHaveTextContent("repository path is invalid");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The files could not be loadedThe path is not valid.",
+    );
     second.unmount();
 
     vi.mocked(browseProjects).mockResolvedValue({ projects: [] });

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import type { BrowseBranch } from "../lib/browse";
+import { reportFrontendError } from "../lib/diagnostics";
 import { errorMessageOf } from "../lib/errors";
 import type { AuthConnectionRequest } from "../lib/ipc";
 import { errorCodeOf, isNetworkError, reportSessionError } from "../lib/requestStatus";
@@ -104,6 +105,7 @@ export function RepoCheckoutDialog({
       onCheckedOut(response, response.metadata.branch || branch, capturedSessionKey);
     } catch (error: unknown) {
       if (!mountedRef.current) return;
+      reportFrontendError("checkout", error);
       reportSessionError(error);
       const code = errorCodeOf(error);
       const backendMessage = errorMessageOf(error, "");

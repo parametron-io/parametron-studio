@@ -3,7 +3,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { cadOpenWorkspaceFile } from "../../lib/cad";
 import { reportFrontendError } from "../../lib/diagnostics";
-import { reportNetworkError, reportSessionError } from "../../lib/requestStatus";
+import { errorViewOf, sentence, type ErrorView } from "../../lib/errors";
+import { detailsOf, errorCodeOf, reportNetworkError, reportSessionError } from "../../lib/requestStatus";
 import type { BrowseRepository } from "../../lib/browse";
 import type { AuthConnectionRequest } from "../../lib/ipc";
 import {
@@ -19,13 +20,8 @@ import {
   type WorkItemReviewIpc,
   type WorkItemIpc,
 } from "../../lib/workflow";
-import { Button, Dialog, ErrorMessage, Input } from "../../ui";
-
-interface PRErrorView {
-  code: string;
-  message: string;
-  details?: unknown;
-}
+import { conflictReasonText, knownBlockerText } from "./blockerText";
+import { Button, Dialog, ErrorNote, Input, catalogue } from "../../ui";
 
 type PRDialogField = "source" | "target" | "title";
 
@@ -36,127 +32,74 @@ function joinWorkspacePath(folder: string | undefined, projectSlug: string | und
   return joined;
 }
 
-function describePRError(error: unknown, fallback: string): PRErrorView {
-  reportFrontendError("workflow", error);
-  reportNetworkError(error);
-  reportSessionError(error);
-  const candidate =
-    typeof error === "object" && error !== null
-      ? (error as { code?: unknown; message?: unknown; details?: unknown })
-      : null;
-  const code = typeof candidate?.code === "string" ? candidate.code : "unknown";
-  const details = candidate?.details;
-  let message = typeof candidate?.message === "string" && candidate.message ? candidate.message : fallback;
-  if (typeof error === "string" && error) {
-    message = error;
-  }
+function knownMessage(error: unknown): string | null {
+  const code = errorCodeOf(error);
   switch (code) {
     case "unauthorized":
     case "authentication_required":
     case "session_expired":
-      message = "Your PDM session is not valid. Sign in again to continue.";
-      break;
+      return catalogue.errors.signInAgain;
     case "forbidden":
-      message = "You do not have permission to perform this pull request operation.";
-      break;
+      return "You do not have permission to do this.";
     case "branch_not_found":
-      message = "The source or target branch does not exist. Choose branches that exist in PDM.";
-      break;
-    case "invalid_pull_request":
-      message = message || "Source and target branches must differ and be valid.";
-      break;
-    case "invalid_request":
-      message = message || "Pull request fields are invalid. Check the title and branches.";
-      break;
+      return "The source or target branch does not exist. Choose branches that exist.";
     case "work_item_not_found":
-      message = "The pull request was not found.";
-      break;
+      return "The pull request was not found.";
     case "self_review_not_allowed":
-      message = "Pull request authors cannot approve their own pull request.";
-      break;
-    case "invalid_review":
-      message = message || "Review status, commit, or body is not valid for this pull request.";
-      break;
+      return "Pull request authors cannot approve their own pull request.";
     case "invalid_commit":
-      message = "The review commit is not a valid commit on the source branch.";
-      break;
+      return "The review is for a commit that is not on the source branch.";
     case "new_commit_required":
-      message = "A new source-branch commit is required before asking reviewers to look again.";
-      break;
+      return "Check in a change to the source branch first, then ask the reviewers again.";
+    // The same reasons as in the list of what stands in the way.
     case "approval_required":
-      message = message || "Pull request requires additional valid approvals before merging.";
-      break;
     case "changes_requested_blocked":
-      message = "Changes requested by reviewers must be resolved before merging.";
-      break;
     case "workflow_guard_failed":
+    case "project_archived":
+    case "repository_archived":
+    case "repository_read_only":
+      return knownBlockerText({ code, details: detailsOf(error) });
     case "workflow_transition_not_allowed":
     case "workflow_action_failed":
-      message = message || "PDM workflow guard blocked this pull request action.";
-      break;
-    case "merge_in_progress":
-      message = message || "A merge is already in progress for this pull request.";
-      break;
-    case "merge_conflict":
-      message = message || "Pull request has merge conflicts. Choose which version to keep.";
-      break;
-    case "repository_read_only":
-      message = message || "Repository is read-only in its current lifecycle state.";
-      break;
-    case "repository_archived":
-      message = message || "Repository is archived and read-only.";
-      break;
+      return catalogue.errors.notAllowedByRules;
     case "branch_in_use":
-      message = message || "A branch check-in or merge is in progress. Try again.";
-      break;
+      return "A check-in or a merge on this branch is not finished yet. Try again in a moment.";
+    case "merge_conflict":
+      return knownBlockerText({ code, details: detailsOf(error) });
     case "stale_base":
-      message = message || "Branch state changed. Refresh the pull request and try again.";
-      break;
-    case "invalid_work_item_state":
-      message = message || "This action is not valid for the pull request's current state.";
-      break;
+      return "The branch changed in the meantime. Refresh the pull request and try again.";
     case "invalid_resolution":
-      message = "Choose whether the source or target version stays.";
-      break;
+      return "Choose whether the source or target version stays.";
     case "cad_application_not_configured":
-      message = "FreeCAD is not configured. Set the FreeCAD executable in Settings.";
-      break;
+      return "FreeCAD is not configured. Set the FreeCAD executable in Settings.";
     case "freecad_not_found":
-      message = "FreeCAD was not found at the configured path. Choose the FreeCAD executable again in Settings.";
-      break;
+      return "FreeCAD was not found at the configured path. Choose the FreeCAD executable again in Settings.";
     case "cad_application_not_found":
-      message = "The configured FreeCAD executable was not found. Check the FreeCAD location in Settings.";
-      break;
+      return "The configured FreeCAD executable was not found. Check the FreeCAD location in Settings.";
     case "cad_application_not_executable":
-      message = "The configured FreeCAD executable cannot be run. Check the FreeCAD location in Settings.";
-      break;
+      return "The configured FreeCAD executable cannot be run. Check the FreeCAD location in Settings.";
     case "workspace_file_not_checked_out":
-      message = "This CAD file is not checked out in the local workspace. Check out the repository on this branch first.";
-      break;
+      return "This CAD file is not checked out in the local workspace. Check out the repository on this branch first.";
     case "cad_launch_failed":
-      message = "FreeCAD could not be opened.";
-      break;
+      return "FreeCAD could not be opened.";
     case "invalid_cad_argument":
     case "invalid_cad_command":
     case "cad_config_invalid":
-      message = "The CAD launch configuration is invalid.";
-      break;
+      return "The CAD settings are not valid.";
     default:
-      break;
+      return null;
   }
-  return details === undefined ? { code, message } : { code, message, details };
+}
+
+function describePRError(error: unknown, title: string): ErrorView {
+  reportFrontendError("workflow", error);
+  reportNetworkError(error);
+  reportSessionError(error);
+  return errorViewOf(error, title, knownMessage(error));
 }
 
 function isCadFile(path: string, binary: boolean): boolean {
   return binary || /\.(fcstd|fcbak|step|stp|iges|igs|stl|brep|dxf)$/i.test(path);
-}
-
-function mergeabilityLabel(code: string): string {
-  return code
-    .split("_")
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
 }
 
 interface MergeConflictEntry {
@@ -196,32 +139,6 @@ function approvalBlockerNeedsApproval(mergeability: WorkItemIpc["mergeability"] 
   });
 }
 
-function blockerDetailSummary(details: unknown): string {
-  if (typeof details !== "object" || details === null) return "";
-  const value = details as { required?: unknown; valid?: unknown; missing?: unknown; staleApprovals?: unknown; ineligibleApprovals?: unknown };
-  const parts: string[] = [];
-  if (typeof value.required === "number") parts.push(`required ${value.required}`);
-  if (typeof value.valid === "number") parts.push(`valid ${value.valid}`);
-  if (typeof value.missing === "number") parts.push(`missing ${value.missing}`);
-  if (typeof value.staleApprovals === "number" && value.staleApprovals > 0) parts.push(`stale ${value.staleApprovals}`);
-  if (typeof value.ineligibleApprovals === "number" && value.ineligibleApprovals > 0) parts.push(`ineligible ${value.ineligibleApprovals}`);
-  return parts.join(" · ");
-}
-
-function PRErrorPanel({ error, label }: { error: PRErrorView; label?: string }) {
-  return (
-    <div className="workflow-error" role="alert" aria-label={label}>
-      <strong>{error.code}</strong>
-      <span>{error.message}</span>
-      {error.details !== undefined && error.details !== null && (
-        <pre className="workflow-details" aria-label="PDM error details">
-          {JSON.stringify(error.details, null, 2)}
-        </pre>
-      )}
-    </div>
-  );
-}
-
 export interface PullRequestsTabProps {
   connection: AuthConnectionRequest;
   authenticated: boolean;
@@ -250,32 +167,32 @@ export function PullRequestsTab({
   const [listRefresh, setListRefresh] = useState(0);
   const [pullRequests, setPullRequests] = useState<WorkItemIpc[]>([]);
   const [listLoading, setListLoading] = useState(false);
-  const [listError, setListError] = useState<PRErrorView | null>(null);
+  const [listError, setListError] = useState<ErrorView | null>(null);
   const [selectedNumber, setSelectedNumber] = useState<number | null>(null);
   const [detail, setDetail] = useState<PullRequestDetailResponse | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [detailError, setDetailError] = useState<PRErrorView | null>(null);
+  const [detailError, setDetailError] = useState<ErrorView | null>(null);
   const [diff, setDiff] = useState<PullRequestDiffResponse | null>(null);
   const [diffOffset, setDiffOffset] = useState(0);
   const [diffLoading, setDiffLoading] = useState(false);
-  const [diffError, setDiffError] = useState<PRErrorView | null>(null);
+  const [diffError, setDiffError] = useState<ErrorView | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [sourceBranch, setSourceBranch] = useState("");
   const [targetBranch, setTargetBranch] = useState(repository?.defaultBranch ?? "main");
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [createBusy, setCreateBusy] = useState(false);
-  const [createError, setCreateError] = useState<PRErrorView | null>(null);
+  const [createError, setCreateError] = useState<ErrorView | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<PRDialogField, string>>>({});
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [cadBusyPath, setCadBusyPath] = useState<string | null>(null);
-  const [cadError, setCadError] = useState<PRErrorView | null>(null);
+  const [cadError, setCadError] = useState<ErrorView | null>(null);
   const [reviewBody, setReviewBody] = useState("");
   const [actionBusy, setActionBusy] = useState(false);
-  const [actionError, setActionError] = useState<PRErrorView | null>(null);
+  const [actionError, setActionError] = useState<ErrorView | null>(null);
   const [conflicts, setConflicts] = useState<MergeConflictEntry[]>([]);
   const [conflictDialogOpen, setConflictDialogOpen] = useState(false);
-  const [conflictError, setConflictError] = useState<PRErrorView | null>(null);
+  const [conflictError, setConflictError] = useState<ErrorView | null>(null);
 
   const mountedRef = useRef(true);
   const authRef = useRef(authenticated);
@@ -361,7 +278,7 @@ export function PullRequestsTab({
         if (!active) return;
         setPullRequests([]);
         setListLoading(false);
-        setListError(describePRError(error, "Pull requests could not be loaded."));
+        setListError(describePRError(error, catalogue.errors.titles.pullRequestsLoad));
       });
     return () => {
       active = false;
@@ -392,7 +309,7 @@ export function PullRequestsTab({
         if (!active) return;
         setDetail(null);
         setDetailLoading(false);
-        setDetailError(describePRError(error, "Pull request detail could not be loaded."));
+        setDetailError(describePRError(error, catalogue.errors.titles.pullRequestLoad));
       });
     return () => {
       active = false;
@@ -429,7 +346,7 @@ export function PullRequestsTab({
         if (!active) return;
         setDiff(null);
         setDiffLoading(false);
-        setDiffError(describePRError(error, "Changed files could not be loaded."));
+        setDiffError(describePRError(error, catalogue.errors.titles.pullRequestFilesLoad));
       });
     return () => {
       active = false;
@@ -485,7 +402,7 @@ export function PullRequestsTab({
       setListRefresh((value) => value + 1);
     } catch (error: unknown) {
       if (!isCurrent(capturedIdentity, capturedConnection.baseUrl)) return;
-      setCreateError(describePRError(error, "Pull request could not be created."));
+      setCreateError(describePRError(error, catalogue.errors.titles.pullRequestCreate));
     } finally {
       createSubmittingRef.current = false;
       if (isCurrent(capturedIdentity, capturedConnection.baseUrl)) setCreateBusy(false);
@@ -518,7 +435,7 @@ export function PullRequestsTab({
       setStatusMessage(`Opened ${response.filePath} in ${response.applicationName}.`);
     } catch (error: unknown) {
       if (!isCurrent(capturedIdentity, capturedBase)) return;
-      setCadError(describePRError(error, "FreeCAD could not open this file."));
+      setCadError(describePRError(error, catalogue.errors.titles.cadOpen));
     } finally {
       if (isCurrent(capturedIdentity, capturedBase)) setCadBusyPath(null);
     }
@@ -606,7 +523,7 @@ export function PullRequestsTab({
       await refreshDetailSilently({ ...context, number: prNumber }, review);
     } catch (error: unknown) {
       if (!isCurrent(context.identity, context.baseUrl)) return;
-      setActionError(describePRError(error, "Review could not be submitted."));
+      setActionError(describePRError(error, catalogue.errors.titles.review));
     } finally {
       finishMutation(context);
     }
@@ -633,7 +550,7 @@ export function PullRequestsTab({
       await refreshDetailSilently({ ...context, number: prNumber });
     } catch (error: unknown) {
       if (!isCurrent(context.identity, context.baseUrl)) return;
-      setActionError(describePRError(error, "Review could not be requested again."));
+      setActionError(describePRError(error, catalogue.errors.titles.reviewAgain));
     } finally {
       finishMutation(context);
     }
@@ -665,7 +582,7 @@ export function PullRequestsTab({
       setListRefresh((value) => value + 1);
     } catch (error: unknown) {
       if (!isCurrent(context.identity, context.baseUrl)) return;
-      const view = describePRError(error, "Pull request could not be merged.");
+      const view = describePRError(error, catalogue.errors.titles.pullRequestMerge);
       if (view.code === "merge_conflict") {
         const conflictEntries = extractMergeConflicts(error);
         if (conflictEntries.length > 0) {
@@ -736,7 +653,7 @@ export function PullRequestsTab({
           New pull request
         </Button>
       </div>
-      {listError && <ErrorMessage title={listError.code} message={listError.message} />}
+      {listError && <ErrorNote error={listError} />}
       {statusMessage && (
         <p className="workflow-status" role="status">
           {statusMessage}
@@ -785,7 +702,7 @@ export function PullRequestsTab({
                 Loading pull request...
               </p>
             )}
-            {detailError && <ErrorMessage title={detailError.code} message={detailError.message} />}
+            {detailError && <ErrorNote error={detailError} />}
             {selected && (
               <>
                 <div className="pr-summary">
@@ -809,13 +726,8 @@ export function PullRequestsTab({
                         <ul className="pr-blockers" aria-label="Mergeability checklist">
                           {mergeability.blockers.map((blocker, index) => (
                             <li key={`${blocker.code}:${index}`} data-blocker-code={blocker.code}>
-                              <span className="workflow-badge">{blocker.code}</span>
-                              <span>
-                                {blocker.message || mergeabilityLabel(blocker.code)}
-                                {blockerDetailSummary(blocker.details) && (
-                                  <span className="workflow-muted"> · {blockerDetailSummary(blocker.details)}</span>
-                                )}
-                              </span>
+                              {knownBlockerText(blocker) ??
+                                sentence(blocker.message || catalogue.blockers.noReason)}
                             </li>
                           ))}
                         </ul>
@@ -825,11 +737,11 @@ export function PullRequestsTab({
                     </>
                   )}
                 </section>
-                {selected.state !== "open" && actionError && <PRErrorPanel error={actionError} />}
+                {selected.state !== "open" && actionError && <ErrorNote error={actionError} />}
                 {selected.state === "open" && (
                   <section className="pr-actions" aria-label="Pull request review and merge">
                     <h3>Review and merge</h3>
-                    {actionError && <PRErrorPanel error={actionError} />}
+                    {actionError && <ErrorNote error={actionError} />}
                     <label className="workflow-field workflow-field-wide">
                       <span>Review comment</span>
                       <textarea
@@ -910,8 +822,8 @@ export function PullRequestsTab({
                       Loading changed files...
                     </p>
                   )}
-                  {diffError && <ErrorMessage title={diffError.code} message={diffError.message} />}
-                  {cadError && <ErrorMessage title={cadError.code} message={cadError.message} />}
+                  {diffError && <ErrorNote error={diffError} />}
+                  {cadError && <ErrorNote error={cadError} />}
                   {diff && files.length === 0 && (
                     <p className="workflow-muted">No changed files reported by PDM.</p>
                   )}
@@ -1001,12 +913,11 @@ export function PullRequestsTab({
               {conflicts.map((conflict) => (
                 <li key={`${conflict.path}:${conflict.kind}:${conflict.reason}`}>
                   <span className="workflow-mono">{conflict.path || "(branch)"}</span>
-                  <span className="workflow-badge">{conflict.kind}</span>
-                  <span className="workflow-muted">{conflict.reason}</span>
+                  <span className="workflow-muted">{conflictReasonText(conflict.reason)}</span>
                 </li>
               ))}
             </ul>
-            {conflictError && <PRErrorPanel error={conflictError} />}
+            {conflictError && <ErrorNote error={conflictError} />}
             <div className="pr-action-buttons">
               <Button
                 disabled={actionBusy || !online}
@@ -1089,7 +1000,7 @@ export function PullRequestsTab({
                 onChange={(event) => setBody(event.target.value)}
               />
             </label>
-            {createError && <ErrorMessage title={createError.code} message={createError.message} />}
+            {createError && <ErrorNote error={createError} />}
           </form>
         </Dialog>
       )}

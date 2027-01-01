@@ -130,7 +130,10 @@ impl fmt::Display for AuthError {
                 write!(f, "bootstrap tokens are not accepted for Studio sessions")
             }
             Self::NotAuthenticated => write!(f, "authentication is required"),
-            Self::InvalidSessionResponse => write!(f, "PDM session response is invalid"),
+            Self::InvalidSessionResponse => write!(
+                f,
+                "the server sent an answer to the sign-in that Studio does not understand"
+            ),
             Self::SessionExpired => write!(f, "session has expired"),
         }
     }

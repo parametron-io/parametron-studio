@@ -1790,7 +1790,7 @@ describe("App shell and PDM connection/auth boundary", () => {
       expect(screen.getByLabelText("FreeCAD executable")).toHaveValue("/usr/bin/freecad");
     });
     fireEvent.click(screen.getAllByRole("button", { name: "Browse..." })[1]);
-    expect(await screen.findByText("File picker unavailable")).toBeInTheDocument();
+    expect(await screen.findByText("File picker unavailable.")).toBeInTheDocument();
   });
 
   it("shows FreeCAD field errors and clears the saved FreeCAD path from Settings", async () => {

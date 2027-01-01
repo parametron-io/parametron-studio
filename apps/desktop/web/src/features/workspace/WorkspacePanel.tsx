@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { browseBranches, type BrowseBranch, type BrowseProject, type BrowseRepository } from "../../lib/browse";
 import { cadConfigGet, cadConfigSave, cadOpenWorkspaceFile } from "../../lib/cad";
 import { reportFrontendError } from "../../lib/diagnostics";
-import { errorMessageOf } from "../../lib/errors";
+import { errorMessageOf, errorViewOf, localError, type ErrorView } from "../../lib/errors";
 import type { AuthConnectionRequest } from "../../lib/ipc";
 import { errorCodeOf, reportNetworkError, reportSessionError } from "../../lib/requestStatus";
 import { connectionKey, type WorkingOnEntry } from "../../lib/studioState";
@@ -22,8 +22,8 @@ import {
   type WorkspaceMetadataIpc,
   type WorkspaceRepositoryLockIpc,
 } from "../../lib/workspace";
-import { EmptyState, ErrorMessage, catalogue } from "../../ui";
-import { CheckinDialog, type CheckinDialogError } from "../../shell/CheckinDialog";
+import { EmptyState, ErrorNote, catalogue } from "../../ui";
+import { CheckinDialog } from "../../shell/CheckinDialog";
 import { RepoCheckoutDialog } from "../../shell/RepoCheckoutDialog";
 import "./workspace.css";
 
@@ -31,103 +31,79 @@ const DEFAULT_WORKSPACE_ROOT = "~/Parametron";
 export const WORKSPACE_HEARTBEAT_INTERVAL_MS = 60_000;
 export const WORKSPACE_REFRESH_INTERVAL_MS = 1_000;
 
-interface WorkspaceErrorView {
-  code: string;
-  message: string;
-}
-
-function describeWorkspaceError(error: unknown, fallback: string): WorkspaceErrorView {
-  reportFrontendError("workspace", error);
-  reportNetworkError(error);
-  reportSessionError(error);
-  const code = typeof error === "object" && error !== null && "code" in error && typeof (error as { code?: unknown }).code === "string"
-    ? (error as { code: string }).code
-    : "unknown";
-  let message = errorMessageOf(error, fallback);
+function knownMessage(error: unknown): string | null {
+  const code = errorCodeOf(error);
   switch (code) {
     case "quota_exceeded":
     case "file_too_large":
-      message = limitMessageOf(error) ?? message;
-      break;
+      return limitMessageOf(error);
     case "lock_conflict":
-      message = catalogue.workspace.lockConflict;
-      break;
+      return catalogue.workspace.lockConflict;
     case "branch_exists":
-      message = catalogue.workspace.branchExists;
-      break;
+      return catalogue.workspace.branchExists;
     case "invalid_branch_name":
     case "invalid_branch_start":
-      message = message || catalogue.workspace.invalidBranch;
-      break;
+      return errorMessageOf(error, catalogue.workspace.invalidBranch);
     case "stale_base":
-      message = "The branch head moved since checkout. Refresh the workspace before checking in.";
-      break;
+      return "Someone else checked in on this branch. Refresh before you check in.";
     case "read_only_path":
-      message = "A modified path is read-only in this workspace and cannot be checked in.";
-      break;
+      return "A file that you changed is read-only here and cannot be checked in.";
     case "lock_expired":
-      message = "The lock lease expired. Renew or check out again before checking in.";
-      break;
+      return "Your lock ran out. Renew it or check out again, then check in.";
     case "lock_group_required":
-      message = "No active lock group exists in this workspace.";
-      break;
+      return "This repository is not checked out here now.";
     case "no_changes":
-      message = "No local changes were detected in this workspace.";
-      break;
+      return "You changed no file here.";
     case "invalid_message":
-      message = "Check-in message is invalid: use at most 4096 characters without control characters or Parametron-Intent lines.";
-      break;
+      return "The message is not valid. Use at most 4096 characters, and no line that starts with Parametron-Intent.";
     case "idempotency_conflict":
-      message = "The previous check-in attempt failed. Retry to recover automatically with a new attempt.";
-      break;
+      return "The last check-in did not finish. Try again.";
     case "request_hash_mismatch":
-      message = "A previous check-in attempt conflicts with these changes. Refresh the workspace and try again.";
-      break;
+      return "An earlier check-in does not fit these changes. Refresh and try again.";
     case "workspace_exists":
-      message = "This repository is already checked out in this folder.";
-      break;
+      return "This repository is already checked out in this folder.";
     case "workspace_not_found":
-      message = "No local workspace metadata was found for this repository.";
-      break;
+      return "This repository is not checked out in this folder.";
     case "forbidden":
-      message = "You do not have permission to perform this repository operation.";
-      break;
+      return "You do not have permission to do this.";
     case "unauthorized":
     case "authentication_required":
     case "session_expired":
-      message = "Your PDM session is not valid. Sign in again to continue.";
-      break;
+      return catalogue.errors.signInAgain;
     case "cad_application_not_configured":
-      message = "FreeCAD is not configured. Set the FreeCAD executable in Settings.";
-      break;
+      return "FreeCAD is not configured. Set the FreeCAD executable in Settings.";
     case "freecad_not_found":
-      message = "FreeCAD was not found at the configured path. Choose the FreeCAD executable again in Settings.";
-      break;
+      return "FreeCAD was not found at the configured path. Choose the FreeCAD executable again in Settings.";
     case "cad_application_not_found":
-      message = "The configured FreeCAD executable was not found. Check the FreeCAD location in Settings.";
-      break;
+      return "The configured FreeCAD executable was not found. Check the FreeCAD location in Settings.";
     case "cad_application_not_executable":
-      message = "The configured FreeCAD executable cannot be run. Check the FreeCAD location in Settings.";
-      break;
+      return "The configured FreeCAD executable cannot be run. Check the FreeCAD location in Settings.";
     case "workspace_file_not_checked_out":
-      message = "This file is not available in the local workspace and cannot be opened.";
-      break;
+      return "This file is not available in the local workspace and cannot be opened.";
     case "cad_config_invalid":
     case "invalid_cad_command":
     case "invalid_cad_argument":
-      message = "The CAD launch configuration is invalid.";
-      break;
+      return "The CAD settings are not valid.";
     case "cad_launch_failed":
-      message = "FreeCAD could not be opened.";
-      break;
+      return "FreeCAD could not be opened.";
     case "cad_config_io_failed":
     case "cad_config_home_unavailable":
-      message = "The Studio CAD configuration could not be read or saved.";
-      break;
+      return "The file with the CAD settings could not be read or written.";
     default:
-      break;
+      return null;
   }
-  return { code, message };
+}
+
+function describeWorkspaceError(error: unknown, title: string, fallback?: string): ErrorView {
+  reportFrontendError("workspace", error);
+  reportNetworkError(error);
+  reportSessionError(error);
+  return errorViewOf(
+    error,
+    limitTitleOf(errorCodeOf(error)) ?? title,
+    knownMessage(error),
+    fallback,
+  );
 }
 
 function formatExpiry(value: string | undefined): string {
@@ -181,13 +157,13 @@ export function WorkspacePanel({
   );
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [checkinOpen, setCheckinOpen] = useState(false);
-  const [checkinError, setCheckinError] = useState<CheckinDialogError | null>(null);
+  const [checkinError, setCheckinError] = useState<ErrorView | null>(null);
   const [branches, setBranches] = useState<BrowseBranch[]>([]);
   const [branchesLoading, setBranchesLoading] = useState(false);
   const [branchesError, setBranchesError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [error, setError] = useState<WorkspaceErrorView | null>(null);
+  const [error, setError] = useState<ErrorView | null>(null);
   const [keptFiles, setKeptFiles] = useState<WorkspaceKeptFileIpc[]>([]);
   const [cadBusyPath, setCadBusyPath] = useState<string | null>(null);
   const [cadSettingsOpen, setCadSettingsOpen] = useState(false);
@@ -311,7 +287,7 @@ export function WorkspacePanel({
         } catch (loadError: unknown) {
           if (!isCurrentScope(scope)) return;
           if (!refresh.outdated) {
-            setError(describeWorkspaceError(loadError, "Workspace metadata could not be loaded."));
+            setError(describeWorkspaceError(loadError, catalogue.errors.titles.workspaceLoad));
           }
         }
       } while (refresh.outdated);
@@ -502,6 +478,7 @@ export function WorkspacePanel({
       if (!isCurrent(capturedIdentity, capturedConnection.baseUrl)) return;
       reportNetworkError(branchError);
       reportSessionError(branchError);
+      reportFrontendError("workspace", branchError);
       setBranchesError(errorMessageOf(branchError, catalogue.workspace.branchesError));
     } finally {
       if (isCurrent(capturedIdentity, capturedConnection.baseUrl)) setBranchesLoading(false);
@@ -554,6 +531,7 @@ export function WorkspacePanel({
   };
 
   const runServerAction = async (
+    title: string,
     action: (
       capturedConnection: AuthConnectionRequest,
       capturedRoot: string,
@@ -575,7 +553,7 @@ export function WorkspacePanel({
         await showLostLock();
         return;
       }
-      setError(describeWorkspaceError(actionError, "Workspace operation failed."));
+      setError(describeWorkspaceError(actionError, title));
     } finally {
       if (isCurrent(capturedIdentity, capturedConnection.baseUrl)) setBusy(false);
     }
@@ -627,7 +605,8 @@ export function WorkspacePanel({
       setCheckinError(
         describeWorkspaceError(
           checkinFailure,
-          "Check-in failed. Local changes and your message were preserved.",
+          catalogue.errors.titles.checkin,
+          catalogue.errors.checkinKept,
         ),
       );
     } finally {
@@ -636,7 +615,7 @@ export function WorkspacePanel({
   };
 
   const handleHeartbeat = () =>
-    runServerAction(async (capturedConnection, capturedRoot, capturedIdentity) => {
+    runServerAction(catalogue.errors.titles.heartbeat, async (capturedConnection, capturedRoot, capturedIdentity) => {
       const response = await workspaceHeartbeat({ connection: capturedConnection, workspaceRoot: capturedRoot });
       if (!isCurrent(capturedIdentity, capturedConnection.baseUrl)) return;
       outdateRunningRefresh();
@@ -659,7 +638,7 @@ export function WorkspacePanel({
     });
 
   const handleRelease = () =>
-    runServerAction(async (capturedConnection, capturedRoot, capturedIdentity) => {
+    runServerAction(catalogue.errors.titles.release, async (capturedConnection, capturedRoot, capturedIdentity) => {
       const response = await workspaceReleaseLocks({ connection: capturedConnection, workspaceRoot: capturedRoot });
       if (!isCurrent(capturedIdentity, capturedConnection.baseUrl)) return;
       showSnapshot({ exists: true, metadata: response.metadata, changes: snapshot?.changes });
@@ -680,7 +659,7 @@ export function WorkspacePanel({
       });
       setStatusMessage(`Opened ${response.filePath} in ${response.applicationName} (pid ${response.pid}).`);
     } catch (openError: unknown) {
-      setError(describeWorkspaceError(openError, "CAD application could not be opened."));
+      setError(describeWorkspaceError(openError, catalogue.errors.titles.cadOpen));
     } finally {
       setCadBusyPath(null);
     }
@@ -698,7 +677,7 @@ export function WorkspacePanel({
       const config = await cadConfigGet();
       setCadConfigText(JSON.stringify(config, null, 2));
     } catch (configError: unknown) {
-      setError(describeWorkspaceError(configError, "CAD configuration could not be loaded."));
+      setError(describeWorkspaceError(configError, catalogue.errors.titles.cadSettingsLoad));
       setCadConfigText("");
     } finally {
       setCadConfigBusy(false);
@@ -716,9 +695,9 @@ export function WorkspacePanel({
       setStatusMessage("CAD launch configuration saved.");
     } catch (saveError: unknown) {
       if (saveError instanceof SyntaxError) {
-        setError({ code: "cad_config_invalid", message: "CAD launch configuration must be valid JSON." });
+        setError(localError(catalogue.errors.titles.cadSettingsSave, "The text is not valid JSON."));
       } else {
-        setError(describeWorkspaceError(saveError, "CAD configuration could not be saved."));
+        setError(describeWorkspaceError(saveError, catalogue.errors.titles.cadSettingsSave));
       }
     } finally {
       setCadConfigBusy(false);
@@ -837,7 +816,7 @@ export function WorkspacePanel({
       </section>
 
       {error && (
-        <ErrorMessage title={limitTitleOf(error.code) ?? error.code} message={error.message} />
+        <ErrorNote error={error} />
       )}
       {statusMessage && (
         <p className="workspace-status" role="status">

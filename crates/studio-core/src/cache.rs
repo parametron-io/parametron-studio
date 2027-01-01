@@ -81,30 +81,24 @@ impl fmt::Display for CacheError {
             Self::HomeUnavailable => {
                 f.write_str("home directory is unavailable for the Studio cache")
             }
-            Self::InvalidDigest(digest) => {
-                write!(f, "cache digest is not a lowercase SHA-256: {digest}")
+            Self::InvalidDigest(_) => f.write_str("the server sent a wrong checksum for a file"),
+            Self::SizeMismatch { .. } | Self::DigestMismatch { .. } => {
+                f.write_str("a file did not arrive as the server has it; try again")
             }
-            Self::SizeMismatch { expected, actual } => {
+            Self::CorruptEntry { .. } => {
+                f.write_str("a file in the local cache was damaged and was removed; try again")
+            }
+            Self::EntryNotFound { .. } => f.write_str("a file is missing in the local cache"),
+            Self::InvalidPinFile => {
+                f.write_str("the list of kept files in the local cache is damaged")
+            }
+            Self::Io { kind, .. } => {
                 write!(
                     f,
-                    "cache object size mismatch: expected {expected}, got {actual}"
+                    "a file in the local cache could not be read or written: {kind}"
                 )
             }
-            Self::DigestMismatch { expected, actual } => {
-                write!(
-                    f,
-                    "cache object checksum mismatch: expected {expected}, got {actual}"
-                )
-            }
-            Self::CorruptEntry { digest } => {
-                write!(f, "cached object is corrupt and was removed: {digest}")
-            }
-            Self::EntryNotFound { digest } => write!(f, "cached object is missing: {digest}"),
-            Self::InvalidPinFile => f.write_str("cache pin file is invalid"),
-            Self::Io { operation, kind } => {
-                write!(f, "cache I/O failed during {operation}: {kind}")
-            }
-            Self::Download(error) => write!(f, "cache download failed: {error}"),
+            Self::Download(error) => write!(f, "{error}"),
         }
     }
 }

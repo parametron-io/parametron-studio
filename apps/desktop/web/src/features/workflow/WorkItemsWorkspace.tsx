@@ -10,7 +10,8 @@ import {
 } from "../../lib/browse";
 import { reportFrontendError } from "../../lib/diagnostics";
 import { limitMessageOf, limitTitleOf } from "../../lib/limits";
-import { reportNetworkError, reportSessionError } from "../../lib/requestStatus";
+import { errorViewOf, localError, sentence, type ErrorView } from "../../lib/errors";
+import { detailsOf, errorCodeOf, reportNetworkError, reportSessionError } from "../../lib/requestStatus";
 import type { AuthConnectionRequest } from "../../lib/ipc";
 import {
   attachmentDelete,
@@ -26,6 +27,8 @@ import {
   type AttachmentDownloadResponse,
   type WorkItemIpc,
 } from "../../lib/workflow";
+import { ErrorNote, catalogue } from "../../ui";
+import { knownBlockerText } from "./blockerText";
 import { PullRequestsTab } from "./PullRequestsTab";
 import "./work-items.css";
 
@@ -49,15 +52,12 @@ const ATTACHMENT_CONTENT_TYPES = [
   "image/gif",
 ];
 
-interface WorkflowErrorView {
-  code: string;
-  message: string;
-  details?: unknown;
+interface WorkflowErrorView extends ErrorView {
+  fields?: FieldDiagnostic[];
 }
 
 interface FieldDiagnostic {
   field: string;
-  code: string;
   message: string;
 }
 
@@ -68,171 +68,122 @@ function parsePaths(raw: string): string[] {
     .filter(Boolean);
 }
 
-function describeWorkflowError(error: unknown, fallback: string): WorkflowErrorView {
-  reportFrontendError("workflow", error);
-  reportNetworkError(error);
-  reportSessionError(error);
-  let code = "unknown";
-  let message = error instanceof Error ? error.message : fallback;
-  let details: unknown;
-  if (typeof error === "object" && error !== null) {
-    const candidate = error as { code?: unknown; message?: unknown; details?: unknown };
-    if (typeof candidate.code === "string") {
-      code = candidate.code;
-    }
-    if (typeof candidate.message === "string") {
-      message = candidate.message;
-    }
-    details = candidate.details;
-  } else if (typeof error === "string") {
-    try {
-      const parsed = JSON.parse(error) as {
-        code?: unknown;
-        message?: unknown;
-        details?: unknown;
-      };
-      if (typeof parsed.code === "string") {
-        code = parsed.code;
-      }
-      if (typeof parsed.message === "string") {
-        message = parsed.message;
-      }
-      details = parsed.details;
-    } catch {
-      message = error;
-    }
-  }
+/** The fields that the server did not accept. */
+function fieldsOf(error: unknown): FieldDiagnostic[] {
+  const { diagnostics } = detailsOf(error);
+  return Array.isArray(diagnostics)
+    ? diagnostics
+        .filter(
+          (item): item is FieldDiagnostic =>
+            typeof item === "object" &&
+            item !== null &&
+            typeof (item as FieldDiagnostic).field === "string" &&
+            typeof (item as FieldDiagnostic).message === "string",
+        )
+        .map(({ field, message }) => ({ field, message }))
+    : [];
+}
+
+/** The name in the form. Typed fields have the name that the person typed. */
+const FIELD_NAMES: Record<string, string> = {
+  issueType: "Issue type",
+  title: "Title",
+  body: "Body",
+  labels: "Labels",
+};
+
+function knownMessage(error: unknown): string | null {
+  const code = errorCodeOf(error);
   switch (code) {
     case "unauthorized":
     case "authentication_required":
     case "session_expired":
-      message = "Your PDM session is not valid. Sign in again to continue.";
-      break;
+      return catalogue.errors.signInAgain;
     case "forbidden":
-      message = "You do not have permission to perform this workflow operation.";
-      break;
+      return "You do not have permission to do this.";
     case "invalid_work_item_fields":
-      message = "Typed WorkItem fields are invalid. Review the field diagnostics.";
-      break;
+      return fieldsOf(error).length > 0 ? "Some fields are not right. Check the ones below." : null;
     case "quota_exceeded":
-      message =
-        (details ? limitMessageOf(error) : null) ??
-        "Project storage quota is exceeded; attachment upload was not started.";
-      break;
+      return limitMessageOf(error);
     case "attachment_too_large":
-      message = "Attachment exceeds the maximum 25 MiB PDM limit.";
-      break;
+      return "The file is too large. An attachment can have at most 25 MiB.";
     case "invalid_attachment_path":
-      message = "Attachment path or extension is not allowed by PDM.";
-      break;
+      return "This path or file ending is not allowed for an attachment.";
     case "invalid_attachment_type":
-      message = "Attachment content type is not allowed by PDM.";
-      break;
+      return "This content type is not allowed for an attachment.";
     case "invalid_attachment_size":
-      message = "Attachment must be a non-empty file within the allowed size.";
-      break;
+      return "The file is empty or too large.";
     case "invalid_local_path":
-      message = "Enter an absolute local file path (or a ~/ path).";
-      break;
+      return "Enter an absolute local file path (or a ~/ path).";
     case "merge_conflict":
-      message = "Pull request has merge conflicts. Choose an explicit resolution source or target.";
-      break;
+      return "The pull request has merge conflicts. Choose which version stays.";
     case "approval_required":
-      message = "Config repository pull request requires an approved review before release.";
-      break;
+      return "The pull request needs an approved review first.";
     case "workflow_guard_failed":
+      return knownBlockerText({ code, details: detailsOf(error) });
     case "workflow_transition_not_allowed":
     case "workflow_action_failed":
-      message = "PDM workflow guard blocked this operation. Review the policy diagnostics.";
-      break;
+      return catalogue.errors.notAllowedByRules;
     case "invalid_work_item_state":
-      message = "The WorkItem or pull request is not in a valid state for this operation.";
-      break;
+      return "This is not possible in the present state of the issue or pull request.";
     case "invalid_review":
-      message = "Review status or commit is not valid for this pull request.";
-      break;
+      return "The review does not fit this pull request.";
     case "invalid_commit":
-      message = "commit_sha must be a full commit on the source branch history.";
-      break;
+      return "The review is for a commit that is not on the source branch.";
     case "invalid_resolution":
-      message = "Resolution must be source or target.";
-      break;
+      return "Choose whether the source or target version stays.";
     case "attachment_exists":
-      message = "An attachment already exists at this path; delete it before replacing.";
-      break;
+      return "An attachment already exists at this path; delete it before replacing.";
     case "attachment_object_missing":
-      message = "Attachment object has not been uploaded; retry the upload.";
-      break;
+      return "The file did not reach the server. Upload it again.";
     case "object_conflict":
-      message = "Existing object size conflicts with this attachment.";
-      break;
+      return "The server already has this file with another size.";
     case "work_item_not_found":
     case "attachment_not_found":
-      message = "The requested WorkItem or attachment was not found.";
-      break;
+      return "The issue or attachment was not found.";
     default:
-      break;
+      return null;
   }
-  return details === undefined ? { code, message } : { code, message, details };
 }
 
-function fieldDiagnostics(error: WorkflowErrorView | null): FieldDiagnostic[] {
-  if (!error || typeof error.details !== "object" || error.details === null) {
-    return [];
-  }
-  const diagnostics = (error.details as { diagnostics?: unknown }).diagnostics;
-  if (!Array.isArray(diagnostics)) {
-    return [];
-  }
-  return diagnostics
-    .filter(
-      (item): item is FieldDiagnostic =>
-        typeof item === "object" &&
-        item !== null &&
-        typeof (item as FieldDiagnostic).field === "string" &&
-        typeof (item as FieldDiagnostic).code === "string" &&
-        typeof (item as FieldDiagnostic).message === "string",
-    )
-    .map((item) => ({ field: item.field, code: item.code, message: item.message }));
+function describeWorkflowError(error: unknown, title: string): WorkflowErrorView {
+  reportFrontendError("workflow", error);
+  reportNetworkError(error);
+  reportSessionError(error);
+  return {
+    ...errorViewOf(error, limitTitleOf(errorCodeOf(error)) ?? title, knownMessage(error)),
+    fields: fieldsOf(error),
+  };
 }
 
 function formatFieldValue(value: unknown): string {
-  if (typeof value === "string") {
-    return value;
-  }
   if (value === null || value === undefined) {
     return "—";
   }
-  return typeof value === "object" ? JSON.stringify(value) : String(value);
+  if (Array.isArray(value)) {
+    return value.map(formatFieldValue).join(", ");
+  }
+  return typeof value === "object"
+    ? Object.entries(value)
+        .map(([key, item]) => `${key}: ${formatFieldValue(item)}`)
+        .join(", ")
+    : String(value);
 }
 
 function ErrorPanel({ error }: { error: WorkflowErrorView }) {
-  const diagnostics = fieldDiagnostics(error);
-  const hasDetails = error.details !== undefined && error.details !== null;
-  const limitTitle = limitTitleOf(error.code);
-  // The message about a limit already has the numbers.
-  const showGenericDetails = hasDetails && diagnostics.length === 0 && limitTitle === null;
   return (
-    <div className="workflow-error" role="alert">
-      <strong>{limitTitle ?? error.code}</strong>
-      <span>{error.message}</span>
-      {diagnostics.length > 0 && (
-        <ul className="workflow-diagnostics" aria-label="Field diagnostics">
-          {diagnostics.map((diagnostic) => (
-            <li key={`${diagnostic.field}:${diagnostic.code}:${diagnostic.message}`}>
-              <span className="workflow-diagnostic-field">{diagnostic.field}</span>
-              <span className="workflow-badge">{diagnostic.code}</span>
-              <span>{diagnostic.message}</span>
+    <ErrorNote error={error}>
+      {error.fields && error.fields.length > 0 && (
+        <ul className="workflow-diagnostics" aria-label="Fields to check">
+          {error.fields.map(({ field, message }) => (
+            <li key={`${field}:${message}`}>
+              <span className="workflow-diagnostic-field">{FIELD_NAMES[field] ?? field}:</span>{" "}
+              {sentence(message)}
             </li>
           ))}
         </ul>
       )}
-      {showGenericDetails && (
-        <pre className="workflow-details" aria-label="Workflow error details">
-          {JSON.stringify(error.details, null, 2)}
-        </pre>
-      )}
-    </div>
+    </ErrorNote>
   );
 }
 
@@ -406,7 +357,7 @@ export function WorkItemsWorkspace({
         setItems([]);
         setItemsTotal(0);
         setItemsLoading(false);
-        setItemsError(describeWorkflowError(error, "Work items could not be loaded."));
+        setItemsError(describeWorkflowError(error, catalogue.errors.titles.workItemsLoad));
       });
     return () => {
       active = false;
@@ -451,7 +402,7 @@ export function WorkItemsWorkspace({
         }
         setDetail(null);
         setDetailLoading(false);
-        setDetailError(describeWorkflowError(error, "Work item detail could not be loaded."));
+        setDetailError(describeWorkflowError(error, catalogue.errors.titles.workItemLoad));
       });
     return () => {
       active = false;
@@ -459,14 +410,14 @@ export function WorkItemsWorkspace({
   }, [authenticated, connection, selectedRepository, tab, selectedNumber]);
 
 
-  const runAction = async (action: () => Promise<void>) => {
+  const runAction = async (title: string, action: () => Promise<void>) => {
     setBusy(true);
     setActionError(null);
     setStatusMessage(null);
     try {
       await action();
     } catch (error: unknown) {
-      setActionError(describeWorkflowError(error, "Workflow operation failed."));
+      setActionError(describeWorkflowError(error, title));
     } finally {
       setBusy(false);
     }
@@ -494,19 +445,16 @@ export function WorkItemsWorkspace({
   };
 
   const submitCreate = () =>
-    runAction(async () => {
+    runAction(catalogue.errors.titles.issueCreate, async () => {
       if (!selectedRepository || !createTitle.trim()) {
-        setActionError({ code: "invalid_request", message: "Title is required to create an issue." });
+        setActionError(localError(catalogue.errors.titles.issueCreate, "Enter a title."));
         return;
       }
       let fields: unknown;
       try {
         fields = parseFieldsJson(createFields);
       } catch {
-        setActionError({
-          code: "invalid_work_item_fields",
-          message: "fields must be valid JSON.",
-        });
+        setActionError(localError(catalogue.errors.titles.issueCreate, "Typed fields: the text is not valid JSON."));
         return;
       }
       const created = await workItemCreate({
@@ -540,7 +488,7 @@ export function WorkItemsWorkspace({
     });
 
   const submitComment = () =>
-    runAction(async () => {
+    runAction(catalogue.errors.titles.commentAdd, async () => {
       if (!selectedRepository || !detail) {
         return;
       }
@@ -558,13 +506,13 @@ export function WorkItemsWorkspace({
     });
 
   const submitRelation = () =>
-    runAction(async () => {
+    runAction(catalogue.errors.titles.relationAdd, async () => {
       if (!selectedRepository || !detail) {
         return;
       }
       const target = Number.parseInt(relationTarget, 10);
       if (!Number.isFinite(target) || target <= 0) {
-        setActionError({ code: "invalid_relation", message: "Enter a valid target number." });
+        setActionError(localError(catalogue.errors.titles.relationAdd, "Enter a valid target number."));
         return;
       }
       await workItemRelationAdd({
@@ -580,7 +528,7 @@ export function WorkItemsWorkspace({
     });
 
   const submitRemoveRelation = (type: string, targetNumber: number) =>
-    runAction(async () => {
+    runAction(catalogue.errors.titles.relationRemove, async () => {
       if (!selectedRepository || !detail) {
         return;
       }
@@ -596,7 +544,7 @@ export function WorkItemsWorkspace({
     });
 
   const submitLinkedPaths = () =>
-    runAction(async () => {
+    runAction(catalogue.errors.titles.linkedPathsSave, async () => {
       if (!selectedRepository || !detail) {
         return;
       }
@@ -612,7 +560,7 @@ export function WorkItemsWorkspace({
     });
 
   const submitAttachmentUpload = () =>
-    runAction(async () => {
+    runAction(catalogue.errors.titles.attachmentUpload, async () => {
       if (!selectedRepository || !detail) {
         return;
       }
@@ -635,7 +583,7 @@ export function WorkItemsWorkspace({
     });
 
   const loadAttachmentDownload = (attachmentId: number) =>
-    runAction(async () => {
+    runAction(catalogue.errors.titles.attachmentDownload, async () => {
       if (!selectedRepository || !detail) {
         return;
       }
@@ -652,7 +600,7 @@ export function WorkItemsWorkspace({
     });
 
   const deleteAttachment = (attachmentId: number) =>
-    runAction(async () => {
+    runAction(catalogue.errors.titles.attachmentDelete, async () => {
       if (!selectedRepository || !detail) {
         return;
       }

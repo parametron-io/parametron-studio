@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 
 import { cadConfigGet, configuredFreecadPath } from "../lib/cad";
-import { errorMessageOf } from "../lib/errors";
+import { reportFrontendError } from "../lib/diagnostics";
+import { errorMessageOf, sentence } from "../lib/errors";
 import { errorCodeOf } from "../lib/requestStatus";
 import { pickDirectory, pickFile, settingsDiscoverFreecad } from "../lib/settings";
 import { Button, Input, catalogue } from "../ui";
@@ -65,12 +66,6 @@ async function lookUp(
   }
   const found = managed ? "" : await application.find().catch(() => "");
   return found ? { path: found, source: "found" } : NOTHING_FOUND;
-}
-
-/** Core messages start in lower case and have no full stop. */
-function sentence(message: string): string {
-  const full = message.charAt(0).toUpperCase() + message.slice(1);
-  return /[.!?]$/.test(full) ? full : `${full}.`;
 }
 
 function problemsOf(error: unknown): Problems {
@@ -146,6 +141,7 @@ export function ThisComputerScreen({
         setProblems({});
       }
     } catch (error: unknown) {
+      reportFrontendError("this-computer", error);
       setProblems({ other: sentence(errorMessageOf(error, catalogue.setup.genericError)) });
     }
   };
@@ -158,6 +154,7 @@ export function ThisComputerScreen({
         setProblems({});
       }
     } catch (error: unknown) {
+      reportFrontendError("this-computer", error);
       setProblems({ other: sentence(errorMessageOf(error, catalogue.setup.genericError)) });
     }
   };
@@ -181,6 +178,7 @@ export function ThisComputerScreen({
       const isNew = source === "found" || source === "chosen";
       await onSave(isNew ? { workspaceFolder, freecadPath: path } : { workspaceFolder });
     } catch (error: unknown) {
+      reportFrontendError("this-computer", error);
       failed = problemsOf(error);
     }
     busyRef.current = false;

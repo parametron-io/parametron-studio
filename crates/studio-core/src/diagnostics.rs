@@ -49,8 +49,8 @@ impl DiagnosticsError {
 impl fmt::Display for DiagnosticsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Io { operation, kind } => {
-                write!(f, "diagnostics I/O failed during {operation}: {kind}")
+            Self::Io { kind, .. } => {
+                write!(f, "the diagnostics file could not be written: {kind}")
             }
             Self::InvalidDestination => f.write_str("diagnostics destination path is invalid"),
             Self::HomeUnavailable => {

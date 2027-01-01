@@ -24,7 +24,8 @@ import {
   type BrowseTreeResponse,
 } from "../../lib/browse";
 import { reportFrontendError } from "../../lib/diagnostics";
-import { reportNetworkError, reportSessionError } from "../../lib/requestStatus";
+import { errorViewOf, type ErrorView } from "../../lib/errors";
+import { errorCodeOf, reportNetworkError, reportSessionError } from "../../lib/requestStatus";
 import type { AuthConnectionRequest } from "../../lib/ipc";
 import {
   connectionKey,
@@ -33,16 +34,11 @@ import {
   type BrowserMode,
   type BrowserSelection,
 } from "../../lib/studioState";
-import { EmptyState, catalogue } from "../../ui";
+import { EmptyState, ErrorNote, catalogue } from "../../ui";
 import "./browser.css";
 
 const TREE_PAGE_SIZE = 100;
 const COMMIT_PAGE_SIZE = 50;
-
-interface BrowserErrorView {
-  code: string;
-  message: string;
-}
 
 const DEFAULT_SELECTION: BrowserSelection = {
   mode: "files",
@@ -67,61 +63,35 @@ function loadSelection(key: string): BrowserSelection {
   };
 }
 
-function describeError(error: unknown, fallback: string): BrowserErrorView {
-  reportFrontendError("browse", error);
-  reportNetworkError(error);
-  reportSessionError(error);
-  let rawCode = "unknown";
-  let rawMessage = error instanceof Error ? error.message : fallback;
-  if (typeof error === "object" && error !== null) {
-    const candidate = error as { code?: unknown; message?: unknown };
-    if (typeof candidate.code === "string") {
-      rawCode = candidate.code;
-    }
-    if (typeof candidate.message === "string") {
-      rawMessage = candidate.message;
-    }
-  } else if (typeof error === "string") {
-    try {
-      const parsed = JSON.parse(error) as { code?: unknown; message?: unknown };
-      if (typeof parsed.code === "string") {
-        rawCode = parsed.code;
-      }
-      if (typeof parsed.message === "string") {
-        rawMessage = parsed.message;
-      }
-    } catch {
-      rawMessage = error;
-    }
-  }
-  let message = rawMessage || fallback;
-  switch (rawCode) {
+function knownMessage(code: string): string | null {
+  switch (code) {
     case "unauthorized":
     case "authentication_required":
     case "session_expired":
-      message = "Your PDM session is not valid. Sign in again to continue.";
-      break;
+      return catalogue.errors.signInAgain;
     case "forbidden":
-      message = "You do not have permission to view this repository resource.";
-      break;
+      return "You do not have permission to see this.";
     case "not_found":
     case "repository_not_found":
     case "project_not_found":
     case "file_not_found":
     case "commit_not_found":
     case "branch_not_found":
-      message = "The requested repository resource was not found.";
-      break;
+      return "It was not found on the server.";
     case "invalid_path":
-      message = "The repository path is invalid.";
-      break;
+      return "The path is not valid.";
     case "cache_unavailable":
-      message = "The local content cache is unavailable.";
-      break;
+      return "The local cache of Studio cannot be used.";
     default:
-      break;
+      return null;
   }
-  return { code: rawCode, message };
+}
+
+function describeError(error: unknown, title: string): ErrorView {
+  reportFrontendError("browse", error);
+  reportNetworkError(error);
+  reportSessionError(error);
+  return errorViewOf(error, title, knownMessage(errorCodeOf(error)));
 }
 
 function formatBytes(bytes: number): string {
@@ -142,15 +112,6 @@ function parentPath(path: string): string {
   const parts = path.split("/").filter(Boolean);
   parts.pop();
   return parts.join("/");
-}
-
-function ErrorAlert({ error }: { error: BrowserErrorView }) {
-  return (
-    <div className="browser-error" role="alert">
-      <strong>{error.code}</strong>
-      <span>{error.message}</span>
-    </div>
-  );
 }
 
 export interface BrowserWorkspaceProps {
@@ -190,33 +151,33 @@ export function BrowserWorkspace({
 
   const [projects, setProjects] = useState<BrowseProject[]>([]);
   const [projectsLoading, setProjectsLoading] = useState(false);
-  const [projectsError, setProjectsError] = useState<BrowserErrorView | null>(null);
+  const [projectsError, setProjectsError] = useState<ErrorView | null>(null);
 
   const [repositories, setRepositories] = useState<BrowseRepository[]>([]);
   const [repositoriesLoading, setRepositoriesLoading] = useState(false);
-  const [repositoriesError, setRepositoriesError] = useState<BrowserErrorView | null>(null);
+  const [repositoriesError, setRepositoriesError] = useState<ErrorView | null>(null);
 
   const [tree, setTree] = useState<BrowseTreeResponse | null>(null);
   const [treeLoading, setTreeLoading] = useState(false);
-  const [treeError, setTreeError] = useState<BrowserErrorView | null>(null);
+  const [treeError, setTreeError] = useState<ErrorView | null>(null);
   const [treeOffset, setTreeOffset] = useState(0);
 
   const [fileMetadata, setFileMetadata] = useState<BrowseFileMetadata | null>(null);
   const [fileMetadataLoading, setFileMetadataLoading] = useState(false);
-  const [fileMetadataError, setFileMetadataError] = useState<BrowserErrorView | null>(null);
+  const [fileMetadataError, setFileMetadataError] = useState<ErrorView | null>(null);
   const [fileContent, setFileContent] = useState<BrowseFileContentResponse | null>(null);
   const [fileContentLoading, setFileContentLoading] = useState(false);
-  const [fileContentError, setFileContentError] = useState<BrowserErrorView | null>(null);
+  const [fileContentError, setFileContentError] = useState<ErrorView | null>(null);
 
   const [commitList, setCommitList] = useState<BrowseCommitListResponse | null>(null);
   const [commitsLoading, setCommitsLoading] = useState(false);
-  const [commitsError, setCommitsError] = useState<BrowserErrorView | null>(null);
+  const [commitsError, setCommitsError] = useState<ErrorView | null>(null);
   const [commitOffset, setCommitOffset] = useState(0);
   const [commitDetail, setCommitDetail] = useState<BrowseCommit | null>(null);
   const [commitChanges, setCommitChanges] = useState<BrowseCommitChangesResponse | null>(null);
   const [commitDiff, setCommitDiff] = useState<BrowseDiffResponse | null>(null);
   const [commitDetailLoading, setCommitDetailLoading] = useState(false);
-  const [commitDetailError, setCommitDetailError] = useState<BrowserErrorView | null>(null);
+  const [commitDetailError, setCommitDetailError] = useState<ErrorView | null>(null);
 
   useEffect(() => {
     // Without a signed-in user the selection belongs to nobody.
@@ -290,7 +251,7 @@ export function BrowserWorkspace({
         }
         setProjects([]);
         setProjectsLoading(false);
-        setProjectsError(describeError(error, "Projects could not be loaded."));
+        setProjectsError(describeError(error, catalogue.errors.titles.projectsLoad));
       });
     return () => {
       active = false;
@@ -362,7 +323,7 @@ export function BrowserWorkspace({
         }
         setRepositories([]);
         setRepositoriesLoading(false);
-        setRepositoriesError(describeError(error, "Repositories could not be loaded."));
+        setRepositoriesError(describeError(error, catalogue.errors.titles.repositoriesLoad));
       });
     return () => {
       active = false;
@@ -401,7 +362,7 @@ export function BrowserWorkspace({
         }
         setTree(null);
         setTreeLoading(false);
-        setTreeError(describeError(error, "Repository tree could not be loaded."));
+        setTreeError(describeError(error, catalogue.errors.titles.treeLoad));
       });
     return () => {
       active = false;
@@ -441,7 +402,7 @@ export function BrowserWorkspace({
         }
         setFileMetadata(null);
         setFileMetadataLoading(false);
-        setFileMetadataError(describeError(error, "File metadata could not be loaded."));
+        setFileMetadataError(describeError(error, catalogue.errors.titles.fileInfoLoad));
       });
     return () => {
       active = false;
@@ -493,7 +454,7 @@ export function BrowserWorkspace({
         }
         setCommitList(null);
         setCommitsLoading(false);
-        setCommitsError(describeError(error, "Commit history could not be loaded."));
+        setCommitsError(describeError(error, catalogue.errors.titles.historyLoad));
       });
     return () => {
       active = false;
@@ -555,7 +516,7 @@ export function BrowserWorkspace({
         setCommitChanges(null);
         setCommitDiff(null);
         setCommitDetailLoading(false);
-        setCommitDetailError(describeError(error, "Commit details could not be loaded."));
+        setCommitDetailError(describeError(error, catalogue.errors.titles.commitLoad));
       });
     return () => {
       active = false;
@@ -618,7 +579,7 @@ export function BrowserWorkspace({
       setFileContent(content);
     } catch (error: unknown) {
       setFileContent(null);
-      setFileContentError(describeError(error, "File content could not be loaded."));
+      setFileContentError(describeError(error, catalogue.errors.titles.fileLoad));
     } finally {
       setFileContentLoading(false);
     }
@@ -721,8 +682,8 @@ export function BrowserWorkspace({
         </div>
       ) : (
         <>
-          {projectsError && <ErrorAlert error={projectsError} />}
-          {repositoriesError && <ErrorAlert error={repositoriesError} />}
+          {projectsError && <ErrorNote error={projectsError} />}
+          {repositoriesError && <ErrorNote error={repositoriesError} />}
           {projectsLoading && (
             <p className="browser-status" role="status">
               Loading projects...
@@ -770,7 +731,7 @@ export function BrowserWorkspace({
                     Loading repository tree...
                   </p>
                 )}
-                {treeError && <ErrorAlert error={treeError} />}
+                {treeError && <ErrorNote error={treeError} />}
                 {!treeLoading && !treeError && tree && isEmptyRepository && (
                   <EmptyState
                     title={catalogue.project.noCommitsTitle}
@@ -834,7 +795,7 @@ export function BrowserWorkspace({
                     Loading file metadata...
                   </p>
                 )}
-                {fileMetadataError && <ErrorAlert error={fileMetadataError} />}
+                {fileMetadataError && <ErrorNote error={fileMetadataError} />}
                 {fileMetadata && (
                   <>
                     <dl className="browser-details">
@@ -868,7 +829,7 @@ export function BrowserWorkspace({
                         Downloading and verifying file...
                       </p>
                     )}
-                    {fileContentError && <ErrorAlert error={fileContentError} />}
+                    {fileContentError && <ErrorNote error={fileContentError} />}
                     {fileContent && (
                       <div className="browser-file-content">
                         <p className="browser-cache-status" role="status">
@@ -920,7 +881,7 @@ export function BrowserWorkspace({
                     Loading commit history...
                   </p>
                 )}
-                {commitsError && <ErrorAlert error={commitsError} />}
+                {commitsError && <ErrorNote error={commitsError} />}
                 {!commitsLoading && !commitsError && commitList && (
                   <>
                     <VirtualList
@@ -984,7 +945,7 @@ export function BrowserWorkspace({
                     Loading commit details...
                   </p>
                 )}
-                {commitDetailError && <ErrorAlert error={commitDetailError} />}
+                {commitDetailError && <ErrorNote error={commitDetailError} />}
                 {commitDetail && (
                   <>
                     <dl className="browser-details">

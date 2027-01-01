@@ -1,57 +1,33 @@
+import { catalogue } from "../ui/catalogue";
 import { reportFrontendError } from "./diagnostics";
-import { reportNetworkError } from "./requestStatus";
+import { errorViewOf, type ErrorView } from "./errors";
+import { errorCodeOf, reportNetworkError } from "./requestStatus";
 
-export interface NotificationErrorView {
-  code: string;
-  message: string;
-}
-
-export function describeNotificationError(error: unknown, fallback: string): NotificationErrorView {
-  reportFrontendError("notifications", error);
-  reportNetworkError(error);
-  let code = "unknown";
-  let message = error instanceof Error ? error.message : fallback;
-  if (typeof error === "object" && error !== null) {
-    const candidate = error as { code?: unknown; message?: unknown };
-    if (typeof candidate.code === "string") {
-      code = candidate.code;
-    }
-    if (typeof candidate.message === "string") {
-      message = candidate.message;
-    }
-  } else if (typeof error === "string") {
-    try {
-      const parsed = JSON.parse(error) as { code?: unknown; message?: unknown };
-      if (typeof parsed.code === "string") {
-        code = parsed.code;
-      }
-      if (typeof parsed.message === "string") {
-        message = parsed.message;
-      }
-    } catch {
-      message = error;
-    }
-  }
+function knownMessage(code: string): string | null {
   switch (code) {
     case "unauthorized":
     case "authentication_required":
     case "session_expired":
-      message = "Your PDM session is not valid. Sign in again to resume notifications.";
-      break;
+      return "Your PDM session is not valid. Sign in again to get notifications.";
     case "forbidden":
-      message = "You do not have permission to read notifications for this account.";
-      break;
+      return "You do not have permission to read the notifications of this account.";
     case "invalid_request":
-      message = "The notification filter or read request is not valid.";
-      break;
+      return "The server did not accept the filter or the request.";
     case "stream_closed":
     case "transport_connect_failed":
     case "transport_timeout":
     case "transport_error":
-      message = "The live notification stream is offline; Studio is reconnecting.";
-      break;
+      return "The connection to the server broke. Studio is connecting again.";
     default:
-      break;
+      return null;
   }
-  return { code, message };
+}
+
+export function describeNotificationError(
+  error: unknown,
+  title: string = catalogue.errors.titles.notificationStream,
+): ErrorView {
+  reportFrontendError("notifications", error);
+  reportNetworkError(error);
+  return errorViewOf(error, title, knownMessage(errorCodeOf(error)));
 }

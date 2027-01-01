@@ -115,24 +115,6 @@
   color: var(--bad);
 }
 
-.notifications-error {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  padding: 0.8rem 0.95rem;
-  border: 1px solid color-mix(in srgb, var(--bad) 40%, transparent);
-  border-radius: 0.7rem;
-  background: color-mix(in srgb, var(--bad) 16%, transparent);
-  color: var(--bad);
-  font-size: 0.82rem;
-}
-
-.notifications-error strong {
-  color: var(--bad);
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
-}
-
 .notifications-list {
   margin: 0;
   padding: 0;
