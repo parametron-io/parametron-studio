@@ -32,6 +32,8 @@ const PATH_SEGMENT_ENCODE_SET: &AsciiSet = &NON_ALPHANUMERIC
 const RUNNERS_PATH: &str = "/api/v1/runners";
 const ADMIN_SERVER_PATH: &str = "/api/v1/admin/server";
 const ADMIN_USERS_PATH: &str = "/api/v1/admin/users";
+const ADMIN_SETTINGS_PATH: &str = "/api/v1/admin/settings";
+const ADMIN_LOGO_PATH: &str = "/api/v1/admin/settings/logo";
 
 /// The server answers a test within 30 seconds. The rest is for a slow network.
 const ADMIN_TEST_LIMIT: Duration = Duration::from_secs(60);
@@ -2022,7 +2024,54 @@ impl PdmClient {
     }
 
     pub async fn admin_settings(&self) -> Result<AdminSettings, PdmError> {
-        self.get_json("/api/v1/admin/settings").await
+        self.get_json(ADMIN_SETTINGS_PATH).await
+    }
+
+    pub async fn admin_server_settings(&self) -> Result<AdminServerSettings, PdmError> {
+        self.get_json(ADMIN_SETTINGS_PATH).await
+    }
+
+    pub async fn save_admin_settings(
+        &self,
+        request: &SaveAdminSettingsRequest,
+    ) -> Result<AdminServerSettings, PdmError> {
+        self.put_json(ADMIN_SETTINGS_PATH, request).await
+    }
+
+    pub async fn save_admin_logo(
+        &self,
+        request: &SaveAdminLogoRequest,
+    ) -> Result<AdminServerSettings, PdmError> {
+        self.put_json(ADMIN_LOGO_PATH, request).await
+    }
+
+    pub async fn delete_admin_logo(
+        &self,
+        revision: Option<&str>,
+    ) -> Result<AdminServerSettings, PdmError> {
+        let query: Vec<(&str, String)> = revision
+            .map(|revision| ("revision", revision.to_string()))
+            .into_iter()
+            .collect();
+        self.send_json(
+            Method::DELETE,
+            ADMIN_LOGO_PATH,
+            &query,
+            None::<&()>,
+            RequestAuth::Bearer,
+            false,
+        )
+        .await
+    }
+
+    /// What was changed on the server itself, newest first.
+    pub async fn admin_server_activity(&self, limit: u32) -> Result<AdminActivity, PdmError> {
+        let limit = limit.to_string();
+        self.get_json_query(
+            "/api/v1/admin/activity",
+            &[("group", "server"), ("limit", &limit)],
+        )
+        .await
     }
 
     /// Sent once. The server answers after the email, which can take long, and

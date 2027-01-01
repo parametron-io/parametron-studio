@@ -6,6 +6,7 @@
 //! boundary.
 
 pub mod admin_server;
+pub mod admin_settings;
 pub mod admin_users;
 pub mod auth;
 pub mod browse;

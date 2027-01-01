@@ -2170,6 +2170,49 @@ pub struct DisableUserRequest {
     pub release_locks: bool,
 }
 
+/// Everything of `GET /api/v1/admin/settings`. `settings` is kept as it came,
+/// because the server wants every key back, also those that Studio does not know.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminServerSettings {
+    /// `None` until the settings are saved for the first time.
+    pub revision: Option<String>,
+    pub settings: serde_json::Value,
+    pub has_logo: bool,
+    /// `server.yaml` as it is saved.
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SaveAdminSettingsRequest {
+    pub revision: Option<String>,
+    pub settings: serde_json::Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SaveAdminLogoRequest {
+    pub revision: Option<String>,
+    pub logo_base64: String,
+}
+
+/// The part of `GET /api/v1/admin/activity` that says who changed the settings.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminActivity {
+    pub events: Vec<AdminActivityEvent>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminActivityEvent {
+    pub action: String,
+    /// `None` is the server itself.
+    pub actor: Option<AdminActivityActor>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminActivityActor {
+    pub id: i64,
+    pub username: String,
+}
+
 /// The part of `GET /api/v1/admin/settings` that Studio needs for users.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct AdminSettings {

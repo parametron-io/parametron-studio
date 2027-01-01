@@ -2,6 +2,12 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./lib/adminServer", () => ({ adminServerGet: vi.fn() }));
+vi.mock("./lib/adminSettings", () => ({
+  adminSettingsChangedBy: vi.fn(),
+  adminSettingsGet: vi.fn(),
+  adminSettingsLogo: vi.fn(),
+  adminSettingsSave: vi.fn(),
+}));
 vi.mock("./lib/adminUsers", () => ({
   adminUsersList: vi.fn(),
   adminUserOptions: vi.fn(),
@@ -142,6 +148,7 @@ vi.mock("./lib/settings", async (importOriginal) => {
 import { App } from "./App";
 import { diagnosticsExport, reportFrontendError } from "./lib/diagnostics";
 import { adminServerGet } from "./lib/adminServer";
+import { adminSettingsGet, adminSettingsSave } from "./lib/adminSettings";
 import {
   adminUserGet,
   adminUserOptions,
@@ -550,7 +557,8 @@ describe("App shell and PDM connection/auth boundary", () => {
       const entry = within(menu()).getByRole("button", { name: "Runners" });
       const server = within(menu()).getByRole("button", { name: "Server" });
       const users = within(menu()).getByRole("button", { name: "Users" });
-      expect(within(menu()).getAllByRole("button")).toEqual([users, entry, server]);
+      const settings = within(menu()).getByRole("button", { name: "Settings" });
+      expect(within(menu()).getAllByRole("button")).toEqual([users, settings, entry, server]);
       expect(entry).toHaveAttribute("aria-current", "page");
       expect(menu().compareDocumentPosition(screen.getByRole("main"))).toBe(
         Node.DOCUMENT_POSITION_FOLLOWING,
@@ -589,6 +597,98 @@ describe("App shell and PDM connection/auth boundary", () => {
       );
       fireEvent.click(await button("Send test email"));
       expect(screen.getByLabelText("To")).toHaveValue(admin.email);
+    });
+
+    describe("the settings of the server", () => {
+      const saved = {
+        revision: "a1",
+        settings: {
+          version: 1,
+          company: { name: "Acme", time_zone: "UTC" },
+          defaults: { project: {}, user: {}, repository: { main_branch: "main" } },
+        },
+        hasLogo: false,
+        text: "version: 1",
+      };
+      const company = (name: string) => ({ state: "done" as const, company: { name } });
+      const nameField = () => screen.findByLabelText("Company name");
+      const change = async () => {
+        render(<App />);
+        fireEvent.click(await button("Admin"));
+        await screen.findByRole("navigation", { name: "Admin" });
+        fireEvent.click(within(menu()).getByRole("button", { name: "Settings" }));
+        fireEvent.change(await nameField(), { target: { value: "Acme Machines" } });
+      };
+      const question = () => screen.findByRole("dialog", { name: "Leave without saving?" });
+      const answer = async (name: string) =>
+        fireEvent.click(within(await question()).getByRole("button", { name }));
+
+      beforeEach(() => {
+        vi.mocked(adminSettingsGet).mockResolvedValue(saved);
+        mockedSetupStatus.mockResolvedValue(company("Acme"));
+      });
+
+      it("asks before another page opens, and only then", async () => {
+        await change();
+        fireEvent.click(within(menu()).getByRole("button", { name: "Server" }));
+        await answer("Stay here");
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        expect(await nameField()).toHaveValue("Acme Machines");
+        fireEvent.click(within(menu()).getByRole("button", { name: "Server" }));
+        await answer("Leave without saving");
+        expect(within(menu()).getByRole("button", { name: "Server" })).toHaveAttribute(
+          "aria-current",
+          "page",
+        );
+        fireEvent.click(within(menu()).getByRole("button", { name: "Settings" }));
+        expect(await nameField()).toHaveValue("Acme");
+        fireEvent.click(within(menu()).getByRole("button", { name: "Users" }));
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      });
+
+      it("asks when going back, and goes back after the answer", async () => {
+        await change();
+        fireEvent.click(await button("Back"));
+        await answer("Stay here");
+        expect(await nameField()).toHaveValue("Acme Machines");
+        expect(window.history.state).toMatchObject({ studioRoute: { name: "server_settings" } });
+        fireEvent.click(await button("Back"));
+        await answer("Leave without saving");
+        await waitFor(() =>
+          expect(within(menu()).getByRole("button", { name: "Users" })).toHaveAttribute(
+            "aria-current",
+            "page",
+          ),
+        );
+        expect(window.history.state).toMatchObject({ studioRoute: { name: "users" } });
+      });
+
+      it("asks before signing out", async () => {
+        await change();
+        fireEvent.click(await button("Profile: alice"));
+        fireEvent.click(
+          within(screen.getByRole("dialog")).getByRole("button", { name: "Sign out" }),
+        );
+        await answer("Stay here");
+        expect(mockedAuthLogout).not.toHaveBeenCalled();
+      });
+
+      it("shows a new company name at the next sign-in", async () => {
+        await change();
+        vi.mocked(adminSettingsSave).mockImplementation(async ({ settings }) => ({
+          ...saved,
+          revision: "b2",
+          settings,
+        }));
+        mockedSetupStatus.mockResolvedValue(company("Acme Machines"));
+        fireEvent.click(await button("Save settings"));
+        await screen.findByText(/Settings saved/);
+        fireEvent.click(await button("Profile: alice"));
+        fireEvent.click(
+          within(screen.getByRole("dialog")).getByRole("button", { name: "Sign out" }),
+        );
+        expect(await screen.findByText("Acme Machines")).toBeVisible();
+      });
     });
 
     it("comes back to the page that was open last", async () => {

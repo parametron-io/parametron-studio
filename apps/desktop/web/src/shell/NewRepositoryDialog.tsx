@@ -22,7 +22,9 @@ export interface NewRepositoryDialogProps {
   refreshRepositories: (connection: AuthConnectionRequest) => Promise<BrowseRepository[]>;
 }
 
-const VISIBILITY_OPTIONS: Array<{ value: ProjectVisibility; label: string }> = [
+/** Empty leaves the choice to the server. */
+const VISIBILITY_OPTIONS: Array<{ value: ProjectVisibility | ""; label: string }> = [
+  { value: "", label: catalogue.project.visibilityDefault },
   { value: "private", label: catalogue.project.visibilityPrivate },
   { value: "internal", label: catalogue.project.visibilityInternal },
   { value: "public", label: catalogue.project.visibilityPublic },
@@ -38,7 +40,7 @@ export function NewRepositoryDialog({
   refreshRepositories,
 }: NewRepositoryDialogProps) {
   const [identifier, setIdentifier] = useState("");
-  const [visibility, setVisibility] = useState<ProjectVisibility>("private");
+  const [visibility, setVisibility] = useState<ProjectVisibility | "">("");
   const [identifierError, setIdentifierError] = useState<string | null>(null);
   const [visibilityError, setVisibilityError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -82,7 +84,7 @@ export function NewRepositoryDialog({
         connection: capturedConnection,
         project: projectSlug,
         slug: trimmedIdentifier,
-        visibility,
+        ...(visibility ? { visibility } : {}),
       });
       if (!mountedRef.current) {
         return;
@@ -195,7 +197,7 @@ export function NewRepositoryDialog({
           hint={catalogue.project.visibilityHint}
           disabled={busy}
           options={VISIBILITY_OPTIONS}
-          onChange={(event) => setVisibility(event.target.value as ProjectVisibility)}
+          onChange={(event) => setVisibility(event.target.value as ProjectVisibility | "")}
         />
         {formError && <ErrorMessage message={formError} />}
       </form>

@@ -563,6 +563,55 @@ pub struct AdminUserIpc {
     pub server_account: bool,
 }
 
+/// Settings of a server. `settings` has the names of the server, and every key
+/// that it sent, because it wants all of them back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSettingsResponse {
+    /// Absent until the settings are saved for the first time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
+    pub settings: serde_json::Value,
+    pub has_logo: bool,
+    /// `server.yaml` as it is saved.
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSettingsSaveRequest {
+    pub connection: AuthConnectionRequest,
+    #[serde(default)]
+    pub revision: Option<String>,
+    pub settings: serde_json::Value,
+}
+
+/// Without `logo_base64` the logo is removed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSettingsLogoRequest {
+    pub connection: AuthConnectionRequest,
+    #[serde(default)]
+    pub revision: Option<String>,
+    #[serde(default)]
+    pub logo_base64: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSettingsChangedByResponse {
+    /// Absent when the server does not tell it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<AdminSettingsPersonIpc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSettingsPersonIpc {
+    pub id: i64,
+    pub username: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminUsersResponse {

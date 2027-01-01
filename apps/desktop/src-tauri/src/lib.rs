@@ -1,3 +1,4 @@
+mod admin_settings;
 mod admin_users;
 
 use std::sync::Arc;
@@ -4002,6 +4003,10 @@ pub fn run() {
             setup_verify,
             setup_complete,
             admin_server_get,
+            admin_settings::admin_settings_get,
+            admin_settings::admin_settings_save,
+            admin_settings::admin_settings_logo,
+            admin_settings::admin_settings_changed_by,
             admin_users::admin_users_list,
             admin_users::admin_user_get,
             admin_users::admin_user_options,

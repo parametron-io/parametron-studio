@@ -1,0 +1,238 @@
+/* Sizes follow docs/design/admin/mockup.html. */
+.settings-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 18px;
+}
+
+.settings-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(150px, 230px);
+  align-items: center;
+  gap: 6px 20px;
+  padding: 13px 16px;
+  border-top: 1px solid var(--soft);
+}
+
+.admin-box > header + .settings-row {
+  border-top: 0;
+}
+
+.settings-row-changed {
+  box-shadow: inset 3px 0 var(--warn);
+}
+
+.settings-row :is(label, .settings-label) {
+  font-weight: 500;
+}
+
+.settings-wide {
+  grid-column: 1 / -1;
+  font-size: 13px;
+}
+
+.settings-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Never behind the bar with the changes. */
+.settings-control :is(.ui-input, .settings-switch) {
+  scroll-margin: 40px 0 120px;
+}
+
+.settings-row-narrow .settings-control {
+  justify-content: flex-end;
+}
+
+.settings-control .studio-auth-logo {
+  width: 34px;
+  height: 34px;
+  font-size: 13px;
+}
+
+.settings-logo-preview {
+  display: flex;
+}
+
+.settings-switch {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 11px;
+  background: var(--line);
+  cursor: pointer;
+}
+
+.settings-switch::after {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--ink);
+  content: "";
+}
+
+.settings-switch[aria-checked="true"] {
+  background: var(--acid);
+}
+
+.settings-switch[aria-checked="true"]::after {
+  left: 21px;
+  background: var(--acid-ink);
+}
+
+.settings-zone {
+  position: relative;
+  width: 100%;
+}
+
+.settings-zone .ui-input {
+  padding-right: 28px;
+  text-overflow: ellipsis;
+}
+
+.settings-zone::after {
+  position: absolute;
+  top: 13px;
+  right: 11px;
+  width: 6px;
+  height: 6px;
+  border-right: 2px solid;
+  border-bottom: 2px solid;
+  content: "";
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+.settings-zone-list {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  max-height: 232px;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  overflow: auto;
+  list-style: none;
+}
+
+.settings-zone-list li {
+  padding: 6px 8px;
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.settings-zone-list li:hover,
+.settings-zone-list li[aria-selected="true"] {
+  background: var(--surface);
+}
+
+.settings-zone-list li[aria-selected="true"] {
+  box-shadow: inset 3px 0 var(--mine);
+}
+
+.settings-tag {
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.settings-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--deep);
+}
+
+.settings-preview p {
+  color: var(--muted);
+}
+
+.settings-preview hr {
+  width: 100%;
+  margin: 7px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.settings-preview-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.settings-preview-name:first-child b {
+  font-size: 17px;
+}
+
+.settings-save {
+  position: sticky;
+  z-index: 1;
+  bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px;
+  border: 1px solid var(--warn);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.settings-save-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.settings-save-actions > span {
+  flex: 1;
+}
+
+.settings-yaml pre {
+  max-height: 46vh;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--deep);
+  overflow: auto;
+  overflow-wrap: normal;
+}
+
+@media (max-width: 860px) {
+  .settings-columns,
+  .settings-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-row-narrow {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
+/* A message never covers "Save settings". */
+body:has(.settings-save) .toast-region {
+  bottom: 160px;
+}
