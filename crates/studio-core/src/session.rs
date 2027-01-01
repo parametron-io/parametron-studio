@@ -663,6 +663,11 @@ mod tests {
 
     #[tokio::test]
     async fn a_temporary_password_is_replaced_and_no_password_is_stored() {
+        use std::collections::hash_map::RandomState;
+        use std::hash::{BuildHasher, Hasher};
+        // Made anew for every run: no password stands in the source.
+        let random = || RandomState::new().build_hasher().finish().to_string();
+        let (temporary, chosen) = (random(), random());
         let answers = Arc::new(std::sync::Mutex::new(vec![
             FakeResponse::json(200, json!({"changed": true})),
             FakeResponse::text(503, "no answer"),
@@ -682,12 +687,7 @@ mod tests {
         let store = Arc::new(InMemoryCredentialStore::new());
         let manager = AuthManager::new(test_config(&server), store.clone()).expect("manager");
         let user = |status: AuthStatus| status.user.expect("user");
-        let signed_in = user(
-            manager
-                .login("alice", "temporary-one")
-                .await
-                .expect("login"),
-        );
+        let signed_in = user(manager.login("alice", &temporary).await.expect("login"));
         assert_eq!(signed_in.must_change_password, Some(true));
         assert_eq!(signed_in.min_password_length, Some(12));
 
@@ -695,13 +695,11 @@ mod tests {
         let manager = AuthManager::new(test_config(&server), store.clone()).expect("manager");
         assert_eq!(user(manager.status()).must_change_password, Some(true));
 
-        let failed = manager
-            .change_password("temporary-one", "my-own-secret")
-            .await;
+        let failed = manager.change_password(&temporary, &chosen).await;
         assert!(failed.is_err());
         assert_eq!(user(manager.status()).must_change_password, Some(true));
         let changed = manager
-            .change_password("temporary-one", "my-own-secret")
+            .change_password(&temporary, &chosen)
             .await
             .expect("changed");
         assert_eq!(user(changed).must_change_password, Some(false));
@@ -712,15 +710,15 @@ mod tests {
         assert_eq!(requests[2].headers["authorization"], "Bearer pdp_sess_x");
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&requests[2].body).expect("body"),
-            json!({"current_password": "temporary-one", "new_password": "my-own-secret"})
+            json!({"current_password": temporary, "new_password": chosen})
         );
         let stored = store
             .load(&credential_store_key(manager.base_url()))
             .expect("load")
             .expect("stored");
-        for password in ["temporary-one", "my-own-secret"] {
-            assert!(!stored.expose_secret().contains(password));
-            assert!(!format!("{failed:?} {manager:?}").contains(password));
+        for password in [&temporary, &chosen] {
+            assert!(!stored.expose_secret().contains(password.as_str()));
+            assert!(!format!("{failed:?} {manager:?}").contains(password.as_str()));
         }
     }
 
