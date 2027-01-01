@@ -55,8 +55,9 @@ export function projectNumberText(next: number, limit: number): string {
   return fill(text.projectNumber, { next, limit });
 }
 
-export function repositoriesFullText(limit: number): string {
-  return fill(text.repositoriesFull, { limit });
+/** The server tells only the limit. `listed` is larger when the limit was lowered later. */
+export function repositoriesFullText(limit: number, listed: number): string {
+  return fill(text.repositoriesFull, { count: Math.max(limit, listed), limit });
 }
 
 export function storageText(usedBytes: number, limitBytes: number | undefined): string {
@@ -73,8 +74,23 @@ export function repositoryLimitOf(error: unknown): number | null {
     : null;
 }
 
-/** The message for an answer that refuses because of a role or a limit, or null. */
-export function limitMessageOf(error: unknown): string | null {
+/** A title in place of the error code, or null. */
+export function limitTitleOf(code: string): string | null {
+  switch (code) {
+    case "quota_exceeded":
+      return text.storageFullTitle;
+    case "file_too_large":
+      return text.fileTooLargeTitle;
+    default:
+      return null;
+  }
+}
+
+/**
+ * The message for an answer that refuses because of a role or a limit, or null.
+ * `listedRepositories` is the number of repositories that the project shows.
+ */
+export function limitMessageOf(error: unknown, listedRepositories = 0): string | null {
   const details = detailsOf(error);
   const number = (key: string): number | null => {
     const value = details[key];
@@ -90,7 +106,7 @@ export function limitMessageOf(error: unknown): string | null {
     }
     case "repository_limit_reached": {
       const limit = number("limit");
-      return limit === null ? text.repositoriesFullPlain : repositoriesFullText(limit);
+      return limit === null ? text.repositoriesFullPlain : repositoriesFullText(limit, listedRepositories);
     }
     case "quota_exceeded": {
       const used = number("used_bytes");

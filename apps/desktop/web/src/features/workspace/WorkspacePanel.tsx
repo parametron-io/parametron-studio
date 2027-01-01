@@ -9,7 +9,7 @@ import type { AuthConnectionRequest } from "../../lib/ipc";
 import { errorCodeOf, reportNetworkError, reportSessionError } from "../../lib/requestStatus";
 import { connectionKey, type WorkingOnEntry } from "../../lib/studioState";
 import { addWorkingOn, loadWorkingOn, removeWorkingOn } from "../../lib/workingOn";
-import { limitMessageOf } from "../../lib/limits";
+import { limitMessageOf, limitTitleOf } from "../../lib/limits";
 import {
   workspaceCheckin,
   workspaceHeartbeat,
@@ -837,7 +837,7 @@ export function WorkspacePanel({
       </section>
 
       {error && (
-        <ErrorMessage title={error.code} message={error.message} />
+        <ErrorMessage title={limitTitleOf(error.code) ?? error.code} message={error.message} />
       )}
       {statusMessage && (
         <p className="workspace-status" role="status">

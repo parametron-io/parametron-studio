@@ -52,7 +52,7 @@ export const catalogue = {
     projectForbidden: "Your account cannot create projects. Ask your admin.",
     projectNumber: "This is project {next} of {limit}.",
     repositoriesFull:
-      "This project has {limit} of {limit} repositories. An admin can raise the limit.",
+      "This project has {count} of {limit} repositories. An admin can raise the limit.",
     repositoriesFullPlain:
       "This project has as many repositories as it may. An admin can raise the limit.",
     storageTitle: "Storage",
@@ -61,9 +61,11 @@ export const catalogue = {
     storageUsed: "{used} used",
     storageUsedOf: "{used} of {limit} used",
     storageAdminOnly: "Only an admin can change this limit.",
+    storageFullTitle: "Not enough storage",
     storageFull:
       "This project has not enough storage left. {used} of {limit} is used, and this needs {needed} more.",
     storageFullPlain: "This project has not enough storage left.",
+    fileTooLargeTitle: "This file is too large",
     fileTooLarge:
       "{path} is too large: {size}. This repository takes files up to {limit}. Nothing was checked in.",
     fileTooLargePlain: "A file is too large for this repository. Nothing was checked in.",

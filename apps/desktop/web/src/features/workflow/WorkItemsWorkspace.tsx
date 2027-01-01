@@ -9,7 +9,7 @@ import {
   type BrowseRepository,
 } from "../../lib/browse";
 import { reportFrontendError } from "../../lib/diagnostics";
-import { limitMessageOf } from "../../lib/limits";
+import { limitMessageOf, limitTitleOf } from "../../lib/limits";
 import { reportNetworkError, reportSessionError } from "../../lib/requestStatus";
 import type { AuthConnectionRequest } from "../../lib/ipc";
 import {
@@ -209,10 +209,12 @@ function formatFieldValue(value: unknown): string {
 function ErrorPanel({ error }: { error: WorkflowErrorView }) {
   const diagnostics = fieldDiagnostics(error);
   const hasDetails = error.details !== undefined && error.details !== null;
-  const showGenericDetails = hasDetails && diagnostics.length === 0;
+  const limitTitle = limitTitleOf(error.code);
+  // The message about a limit already has the numbers.
+  const showGenericDetails = hasDetails && diagnostics.length === 0 && limitTitle === null;
   return (
     <div className="workflow-error" role="alert">
-      <strong>{error.code}</strong>
+      <strong>{limitTitle ?? error.code}</strong>
       <span>{error.message}</span>
       {diagnostics.length > 0 && (
         <ul className="workflow-diagnostics" aria-label="Field diagnostics">

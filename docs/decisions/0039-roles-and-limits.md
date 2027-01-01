@@ -21,7 +21,8 @@ try. The contracts are
   "New project", and the storage is not shown.
 - **Repositories:** PDM tells the limit of a project only when it refuses a new
   repository. "New repository" is then disabled until the list is loaded again, which
-  also happens when the window comes back to the front.
+  also happens when the window comes back to the front. PDM sends no count, so the text has
+  the number of listed repositories when that is larger than the limit.
 - **Storage** is in the "Workflows" tab of a project, because its settings are there. Only
   the owner sees it.
 - **Error details:** the web page gets only the known numbers and the path of a file

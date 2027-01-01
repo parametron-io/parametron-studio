@@ -12,7 +12,9 @@ import { Button, Dialog, ErrorMessage, Input, Select, catalogue } from "../ui";
 export interface NewRepositoryDialogProps {
   connection: AuthConnectionRequest;
   projectSlug: string;
-  /** The server refused, because the project has `limit` repositories. */
+  /** How many repositories the list shows. */
+  repositoryCount: number;
+  /** The server refused, because the project may have only `limit` repositories. */
   onLimit: (limit: number) => void;
   onClose: () => void;
   onCreated: (repository: BrowseRepository) => void;
@@ -28,6 +30,7 @@ const VISIBILITY_OPTIONS: Array<{ value: ProjectVisibility; label: string }> = [
 export function NewRepositoryDialog({
   connection,
   projectSlug,
+  repositoryCount,
   onLimit,
   onClose,
   onCreated,
@@ -109,7 +112,7 @@ export function NewRepositoryDialog({
       }
       const code = errorCodeOf(error);
       const backendMessage = errorMessageOf(error, "");
-      const limitMessage = limitMessageOf(error);
+      const limitMessage = limitMessageOf(error, repositoryCount);
       if (limitMessage) {
         setFormError(limitMessage);
         const limit = repositoryLimitOf(error);

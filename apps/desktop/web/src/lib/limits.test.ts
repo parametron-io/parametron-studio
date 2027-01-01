@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { limitMessageOf, projectCreationOf, sizeText, storageText } from "./limits";
+import { limitMessageOf, limitTitleOf, projectCreationOf, sizeText, storageText } from "./limits";
 
 const MB = 1024 ** 2;
 const GB = 1024 ** 3;
@@ -96,6 +96,22 @@ describe("limitMessageOf", () => {
     expect(limitMessageOf({ code, message: "raw", details })).toBe(message);
     // Without the numbers there is still a sentence, and never an empty place.
     expect(limitMessageOf({ code, message: "raw" })).toMatch(/^[^{}]+\.$/);
+  });
+
+  it("counts the listed repositories when the limit was lowered later", () => {
+    const error = { code: "repository_limit_reached", message: "raw", details: { limit: 40 } };
+    expect(limitMessageOf(error, 50)).toBe(
+      "This project has 50 of 40 repositories. An admin can raise the limit.",
+    );
+    expect(limitMessageOf(error, 39)).toBe(
+      "This project has 40 of 40 repositories. An admin can raise the limit.",
+    );
+  });
+
+  it("has a title for the errors of a check-in", () => {
+    expect(limitTitleOf("file_too_large")).toBe("This file is too large");
+    expect(limitTitleOf("quota_exceeded")).toBe("Not enough storage");
+    expect(limitTitleOf("lock_conflict")).toBeNull();
   });
 
   it("leaves other errors alone", () => {

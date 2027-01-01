@@ -398,6 +398,8 @@ describe("WorkspacePanel repository checkout and locks", () => {
         "parts/big.FCStd is too large: 612 MB. This repository takes files up to 500 MB. Nothing was checked in.",
       ),
     ).toBeVisible();
+    expect(within(dialog).getByText("This file is too large")).toBeVisible();
+    expect(within(dialog).queryByText("file_too_large")).not.toBeInTheDocument();
     expect(message).toHaveValue("New parts");
     expect(within(dialog).getByText(big.path)).toBeVisible();
 

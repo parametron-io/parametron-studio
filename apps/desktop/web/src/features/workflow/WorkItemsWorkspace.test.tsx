@@ -397,8 +397,23 @@ describe("WorkItemsWorkspace WorkItem, attachment, and pull-request flows", () =
       message: "quota exceeded",
     });
     fireEvent.click(screen.getByRole("button", { name: "Upload attachment" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("quota_exceeded");
-    expect(screen.getByRole("alert")).toHaveTextContent("quota is exceeded");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Not enough storageProject storage quota is exceeded; attachment upload was not started.",
+    );
+
+    const GB = 1024 ** 3;
+    vi.mocked(attachmentUpload).mockRejectedValueOnce({
+      code: "quota_exceeded",
+      message: "quota exceeded",
+      details: { limit_bytes: 20 * GB, used_bytes: 19 * GB, additional_bytes: 2 * GB },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Upload attachment" }));
+    // The title and the sentence are all: no code and no raw details.
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe(
+        "Not enough storageThis project has not enough storage left. 19 GB of 20 GB is used, and this needs 2 GB more.",
+      ),
+    );
   });
 
   it("creates a pull request with single-flight double click/Enter guard and refreshes the list", async () => {

@@ -160,7 +160,8 @@ export function ProjectPage({
   }
 
   const offline = !online || Boolean(networkError);
-  const limitReason = repositoryLimit === null ? null : repositoriesFullText(repositoryLimit);
+  const limitReason =
+    repositoryLimit === null ? null : repositoriesFullText(repositoryLimit, repositories.length);
   const loadedEmpty = !loading && !offline && !error && repositories.length === 0;
 
   return (
@@ -305,6 +306,7 @@ export function ProjectPage({
         <NewRepositoryDialog
           connection={connection}
           projectSlug={project.slug}
+          repositoryCount={repositories.length}
           onLimit={setRepositoryLimit}
           onClose={() => setCreateOpen(false)}
           onCreated={(repository) => {

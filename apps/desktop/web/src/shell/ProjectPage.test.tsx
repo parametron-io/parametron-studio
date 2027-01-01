@@ -465,6 +465,27 @@ describe("ProjectPage limits", () => {
     expect(mockedBrowseRepositories).toHaveBeenCalledTimes(2);
   });
 
+  it("says how many repositories there are when the limit was lowered later", async () => {
+    mockedBrowseRepositories.mockResolvedValue({
+      repositories: ["a", "b", "c"].map((slug, index) => ({ ...frame, id: index + 1, slug })),
+    });
+    mockedCreateRepository.mockRejectedValue({
+      code: "repository_limit_reached",
+      message: "raw",
+      details: { limit: 2 },
+    });
+    renderPage();
+    await screen.findByText("c");
+    fireEvent.click(newRepository());
+    fireEvent.change(screen.getByLabelText("Identifier"), { target: { value: "gearbox" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create repository" }));
+    const lowered = "This project has 3 of 2 repositories. An admin can raise the limit.";
+    const dialog = screen.getByRole("dialog");
+    expect(await within(dialog).findByText(lowered)).toBeVisible();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(newRepository()).toHaveAccessibleDescription(lowered);
+  });
+
   it("shows the owner the storage and its limit, to read only", async () => {
     renderPage({ showStorage: true });
     fireEvent.click(screen.getByRole("tab", { name: "Workflows" }));
