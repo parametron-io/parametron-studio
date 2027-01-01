@@ -28,6 +28,11 @@ small form for a new user on the Teams page of a project.
 - The server address of the email is the one Studio uses. The choice is off with
   its reason for a local address, for an address with a path (PDM accepts only
   scheme, host and port), and when the server cannot send email.
+- "Sign out everywhere" ends sessions and access tokens, so the page names both
+  numbers and the button is off only when both are zero. A server without
+  `access_tokens` (parametron-pdm#165) shows only the computers.
+- The email is asked for only while its choice is shown as on, also when the
+  server loses its email while the dialog is open.
 - Adding to a team is a second request. If it fails, the user exists, and only the
   team is tried again.
 - The signed-in person is identified by the number of the account, not by the

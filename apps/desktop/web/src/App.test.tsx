@@ -2224,7 +2224,8 @@ describe("App shell and PDM connection/auth boundary", () => {
       await signIn();
       choose();
       const field = await screen.findByLabelText("Temporary password");
-      expect(field).toHaveFocus();
+      // The focus moves just after the field appears.
+      await waitFor(() => expect(field).toHaveFocus());
       expect(field).toHaveAccessibleDescription(/does not accept this temporary password/);
       expect(screen.getByLabelText("New password")).toHaveValue("my-own-secret");
       type("Temporary password", "temporary-two");

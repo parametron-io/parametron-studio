@@ -178,7 +178,9 @@ export function PasswordDialog({
   onClose,
   onDone,
 }: UserDialogProps & { options: UserOptions; onDone: () => void }) {
-  const [sendEmail, setSendEmail] = useState(options.email === "ready");
+  const [wantEmail, setWantEmail] = useState(true);
+  // The server can lose its email while this is open. Only what the tick shows is sent.
+  const sendEmail = wantEmail && options.email === "ready";
   const [made, setMade] = useState<{ email: EmailResult; password?: string }>();
   const { busy, error, run } = useRequest("user-password", problemText);
   const close = () => {
@@ -251,7 +253,7 @@ export function PasswordDialog({
         address={connection.baseUrl}
         checked={sendEmail}
         paused={false}
-        onChange={setSendEmail}
+        onChange={setWantEmail}
       />
       {error && <ErrorNote error={error} />}
     </Dialog>
