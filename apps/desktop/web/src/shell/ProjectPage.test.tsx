@@ -4,6 +4,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../lib/browse", () => ({
   browseRepositories: vi.fn(),
 }));
+vi.mock("../lib/projects", () => ({
+  projectStorage: vi.fn(),
+}));
 vi.mock("../lib/repositories", () => ({
   createRepository: vi.fn(),
 }));
@@ -29,6 +32,7 @@ import {
   listTeamMembers,
   listUsers,
 } from "../lib/projectSettings";
+import { projectStorage } from "../lib/projects";
 import { createRepository } from "../lib/repositories";
 import { ProjectPage } from "./ProjectPage";
 
@@ -409,5 +413,102 @@ describe("ProjectPage repositories", () => {
       "Enter a repository identifier.",
     );
     expect(mockedCreateRepository).not.toHaveBeenCalled();
+  });
+});
+
+describe("ProjectPage limits", () => {
+  const GB = 1024 ** 3;
+  const reason = "This project has 50 of 50 repositories. An admin can raise the limit.";
+  const newRepository = () => screen.getByRole("button", { name: "New repository" });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockedBrowseRepositories.mockResolvedValue({ repositories: [frame] });
+    vi.mocked(listProjectTeams).mockResolvedValue({ projectSlug: "alpha", teams: [] });
+    vi.mocked(getApprovalSettings).mockResolvedValue({
+      team: "",
+      needed: 1,
+      askAgain: true,
+      defaulted: false,
+      reason: "",
+    });
+    vi.mocked(projectStorage).mockResolvedValue({ usedBytes: 3 * GB, limitBytes: 20 * GB });
+  });
+
+  it("disables New repository after the server refused, until the list is loaded again", async () => {
+    mockedCreateRepository.mockRejectedValue({
+      code: "repository_limit_reached",
+      message: "raw",
+      details: { limit: 50 },
+    });
+    renderPage();
+    await screen.findByText("frame-assembly");
+    expect(newRepository()).not.toHaveAttribute("aria-disabled");
+    fireEvent.click(newRepository());
+    fireEvent.change(screen.getByLabelText("Identifier"), { target: { value: "gearbox" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create repository" }));
+    const dialog = screen.getByRole("dialog");
+    expect(await within(dialog).findByText(reason)).toBeVisible();
+    expect(screen.getByLabelText("Identifier")).toHaveValue("gearbox");
+    // The window can come back to the front while the form is open.
+    fireEvent(window, new Event("focus"));
+    expect(mockedBrowseRepositories).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(newRepository()).toHaveAttribute("aria-disabled", "true");
+    expect(newRepository()).toHaveAccessibleDescription(reason);
+    fireEvent.click(newRepository());
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    fireEvent(window, new Event("focus"));
+    await waitFor(() => expect(newRepository()).not.toHaveAttribute("aria-disabled"));
+    expect(mockedBrowseRepositories).toHaveBeenCalledTimes(2);
+  });
+
+  it("says how many repositories there are when the limit was lowered later", async () => {
+    mockedBrowseRepositories.mockResolvedValue({
+      repositories: ["a", "b", "c"].map((slug, index) => ({ ...frame, id: index + 1, slug })),
+    });
+    mockedCreateRepository.mockRejectedValue({
+      code: "repository_limit_reached",
+      message: "raw",
+      details: { limit: 2 },
+    });
+    renderPage();
+    await screen.findByText("c");
+    fireEvent.click(newRepository());
+    fireEvent.change(screen.getByLabelText("Identifier"), { target: { value: "gearbox" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create repository" }));
+    const lowered = "This project has 3 of 2 repositories. An admin can raise the limit.";
+    const dialog = screen.getByRole("dialog");
+    expect(await within(dialog).findByText(lowered)).toBeVisible();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(newRepository()).toHaveAccessibleDescription(lowered);
+  });
+
+  it("shows the owner the storage and its limit, to read only", async () => {
+    renderPage({ showStorage: true });
+    fireEvent.click(screen.getByRole("tab", { name: "Workflows" }));
+    const storage = await screen.findByRole("region", { name: "Storage" });
+    expect(await within(storage).findByText("3 GB of 20 GB used")).toBeVisible();
+    expect(within(storage).getByText("Only an admin can change this limit.")).toBeVisible();
+    expect(within(storage).queryByRole("button")).not.toBeInTheDocument();
+    expect(projectStorage).toHaveBeenCalledWith({ connection, project: "alpha" });
+  });
+
+  it("shows only what is used without a limit", async () => {
+    vi.mocked(projectStorage).mockResolvedValue({ usedBytes: 3 * GB });
+    renderPage({ showStorage: true });
+    fireEvent.click(screen.getByRole("tab", { name: "Workflows" }));
+    expect(await screen.findByText("3 GB used")).toBeVisible();
+    expect(screen.queryByText("Only an admin can change this limit.")).not.toBeInTheDocument();
+  });
+
+  it("does not ask for the storage for anyone else", async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("tab", { name: "Workflows" }));
+    await screen.findByText("Approvals needed");
+    expect(screen.queryByRole("region", { name: "Storage" })).not.toBeInTheDocument();
+    expect(projectStorage).not.toHaveBeenCalled();
   });
 });

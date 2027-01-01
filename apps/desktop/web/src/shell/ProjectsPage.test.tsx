@@ -367,4 +367,66 @@ describe("ProjectsPage", () => {
     expect(screen.queryByRole("dialog", { name: "New project" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open project Packaging line" })).toBeVisible();
   });
+
+  const newProject = () => screen.queryByRole("button", { name: "New project" });
+
+  it("has no button for a member, also in an empty list", async () => {
+    renderPage({ creation: { kind: "forbidden" } });
+    expect(await screen.findByText("Alpha")).toBeVisible();
+    expect(newProject()).not.toBeInTheDocument();
+  });
+
+  it("shows nothing to create to a member without projects", async () => {
+    mockedBrowseProjects.mockResolvedValue({ projects: [] });
+    const onEmptyChange = vi.fn();
+    renderPage({ creation: { kind: "forbidden" }, onEmptyChange });
+    await waitFor(() => expect(onEmptyChange).toHaveBeenLastCalledWith(true));
+    expect(newProject()).not.toBeInTheDocument();
+    expect(screen.queryByText("Create a project")).not.toBeInTheDocument();
+  });
+
+  it("says why a manager at the limit cannot create a project", async () => {
+    renderPage({ creation: { kind: "full", owned: 5, limit: 5 } });
+    await screen.findByText("Alpha");
+    const reason = "You own 5 of 5 projects. Ask your admin for more.";
+    expect(screen.getByText(reason)).toBeVisible();
+    expect(newProject()).toHaveAttribute("aria-disabled", "true");
+    expect(newProject()).toHaveAccessibleDescription(reason);
+    fireEvent.click(newProject() as HTMLElement);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("counts the projects of a manager below the limit, and says nothing without one", async () => {
+    const { unmount } = renderPage({ creation: { kind: "limited", next: 3, limit: 5 } });
+    await screen.findByText("Alpha");
+    fireEvent.click(newProject() as HTMLElement);
+    expect(within(screen.getByRole("dialog")).getByText("This is project 3 of 5.")).toBeVisible();
+    unmount();
+    renderPage();
+    await screen.findByText("Alpha");
+    fireEvent.click(newProject() as HTMLElement);
+    expect(screen.queryByText(/This is project/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      { code: "project_limit_reached", message: "raw", details: { limit: 5, owned: 5 } },
+      "You own 5 of 5 projects. Ask your admin for more.",
+    ],
+    [
+      { code: "project_create_forbidden", message: "raw" },
+      "Your account cannot create projects. Ask your admin.",
+    ],
+  ])("keeps the form when the server refuses, and asks for the new limit", async (error, message) => {
+    mockedCreateProject.mockRejectedValue(error);
+    const onCreationChange = vi.fn();
+    renderPage({ creation: { kind: "limited", next: 5, limit: 5 }, onCreationChange });
+    await screen.findByText("Alpha");
+    fireEvent.click(newProject() as HTMLElement);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Gearbox" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create project" }));
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.getByLabelText("Name")).toHaveValue("Gearbox");
+    expect(onCreationChange).toHaveBeenCalledTimes(1);
+  });
 });

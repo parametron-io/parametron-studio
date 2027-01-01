@@ -7,6 +7,7 @@ import {
   normalizeCheckinMessageInput,
 } from "../lib/checkinMessage";
 import type { WorkspaceChangeIpc } from "../lib/workspace";
+import { limitTitleOf } from "../lib/limits";
 import { Button, Dialog, ErrorMessage, catalogue } from "../ui";
 
 export interface CheckinDialogError {
@@ -123,7 +124,7 @@ export function CheckinDialog({
             {length} / {CHECKIN_MESSAGE_MAX_LENGTH}
           </span>
         </p>
-        {error && <ErrorMessage title={error.code} message={error.message} />}
+        {error && <ErrorMessage title={limitTitleOf(error.code) ?? error.code} message={error.message} />}
       </form>
     </Dialog>
   );

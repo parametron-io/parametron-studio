@@ -62,6 +62,29 @@ pub struct User {
     pub disabled: bool,
     #[serde(default)]
     pub created_at: String,
+    /// `admin`, `manager` or `member`. Missing from a server without roles.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    /// Only `GET /api/v1/auth/me` answers with this and the next two.
+    #[serde(
+        default,
+        rename = "can_create_projects",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub can_create_projects: Option<bool>,
+    #[serde(
+        default,
+        rename = "projects_owned",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub projects_owned: Option<i64>,
+    /// With `projects_owned`, a missing value means no limit.
+    #[serde(
+        default,
+        rename = "project_limit",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub project_limit: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]

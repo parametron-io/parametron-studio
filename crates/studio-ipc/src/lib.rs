@@ -423,6 +423,16 @@ pub struct AuthUserSummary {
     #[serde(default)]
     pub disabled: bool,
     pub created_at: String,
+    /// Missing from a server without roles.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub can_create_projects: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projects_owned: Option<i64>,
+    /// With `projects_owned`, a missing value means no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_limit: Option<i64>,
 }
 
 /// Credential-free authentication status returned to the frontend.
@@ -682,6 +692,22 @@ pub struct ProjectTeamIpc {
 pub struct ProjectTeamsResponse {
     pub project_slug: String,
     pub teams: Vec<ProjectTeamIpc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectStorageRequest {
+    pub connection: AuthConnectionRequest,
+    pub project: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectStorageResponse {
+    pub used_bytes: i64,
+    /// Missing means no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit_bytes: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

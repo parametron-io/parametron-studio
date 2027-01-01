@@ -5,10 +5,13 @@ import { browseRepositories, type BrowseProject, type BrowseRepository } from ".
 import { reportFrontendError } from "../lib/diagnostics";
 import { errorMessageOf } from "../lib/errors";
 import type { AuthConnectionRequest } from "../lib/ipc";
+import { repositoriesFullText } from "../lib/limits";
 import { isNetworkError, reportNetworkError, reportSessionError } from "../lib/requestStatus";
 import { Button, EmptyState, ErrorMessage, catalogue } from "../ui";
+import { ProjectStorage } from "../features/project/ProjectStorage";
 import { ProjectTeamsPage } from "../features/project/ProjectTeamsPage";
 import { ProjectWorkflowsPage } from "../features/project/ProjectWorkflowsPage";
+import { LimitedButton } from "./LimitedButton";
 import { NewRepositoryDialog } from "./NewRepositoryDialog";
 
 export interface ProjectPageProps {
@@ -16,6 +19,8 @@ export interface ProjectPageProps {
   authenticated: boolean;
   online?: boolean;
   currentUsername?: string;
+  /** This person owns the project, and the server has limits that only admins change. */
+  showStorage?: boolean;
   project: BrowseProject;
   onOpenRepository: (repository: BrowseRepository) => void;
 }
@@ -34,6 +39,7 @@ export function ProjectPage({
   authenticated,
   online = true,
   currentUsername,
+  showStorage = false,
   project,
   onOpenRepository,
 }: ProjectPageProps) {
@@ -44,6 +50,8 @@ export function ProjectPage({
   const [networkError, setNetworkError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
+  // The server tells the limit only when it refuses. Loading the list again tries anew.
+  const [repositoryLimit, setRepositoryLimit] = useState<number | null>(null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -58,6 +66,7 @@ export function ProjectPage({
   }, [project.slug]);
 
   useEffect(() => {
+    setRepositoryLimit(null);
     if (!authenticated || !connection.baseUrl) {
       setRepositories([]);
       setError(null);
@@ -107,6 +116,15 @@ export function ProjectPage({
     };
   }, [authenticated, connection, online, project.slug, reloadNonce]);
 
+  useEffect(() => {
+    if (repositoryLimit === null || createOpen) {
+      return;
+    }
+    const reload = () => setReloadNonce((value) => value + 1);
+    window.addEventListener("focus", reload);
+    return () => window.removeEventListener("focus", reload);
+  }, [createOpen, repositoryLimit]);
+
   const refreshRepositories = async (
     forConnection: AuthConnectionRequest,
   ): Promise<BrowseRepository[]> => {
@@ -142,6 +160,8 @@ export function ProjectPage({
   }
 
   const offline = !online || Boolean(networkError);
+  const limitReason =
+    repositoryLimit === null ? null : repositoriesFullText(repositoryLimit, repositories.length);
   const loadedEmpty = !loading && !offline && !error && repositories.length === 0;
 
   return (
@@ -198,12 +218,17 @@ export function ProjectPage({
           currentUsername={currentUsername}
         />
       )}
+      {section === "workflows" && showStorage && (
+        <ProjectStorage connection={connection} projectSlug={project.slug} online={online} />
+      )}
       {section === "repositories" && (
         <>
       <div className="studio-repositories-header">
         <h2 className="studio-section-title">{catalogue.project.repositoriesTitle}</h2>
         {!loadedEmpty && !offline && (
-          <Button onClick={() => setCreateOpen(true)}>{catalogue.project.newRepository}</Button>
+          <LimitedButton reason={limitReason} onClick={() => setCreateOpen(true)}>
+            {catalogue.project.newRepository}
+          </LimitedButton>
         )}
       </div>
       {loading && (
@@ -241,9 +266,9 @@ export function ProjectPage({
           title={catalogue.project.emptyTitle}
           description={catalogue.project.emptyDescription}
           action={
-            <Button onClick={() => setCreateOpen(true)}>
+            <LimitedButton reason={limitReason} onClick={() => setCreateOpen(true)}>
               {catalogue.project.emptyAction}
-            </Button>
+            </LimitedButton>
           }
         />
       )}
@@ -281,6 +306,8 @@ export function ProjectPage({
         <NewRepositoryDialog
           connection={connection}
           projectSlug={project.slug}
+          repositoryCount={repositories.length}
+          onLimit={setRepositoryLimit}
           onClose={() => setCreateOpen(false)}
           onCreated={(repository) => {
             setCreateOpen(false);

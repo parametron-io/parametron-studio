@@ -5,8 +5,10 @@ import { browseProjects, type BrowseProject } from "../lib/browse";
 import { reportFrontendError } from "../lib/diagnostics";
 import { errorMessageOf } from "../lib/errors";
 import type { AuthConnectionRequest } from "../lib/ipc";
+import { projectsFullText, type ProjectCreation } from "../lib/limits";
 import { isNetworkError, reportNetworkError, reportSessionError } from "../lib/requestStatus";
 import { Button, EmptyState, ErrorMessage, catalogue } from "../ui";
+import { LimitedButton } from "./LimitedButton";
 import { NewProjectDialog } from "./NewProjectDialog";
 
 export interface ProjectsPageProps {
@@ -18,6 +20,9 @@ export interface ProjectsPageProps {
   onOpenSettings: () => void;
   /** The page title says "No projects yet" when the list is loaded and empty. */
   onEmptyChange?: (empty: boolean) => void;
+  creation?: ProjectCreation;
+  /** The number of projects, the role or the limit is not what it was. */
+  onCreationChange?: () => void;
 }
 
 function sortProjects(items: BrowseProject[]): BrowseProject[] {
@@ -34,6 +39,8 @@ export function ProjectsPage({
   onOpenProject,
   onOpenSettings,
   onEmptyChange,
+  creation = { kind: "open" },
+  onCreationChange,
 }: ProjectsPageProps) {
   const [projects, setProjects] = useState<BrowseProject[]>([]);
   const [loading, setLoading] = useState(false);
@@ -151,6 +158,14 @@ export function ProjectsPage({
     );
   }
 
+  const newProject = creation.kind !== "forbidden" && (
+    <LimitedButton
+      reason={creation.kind === "full" ? projectsFullText(creation.owned, creation.limit) : null}
+      onClick={() => setCreateOpen(true)}
+    >
+      {catalogue.projects.newProject}
+    </LimitedButton>
+  );
   const trimmedQuery = query.trim().toLowerCase();
   const filteredProjects = trimmedQuery
     ? projects.filter((project) => project.name.toLowerCase().includes(trimmedQuery))
@@ -170,9 +185,7 @@ export function ProjectsPage({
             disabled={offline}
             onChange={(event) => setQuery(event.target.value)}
           />
-          {!offline && (
-            <Button onClick={() => setCreateOpen(true)}>{catalogue.projects.newProject}</Button>
-          )}
+          {!offline && newProject}
         </div>
       )}
       {loading && (
@@ -205,10 +218,10 @@ export function ProjectsPage({
           </div>
         </>
       )}
-      {loadedEmpty && (
+      {loadedEmpty && newProject && (
         <div className="studio-projects-none">
           <h2>{catalogue.projects.noneCreateTitle}</h2>
-          <Button onClick={() => setCreateOpen(true)}>{catalogue.projects.newProject}</Button>
+          {newProject}
         </div>
       )}
       {!offline && !error && projects.length > 0 && filteredProjects.length === 0 && (
@@ -245,8 +258,11 @@ export function ProjectsPage({
       {createOpen && (
         <NewProjectDialog
           connection={connection}
+          creation={creation}
+          onLimit={onCreationChange}
           onClose={() => setCreateOpen(false)}
           onCreated={(project) => {
+            onCreationChange?.();
             setCreateOpen(false);
             setProjects((previous) =>
               sortProjects([

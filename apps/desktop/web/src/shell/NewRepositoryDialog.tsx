@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { BrowseRepository } from "../lib/browse";
 import { errorMessageOf } from "../lib/errors";
 import type { AuthConnectionRequest } from "../lib/ipc";
+import { limitMessageOf, repositoryLimitOf } from "../lib/limits";
 import type { ProjectVisibility } from "../lib/projects";
 import { createRepository } from "../lib/repositories";
 import { errorCodeOf, isNetworkError, reportSessionError } from "../lib/requestStatus";
@@ -11,6 +12,10 @@ import { Button, Dialog, ErrorMessage, Input, Select, catalogue } from "../ui";
 export interface NewRepositoryDialogProps {
   connection: AuthConnectionRequest;
   projectSlug: string;
+  /** How many repositories the list shows. */
+  repositoryCount: number;
+  /** The server refused, because the project may have only `limit` repositories. */
+  onLimit: (limit: number) => void;
   onClose: () => void;
   onCreated: (repository: BrowseRepository) => void;
   refreshRepositories: (connection: AuthConnectionRequest) => Promise<BrowseRepository[]>;
@@ -25,6 +30,8 @@ const VISIBILITY_OPTIONS: Array<{ value: ProjectVisibility; label: string }> = [
 export function NewRepositoryDialog({
   connection,
   projectSlug,
+  repositoryCount,
+  onLimit,
   onClose,
   onCreated,
   refreshRepositories,
@@ -105,7 +112,14 @@ export function NewRepositoryDialog({
       }
       const code = errorCodeOf(error);
       const backendMessage = errorMessageOf(error, "");
-      if (code === "invalid_slug") {
+      const limitMessage = limitMessageOf(error, repositoryCount);
+      if (limitMessage) {
+        setFormError(limitMessage);
+        const limit = repositoryLimitOf(error);
+        if (limit !== null) {
+          onLimit(limit);
+        }
+      } else if (code === "invalid_slug") {
         setIdentifierError(backendMessage || catalogue.project.identifierInvalid);
       } else if (code === "repository_exists") {
         setIdentifierError(backendMessage || catalogue.project.identifierTaken);

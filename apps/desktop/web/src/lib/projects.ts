@@ -12,6 +12,19 @@ export interface CreateProjectRequest {
   visibility?: ProjectVisibility;
 }
 
+export interface ProjectStorageResponse {
+  usedBytes: number;
+  /** Missing means no limit. */
+  limitBytes?: number;
+}
+
+export async function projectStorage(request: {
+  connection: AuthConnectionRequest;
+  project: string;
+}): Promise<ProjectStorageResponse> {
+  return invoke<ProjectStorageResponse>("project_storage", { request });
+}
+
 export async function createProject(request: CreateProjectRequest): Promise<BrowseProject> {
   return invoke<BrowseProject>("create_project", { request });
 }

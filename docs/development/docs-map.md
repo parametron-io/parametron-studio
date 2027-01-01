@@ -67,6 +67,7 @@ design manifest live in `parametron-docs`:
 | Requests and start commands for runners | [ADR 0036](../decisions/0036-runner-requests.md) |
 | Screens for runners | [ADR 0037](../decisions/0037-runner-screens.md) |
 | Admin area: menu, page frame, access | [ADR 0038](../decisions/0038-admin-area.md) |
+| What a role and a limit allow: projects, repositories, storage, file size | [ADR 0039](../decisions/0039-roles-and-limits.md) |
 | Phase closure audit checklist and validation evidence | [Phase Closure Audit](phase-closure-audit.md) |
 | Future 3D/Office/PDF viewer and PR approval extension boundaries | [Future Viewer and Approval Boundaries](future-viewers-and-approvals.md) |
 

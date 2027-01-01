@@ -63,6 +63,7 @@ import {
 } from "./lib/ipc";
 import { ConnectScreen, type ServerChoice } from "./shell/ConnectScreen";
 import { ProfileDialog } from "./shell/ProfileDialog";
+import { projectCreationOf } from "./lib/limits";
 import { ProjectPage } from "./shell/ProjectPage";
 import { ProjectsPage } from "./shell/ProjectsPage";
 import { RepositoryPage } from "./shell/RepositoryPage";
@@ -633,6 +634,21 @@ export function App() {
     };
   }, [authenticated, connection.baseUrl, settingsReady, validateSessionNow]);
 
+  /** For a change made just now, which a request already on its way may not show. */
+  const validateSessionAnew = async () => {
+    await sessionValidationRef.current?.promise;
+    await validateSessionNow();
+  };
+
+  const projectCreation = projectCreationOf(auth?.user);
+  // The answer to a sign-in has the role, but not the limit.
+  const limitsMissing = auth?.user?.role !== undefined && auth.user.projectsOwned === undefined;
+  useEffect(() => {
+    if (limitsMissing) {
+      void validateSessionNow();
+    }
+  }, [limitsMissing, validateSessionNow]);
+
   useEffect(() => {
     if (!settingsReady) {
       return;
@@ -1168,7 +1184,9 @@ export function App() {
       ? noProjects
         ? auth?.user?.isInstanceAdmin
           ? catalogue.projects.noneLeadAdmin
-          : catalogue.projects.noneLead
+          : projectCreation.kind === "forbidden"
+            ? catalogue.projects.noneLeadMember
+            : catalogue.projects.noneLead
         : catalogue.projects.lead
       : route.name === "notifications"
         ? catalogue.notifications.lead
@@ -1367,6 +1385,8 @@ export function App() {
                 onOpenProject={(project) => navigate({ name: "project", project })}
                 onOpenSettings={() => navigate({ name: "settings" })}
                 onEmptyChange={setNoProjects}
+                creation={projectCreation}
+                onCreationChange={() => void validateSessionAnew()}
               />
             )}
             {route.name === "project" && (
@@ -1375,6 +1395,9 @@ export function App() {
                 authenticated={authenticated}
                 online={online}
                 currentUsername={auth?.user?.username}
+                showStorage={
+                  auth?.user?.role !== undefined && auth.user.id === route.project.ownerId
+                }
                 project={route.project}
                 onOpenRepository={(repository) =>
                   navigate({

@@ -1239,3 +1239,20 @@ header + .studio-setup-row {
   font-size: 0.82rem;
   overflow-wrap: anywhere;
 }
+
+.studio-limited {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.studio-limited-reason {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.studio-limited .ui-button {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
