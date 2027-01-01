@@ -976,6 +976,28 @@ export const catalogue = {
     deniedTitle: "This page is for administrators",
     deniedText: "Ask an administrator of this server if you need a runner.",
   },
+  newPassword: {
+    title: "Choose a new password",
+    lead: "An admin gave you a temporary password. Choose your own to continue.",
+    next: "New password",
+    hint: "At least {length} characters.",
+    tooShort: "Use at least {length} characters.",
+    unchanged: "This is the temporary password. Choose a different one.",
+    again: "Repeat it",
+    different: "The two passwords are different.",
+    temporary: "Temporary password",
+    temporaryMissing: "Enter the temporary password you got.",
+    temporaryWrong:
+      "The server does not accept this temporary password. Enter the newest one you got.",
+    save: "Save and continue",
+    saving: "Saving…",
+    signOut: "Sign out",
+    failed: "Your new password could not be saved",
+    noConnection:
+      "The server did not answer. Check your connection, then press Save and continue again.",
+    savedBefore:
+      "Your password was already changed. Sign in next time with the one you chose first.",
+  },
   signIn: {
     username: "Username",
     password: "Password",

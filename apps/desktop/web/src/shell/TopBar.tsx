@@ -42,6 +42,56 @@ function initials(username: string): string {
   return trimmed.slice(0, 2).toUpperCase();
 }
 
+function BrandMark() {
+  return (
+    <>
+      <span className="studio-brand-mark" aria-hidden="true">
+        <img className="studio-brand-mark-dark" src={markOnDark} alt="" width="28" height="28" />
+        <img className="studio-brand-mark-light" src={markOnLight} alt="" width="28" height="28" />
+      </span>
+      <span className="studio-brand-name">{catalogue.brand.wordmark}</span>
+    </>
+  );
+}
+
+function ServerStatusLabel({ serverStatus }: { serverStatus: ServerStatus }) {
+  const label = STATUS_LABELS[serverStatus];
+  return (
+    <div
+      className={`studio-server-status studio-server-status-${serverStatus}`}
+      role="status"
+      aria-label={`${catalogue.server.statusLabel}: ${label}`}
+    >
+      <span className="studio-server-dot" aria-hidden="true" />
+      <span>{label}</span>
+    </div>
+  );
+}
+
+/** The bar without anything to open, while the user has to do something first. */
+export function AccountBar({
+  serverStatus,
+  username,
+}: {
+  serverStatus: ServerStatus;
+  username: string;
+}) {
+  return (
+    <header className="studio-topbar">
+      <span className="studio-topbar-brand">
+        <BrandMark />
+      </span>
+      <div className="studio-topbar-search-slot" aria-hidden="true" />
+      <div className="studio-topbar-actions">
+        <ServerStatusLabel serverStatus={serverStatus} />
+        <span className="studio-profile-button" role="img" aria-label={username} title={username}>
+          {initials(username)}
+        </span>
+      </div>
+    </header>
+  );
+}
+
 function AdminBreadcrumb({ route, onRunners }: { route: AdminRoute; onRunners: () => void }) {
   const separator = (
     <span className="studio-breadcrumb-separator" aria-hidden="true">
@@ -98,7 +148,6 @@ export function TopBar({
         : route.name === "settings"
           ? catalogue.nav.settings
           : null;
-  const statusLabel = STATUS_LABELS[serverStatus];
 
   return (
     <header className="studio-topbar">
@@ -119,11 +168,7 @@ export function TopBar({
         aria-label={catalogue.brand.wordmark}
         onClick={onProjects}
       >
-        <span className="studio-brand-mark" aria-hidden="true">
-          <img className="studio-brand-mark-dark" src={markOnDark} alt="" width="28" height="28" />
-          <img className="studio-brand-mark-light" src={markOnLight} alt="" width="28" height="28" />
-        </span>
-        <span className="studio-brand-name">{catalogue.brand.wordmark}</span>
+        <BrandMark />
       </button>
 
       {adminDenied ? (
@@ -193,14 +238,7 @@ export function TopBar({
             {catalogue.nav.admin}
           </button>
         )}
-        <div
-          className={`studio-server-status studio-server-status-${serverStatus}`}
-          role="status"
-          aria-label={`${catalogue.server.statusLabel}: ${statusLabel}`}
-        >
-          <span className="studio-server-dot" aria-hidden="true" />
-          <span>{statusLabel}</span>
-        </div>
+        <ServerStatusLabel serverStatus={serverStatus} />
         <button
           type="button"
           className="studio-icon-button"

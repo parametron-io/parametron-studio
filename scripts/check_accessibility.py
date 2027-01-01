@@ -98,6 +98,7 @@ REQUIRED_MARKERS = [
     ("apps/desktop/web/src/features/runners/RunnersPages.tsx", ["catalogue.runners", "headingRef", "AdminPage", "scope=\"col\""]),
     ("apps/desktop/web/src/features/runners/RunnerConnect.tsx", ["aria-live=\"polite\"", "role=\"status\""]),
     ("apps/desktop/web/src/features/runners/RunnerParts.tsx", ["aria-disabled", "aria-describedby"]),
+    ("apps/desktop/web/src/shell/NewPasswordScreen.tsx", ["aria-label", "autoFocus", "tabIndex={-1}"]),
     ("apps/desktop/web/src/features/admin/AdminMenu.tsx", ["aria-label", "aria-current"]),
     ("apps/desktop/web/src/features/admin/AdminPage.tsx", ["headingRef", "role=\"status\"", "aria-busy", "PAUSED_ID"]),
     ("apps/desktop/web/src/features/admin/ServerPage.tsx", ["role=\"status\"", "headingRef", "aria-hidden"]),

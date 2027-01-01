@@ -1,5 +1,6 @@
 export const STUDIO_NETWORK_ERROR_EVENT = "parametron-studio:network-error";
 export const STUDIO_SESSION_ERROR_EVENT = "parametron-studio:session-error";
+export const STUDIO_PASSWORD_CHANGE_EVENT = "parametron-studio:password-change-required";
 
 export type ServerStatus =
   | "checking"
@@ -125,6 +126,13 @@ export function reportSessionError(error: unknown): void {
   window.dispatchEvent(
     new CustomEvent(STUDIO_SESSION_ERROR_EVENT, { detail: { code: errorCodeOf(error) } }),
   );
+}
+
+/** The server wants a new password first, whatever was asked. */
+export function reportPasswordChangeRequired(error: unknown): void {
+  if (typeof window !== "undefined" && errorCodeOf(error) === "password_change_required") {
+    window.dispatchEvent(new CustomEvent(STUDIO_PASSWORD_CHANGE_EVENT));
+  }
 }
 
 /** Broadcast transport failures so App can update PDM status immediately. */

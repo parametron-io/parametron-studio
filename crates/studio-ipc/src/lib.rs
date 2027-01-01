@@ -152,6 +152,25 @@ pub struct AuthLoginRequest {
     pub password: String,
 }
 
+/// Passwords are only passed on to the server. Debug output redacts them.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthChangePasswordRequest {
+    pub connection: AuthConnectionRequest,
+    pub current_password: String,
+    pub new_password: String,
+}
+
+impl fmt::Debug for AuthChangePasswordRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AuthChangePasswordRequest")
+            .field("connection", &self.connection)
+            .field("current_password", &"[REDACTED]")
+            .field("new_password", &"[REDACTED]")
+            .finish()
+    }
+}
+
 impl fmt::Debug for AuthLoginRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("AuthLoginRequest")
@@ -540,6 +559,11 @@ pub struct AuthUserSummary {
     /// With `projects_owned`, a missing value means no limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_limit: Option<i64>,
+    /// The password is temporary and has to be replaced before anything else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub must_change_password: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_password_length: Option<u32>,
 }
 
 /// Credential-free authentication status returned to the frontend.

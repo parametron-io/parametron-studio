@@ -85,6 +85,20 @@ pub struct User {
         skip_serializing_if = "Option::is_none"
     )]
     pub project_limit: Option<i64>,
+    /// The password is temporary. Until the user chose a new one the server
+    /// refuses nearly every request. Missing from an older server.
+    #[serde(
+        default,
+        rename = "must_change_password",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub must_change_password: Option<bool>,
+    #[serde(
+        default,
+        rename = "min_password_length",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub min_password_length: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -93,6 +107,22 @@ pub struct UserSession {
     pub token_type: String,
     pub expires_at: String,
     pub user: User,
+    #[serde(default)]
+    pub must_change_password: Option<bool>,
+    #[serde(default)]
+    pub min_password_length: Option<u32>,
+}
+
+/// Body of `POST /api/v1/auth/password`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChangePasswordRequest {
+    pub current_password: SecretString,
+    pub new_password: SecretString,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ChangePasswordResponse {
+    pub changed: bool,
 }
 
 /// Answer of `GET /api/v1/setup`.

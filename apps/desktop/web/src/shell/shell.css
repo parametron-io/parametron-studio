@@ -1262,3 +1262,59 @@ header + .studio-setup-row {
   cursor: not-allowed;
   opacity: 0.55;
 }
+
+/* Sizes follow "New password" in docs/design/admin/mockup.html. */
+.studio-new-password {
+  min-height: 100vh;
+  background: var(--void);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.studio-new-password main {
+  padding: 70px 18px 28px;
+}
+
+.studio-new-password .studio-auth-card {
+  gap: 14px;
+  width: min(420px, 100%);
+  margin: 0 auto;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.studio-new-password h1 {
+  font-size: 23px;
+}
+
+.studio-new-password .studio-auth-lead {
+  font-size: 14px;
+}
+
+.studio-new-password .studio-topbar-brand,
+.studio-new-password .studio-topbar-brand:hover,
+.studio-new-password .studio-profile-button,
+.studio-new-password .studio-profile-button:hover {
+  border-color: transparent;
+  background: transparent;
+  cursor: default;
+}
+
+.studio-new-password .studio-profile-button,
+.studio-new-password .studio-profile-button:hover {
+  border-color: var(--line);
+  background: var(--surface);
+}
+
+.studio-new-password .studio-topbar-search-slot {
+  flex: 1 1 auto;
+}
+
+.studio-new-password-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

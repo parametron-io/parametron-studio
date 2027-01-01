@@ -18,6 +18,7 @@ import {
 } from "./lib/notifications";
 import {
   STUDIO_NETWORK_ERROR_EVENT,
+  STUDIO_PASSWORD_CHANGE_EVENT,
   STUDIO_SESSION_ERROR_EVENT,
   errorCodeOf,
   isCertificateError,
@@ -61,6 +62,7 @@ import {
   type NotificationStreamStateKind,
 } from "./lib/ipc";
 import { ConnectScreen, type ServerChoice } from "./shell/ConnectScreen";
+import { NewPasswordScreen } from "./shell/NewPasswordScreen";
 import { ProfileDialog } from "./shell/ProfileDialog";
 import { projectCreationOf } from "./lib/limits";
 import { ProjectPage } from "./shell/ProjectPage";
@@ -165,6 +167,8 @@ export function App() {
   const [serverStatus, setServerStatus] = useState<ServerStatus>("checking");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  /** From the sign-in until the user chose a new one, and only in memory. */
+  const [temporaryPassword, setTemporaryPassword] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
   const [choosingServer, setChoosingServer] = useState(false);
   // The answer is kept with its server, so it can never show for another one.
@@ -211,7 +215,10 @@ export function App() {
     [settings?.allowInsecureHttp, settings?.serverUrl],
   );
   const settingsReady = Boolean(settings?.serverUrl);
-  const authenticated = Boolean(auth?.authenticated);
+  // With a temporary password the server refuses everything but a new one, so
+  // the rest of Studio waits as it does without a session.
+  const mustChangePassword = Boolean(auth?.authenticated && auth.user?.mustChangePassword);
+  const authenticated = Boolean(auth?.authenticated) && !mustChangePassword;
   const currentUserIdentity =
     auth?.authenticated && auth.user
       ? `user:${auth.user.id}:${auth.user.username}`
@@ -354,7 +361,7 @@ export function App() {
 
   useEffect(() => {
     const requestId = ++healthRequestRef.current;
-    if (!settingsReady || !authChecked || !connection.baseUrl) {
+    if (!settingsReady || !authChecked || mustChangePassword || !connection.baseUrl) {
       setPdmVersionState({ kind: "unknown" });
       return;
     }
@@ -379,7 +386,7 @@ export function App() {
       if (healthRequestRef.current === requestId) healthRequestRef.current += 1;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settingsReady, authChecked, connection.baseUrl, connection.allowInsecureHttp, currentUserIdentity, online]);
+  }, [settingsReady, authChecked, connection.baseUrl, connection.allowInsecureHttp, currentUserIdentity, mustChangePassword, online]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -414,6 +421,12 @@ export function App() {
       setProfileOpen(false);
     }
   }, [authenticated]);
+
+  useEffect(() => {
+    if (!mustChangePassword) {
+      setTemporaryPassword("");
+    }
+  }, [mustChangePassword]);
 
   useEffect(() => {
     const previousContext = contextRef.current;
@@ -526,6 +539,14 @@ export function App() {
     }
   }, [adminRefused]);
 
+  /** The page of this user stays behind the screen for the new password. */
+  const keepShellFor = useCallback((status: AuthStatusResponse) => {
+    if (status.authenticated && status.user?.mustChangePassword) {
+      const key = `${connectionRef.current.baseUrl}|user:${status.user.id}:${status.user.username}`;
+      setSuspendedShellKey(shellKeyRef.current === key ? key : null);
+    }
+  }, []);
+
   const suspendShellForSessionExpiry = useCallback((baseUrl: string, preserveKey: string | null) => {
     setAuth({ authenticated: false, baseUrl, reason: "unauthorized" });
     setAuthChecked(true);
@@ -564,6 +585,7 @@ export function App() {
           return;
         }
         setAuth(validated);
+        keepShellFor(validated);
         setAuthError(null);
         setAuthErrorCode("");
         setServerStatus(statusFromAuth(validated));
@@ -610,7 +632,7 @@ export function App() {
     record.promise = task;
     sessionValidationRef.current = record;
     return task;
-  }, [settingsReady, suspendShellForSessionExpiry]);
+  }, [keepShellFor, settingsReady, suspendShellForSessionExpiry]);
 
   useEffect(() => {
     const onOnline = () => {
@@ -634,19 +656,32 @@ export function App() {
   }, [authenticated, connection.baseUrl, settingsReady, validateSessionNow]);
 
   /** For a change made just now, which a request already on its way may not show. */
-  const validateSessionAnew = async () => {
+  const validateSessionAnew = useCallback(async () => {
     await sessionValidationRef.current?.promise;
     await validateSessionNow();
-  };
+  }, [validateSessionNow]);
+
+  useEffect(() => {
+    if (!authenticated) {
+      return;
+    }
+    const onPasswordChangeRequired = () => {
+      void validateSessionAnew();
+    };
+    window.addEventListener(STUDIO_PASSWORD_CHANGE_EVENT, onPasswordChangeRequired);
+    return () => {
+      window.removeEventListener(STUDIO_PASSWORD_CHANGE_EVENT, onPasswordChangeRequired);
+    };
+  }, [authenticated, validateSessionAnew]);
 
   const projectCreation = projectCreationOf(auth?.user);
   // The answer to a sign-in has the role, but not the limit.
   const limitsMissing = auth?.user?.role !== undefined && auth.user.projectsOwned === undefined;
   useEffect(() => {
-    if (limitsMissing) {
+    if (authenticated && limitsMissing) {
       void validateSessionNow();
     }
-  }, [limitsMissing, validateSessionNow]);
+  }, [authenticated, limitsMissing, validateSessionNow]);
 
   useEffect(() => {
     if (!settingsReady) {
@@ -725,6 +760,7 @@ export function App() {
   const companyNeeded =
     settingsReady &&
     authChecked &&
+    !mustChangePassword &&
     (!authenticated || !settings?.workspaceFolder) &&
     !choosingServer &&
     !setupOfServer;
@@ -807,6 +843,7 @@ export function App() {
           .then((status) => {
             if (active) {
               setAuth(status);
+              keepShellFor(status);
               setAuthChecked(true);
               if (!status.authenticated && status.reason && status.reason !== "logged_out") {
                 setSessionExpiredNotice(true);
@@ -861,7 +898,7 @@ export function App() {
         }
       });
     };
-  }, [connection, settingsReady, validateSessionNow]);
+  }, [connection, keepShellFor, settingsReady, validateSessionNow]);
 
   useEffect(() => {
     let active = true;
@@ -1077,6 +1114,11 @@ export function App() {
       setPassword("");
       setServerStatus("connected");
       setSessionExpiredNotice(false);
+      if (status.user?.mustChangePassword) {
+        keepShellFor(status);
+        setTemporaryPassword(password);
+        return;
+      }
       showToast(catalogue.settings.signedInSuccess, "success");
     } catch (error: unknown) {
       if (connectionRef.current !== connection) {
@@ -1102,6 +1144,19 @@ export function App() {
       reportFrontendError("auth-login", error);
     } finally {
       setAuthBusy(false);
+    }
+  };
+
+  const finishNewPassword = (status: AuthStatusResponse, chosen: boolean) => {
+    if (connectionRef.current !== connection) {
+      return;
+    }
+    setAuth(status);
+    setAuthError(null);
+    setAuthErrorCode("");
+    setServerStatus("connected");
+    if (!chosen) {
+      showToast(catalogue.newPassword.savedBefore, "info", 0);
     }
   };
 
@@ -1236,6 +1291,29 @@ export function App() {
           damagedWarning={startupWarning}
           overlay={showShell}
           onConnected={connectServer}
+        />
+      );
+    }
+    if (mustChangePassword) {
+      return (
+        <NewPasswordScreen
+          key={currentUserIdentity}
+          connection={connection}
+          username={auth?.user?.username ?? ""}
+          serverStatus={online ? serverStatus : "offline"}
+          temporaryPassword={temporaryPassword}
+          minLength={auth?.user?.minPasswordLength}
+          overlay={showShell}
+          signingOut={authBusy}
+          signOutError={authError}
+          waitForSessionCheck={async () => sessionValidationRef.current?.promise}
+          onSaved={finishNewPassword}
+          onTemporaryPasswordRefused={() => setTemporaryPassword("")}
+          onServerStatus={setServerStatus}
+          onSessionEnded={() =>
+            suspendShellForSessionExpiry(connection.baseUrl, shellKeyRef.current)
+          }
+          onSignOut={() => void submitLogout()}
         />
       );
     }

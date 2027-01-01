@@ -579,6 +579,14 @@ impl PdmClient {
         self.get_json("/api/v1/auth/me").await
     }
 
+    /// Sent once: a second try would meet the password that the first one set.
+    pub async fn change_password(
+        &self,
+        request: &ChangePasswordRequest,
+    ) -> Result<ChangePasswordResponse, PdmError> {
+        self.post_json("/api/v1/auth/password", request).await
+    }
+
     pub async fn issue_api_token(
         &self,
         request: &CreateAPITokenRequest,
