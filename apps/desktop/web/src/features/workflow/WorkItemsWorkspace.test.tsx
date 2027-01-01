@@ -617,6 +617,8 @@ describe("WorkItemsWorkspace WorkItem, attachment, and pull-request flows", () =
     await screen.findByText("Bearing overheating");
     fireEvent.click(screen.getByRole("tab", { name: "Pull requests" }));
     await screen.findByText("Release bearing fix");
+    // The details come after the list, and only loaded ones are kept offline.
+    await screen.findByRole("button", { name: "Merge into main" });
     const callsBeforeOffline = vi.mocked(pullRequestsList).mock.calls.length;
     online.rerender(
       <WorkItemsWorkspace
