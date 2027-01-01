@@ -7,6 +7,7 @@ vi.mock("./lib/ipc", () => ({
   onStudioEvent: vi.fn(),
   authStatus: vi.fn(),
   authLogin: vi.fn(),
+  authChangePassword: vi.fn(),
   authLogout: vi.fn(),
   authValidateSession: vi.fn(),
 }));
@@ -139,7 +140,7 @@ import { browseBranches, browseProjects, browseRepositories, browseTree, type Br
 import { createProject } from "./lib/projects";
 import { runnerCreate, runnersList, type Runner } from "./lib/runners";
 import { createRepository } from "./lib/repositories";
-import { authLogin, authLogout, authStatus, authValidateSession, onStudioEvent, type AuthStatusResponse, type StudioEvent } from "./lib/ipc";
+import { authChangePassword, authLogin, authLogout, authStatus, authValidateSession, onStudioEvent, type AuthStatusResponse, type StudioEvent } from "./lib/ipc";
 import { notificationsList, notificationsStreamStart, notificationsStreamStop } from "./lib/notifications";
 import { pullRequestsList, workItemsList } from "./lib/workflow";
 import { workspaceLocks, workspaceLoad } from "./lib/workspace";
@@ -162,7 +163,7 @@ import {
   type SetupStatusResponse,
 } from "./lib/setup";
 import { loadStudioState } from "./lib/studioState";
-import { STUDIO_SESSION_ERROR_EVENT } from "./lib/requestStatus";
+import { STUDIO_PASSWORD_CHANGE_EVENT, STUDIO_SESSION_ERROR_EVENT } from "./lib/requestStatus";
 import { pdmHealth, studioVersion, type PdmHealthResponse } from "./lib/versions";
 import { LEGACY_THEME_STORAGE_KEY, THEME_STORAGE_KEY } from "./theme/theme";
 
@@ -1883,6 +1884,175 @@ describe("App shell and PDM connection/auth boundary", () => {
       );
     });
   });
+  describe("a temporary password", () => {
+    const baseUrl = defaultSettings.serverUrl ?? "";
+    const signedOut: AuthStatusResponse = { authenticated: false, baseUrl, reason: "logged_out" };
+    const free: AuthStatusResponse = {
+      authenticated: true,
+      baseUrl,
+      user: { ...alice, role: "member", projectsOwned: 0, mustChangePassword: false },
+    };
+    const held: AuthStatusResponse = {
+      ...free,
+      user: { ...alice, role: "member", mustChangePassword: true, minPasswordLength: 12 },
+    };
+    const screenTitle = { name: "Choose a new password" };
+    const type = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const signIn = async () => {
+      await screen.findByRole("button", { name: "Sign in" });
+      type("Username", "alice");
+      type("Password", "temporary-one");
+      fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+      await screen.findByRole("heading", screenTitle);
+    };
+    const choose = (value = "my-own-secret") => {
+      type("New password", value);
+      type("Repeat it", value);
+      fireEvent.click(screen.getByRole("button", { name: "Save and continue" }));
+    };
+    /** Everything that Studio would ask the server by itself. */
+    const asked = () =>
+      [
+        mockedAuthValidateSession,
+        mockedPdmHealth,
+        mockedSetupStatus,
+        mockedNotificationsList,
+        mockedNotificationsStreamStart,
+        mockedBrowseProjects,
+      ].map((request) => request.mock.calls.length);
+
+    beforeEach(() => {
+      vi.mocked(authChangePassword).mockReset().mockImplementation(async () => {
+        mockedAuthValidateSession.mockResolvedValue(free);
+        return { ...free, user: { ...alice, role: "member", mustChangePassword: false } };
+      });
+      mockedAuthValidateSession.mockResolvedValue(free);
+      mockedBrowseProjects.mockResolvedValue({ projects });
+    });
+
+    it("is replaced right after the sign-in, before anything else is asked", async () => {
+      mockedSettingsLoad.mockResolvedValue({
+        ...loadedFrom,
+        settings: { ...defaultSettings, workspaceFolder: undefined },
+      });
+      mockedAuthStatus.mockResolvedValue(signedOut);
+      mockedAuthLogin.mockResolvedValue(held);
+      render(<App />);
+      await screen.findByRole("button", { name: "Sign in" });
+      await waitFor(() => expect(mockedPdmHealth).toHaveBeenCalled());
+      const before = asked();
+      await signIn();
+      expect(screen.getByLabelText("New password")).toHaveFocus();
+      expect(screen.getByText("At least 12 characters.")).toBeInTheDocument();
+      expect(screen.queryByLabelText("Temporary password")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Admin|Settings|Notifications|Profile/ })).toBeNull();
+      fireEvent.focus(window);
+      fireEvent(document, new Event("visibilitychange"));
+      fireEvent(window, new Event("online"));
+      await act(async () => undefined);
+      expect(asked()).toEqual(before);
+
+      choose();
+      // The normal start follows, here on a new computer.
+      expect(await screen.findByRole("heading", { name: "Set up this computer" })).toBeInTheDocument();
+      expect(authChangePassword).toHaveBeenCalledExactlyOnceWith({
+        connection: expect.objectContaining({ baseUrl }),
+        currentPassword: "temporary-one",
+        newPassword: "my-own-secret",
+      });
+      expect(mockedAuthValidateSession).toHaveBeenCalled();
+    });
+
+    it("is asked for after a restart, and kept nowhere", async () => {
+      mockedAuthStatus.mockResolvedValue(held);
+      mockedAuthValidateSession.mockResolvedValue(held);
+      render(<App />);
+      await screen.findByRole("heading", screenTitle);
+      type("Temporary password", "temporary-one");
+      choose();
+      expect(await screen.findByRole("heading", { name: "Projects" })).toBeInTheDocument();
+      expect(authChangePassword).toHaveBeenCalledTimes(1);
+      const kept = JSON.stringify([
+        { ...window.localStorage },
+        { ...window.sessionStorage },
+        window.history.state,
+        mockedSettingsSave.mock.calls,
+        vi.mocked(reportFrontendError).mock.calls,
+      ]);
+      expect(kept).not.toMatch(/temporary-one|my-own-secret/);
+      expect(document.body.innerHTML).not.toMatch(/temporary-one|my-own-secret/);
+    });
+
+    it("opens the screen over the page that was open, and the page comes back", async () => {
+      mockedAuthStatus.mockResolvedValue(free);
+      render(<App />);
+      fireEvent.click(await screen.findByRole("button", { name: /Alpha/ }));
+      const page = await screen.findByRole("heading", { name: "Alpha" });
+      await waitFor(() => expect(mockedNotificationsStreamStart).toHaveBeenCalled());
+      mockedAuthValidateSession.mockResolvedValue(held);
+      fireEvent(window, new CustomEvent(STUDIO_PASSWORD_CHANGE_EVENT));
+      await screen.findByRole("heading", screenTitle);
+      expect(page).toBeInTheDocument();
+      expect(page.closest("[inert]")).not.toBeNull();
+      await waitFor(() => expect(mockedNotificationsStreamStop).toHaveBeenCalled());
+      const before = asked();
+      const repositoriesBefore = mockedBrowseRepositories.mock.calls.length;
+      fireEvent.focus(window);
+      fireEvent(window, new CustomEvent(STUDIO_PASSWORD_CHANGE_EVENT));
+      await act(async () => undefined);
+      expect(asked()).toEqual(before);
+      expect(mockedBrowseRepositories).toHaveBeenCalledTimes(repositoriesBefore);
+
+      type("Temporary password", "temporary-one");
+      choose();
+      await waitFor(() => expect(screen.queryByRole("heading", screenTitle)).toBeNull());
+      expect(page).toBeInTheDocument();
+      expect(page.closest("[inert]")).toBeNull();
+    });
+
+    it("goes back to the sign-in when the session ended", async () => {
+      mockedAuthStatus.mockResolvedValue(signedOut);
+      mockedAuthLogin.mockResolvedValue(held);
+      vi.mocked(authChangePassword).mockRejectedValue({ code: "unauthorized", message: "x" });
+      render(<App />);
+      await signIn();
+      choose();
+      expect(await screen.findByText(/Your session expired/)).toBeInTheDocument();
+      expect(screen.getByLabelText("Password")).toHaveValue("");
+    });
+
+    it("can sign out", async () => {
+      mockedAuthStatus.mockResolvedValue(signedOut);
+      mockedAuthLogin.mockResolvedValue(held);
+      mockedAuthLogout.mockResolvedValue(signedOut);
+      render(<App />);
+      await signIn();
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+      expect(authChangePassword).not.toHaveBeenCalled();
+    });
+
+    it("asks for the newest one when it was changed elsewhere meanwhile", async () => {
+      mockedAuthStatus.mockResolvedValue(signedOut);
+      mockedAuthLogin.mockResolvedValue(held);
+      vi.mocked(authChangePassword).mockRejectedValueOnce({ code: "wrong_password", message: "x" });
+      render(<App />);
+      await signIn();
+      choose();
+      const field = await screen.findByLabelText("Temporary password");
+      expect(field).toHaveFocus();
+      expect(field).toHaveAccessibleDescription(/does not accept this temporary password/);
+      expect(screen.getByLabelText("New password")).toHaveValue("my-own-secret");
+      type("Temporary password", "temporary-two");
+      fireEvent.click(screen.getByRole("button", { name: "Save and continue" }));
+      expect(await screen.findByRole("heading", { name: "Projects" })).toBeInTheDocument();
+      expect(authChangePassword).toHaveBeenLastCalledWith(
+        expect.objectContaining({ currentPassword: "temporary-two" }),
+      );
+    });
+  });
+
   describe("roles and limits", () => {
     const signedInAs = (more: object) => ({
       authenticated: true,

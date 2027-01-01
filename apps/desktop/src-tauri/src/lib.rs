@@ -31,39 +31,39 @@ use studio_ipc::{
     ApprovalSettingsGetRequest, ApprovalSettingsPRSummaryIpc, AttachmentDeleteRequest,
     AttachmentDownloadRequest, AttachmentDownloadResponse, AttachmentUploadRequest,
     AttachmentUploadResponse, AttachmentsListRequest, AttachmentsListResponse,
-    AuthApiTokenListResponse, AuthApiTokenSummary, AuthConnectionRequest, AuthIssueApiTokenRequest,
-    AuthLoginRequest, AuthRevokeApiTokenRequest, AuthStatusReason as IpcAuthStatusReason,
-    AuthStatusResponse, AuthTokenKindResponse, AuthUserSummary, BrowseBranch,
-    BrowseBranchesRequest, BrowseBranchesResponse, BrowseChangedPath, BrowseCommit,
-    BrowseCommitChangesRequest, BrowseCommitChangesResponse, BrowseCommitDiffRequest,
-    BrowseCommitListResponse, BrowseCommitRequest, BrowseCommitsRequest, BrowseCompareRequest,
-    BrowseDiffResponse, BrowseFileContentResponse, BrowseFileDiff, BrowseFileMetadata,
-    BrowseFileRequest, BrowseProject, BrowseProjectsRequest, BrowseProjectsResponse,
-    BrowseRepositoriesRequest, BrowseRepositoriesResponse, BrowseRepository, BrowseTreeEntry,
-    BrowseTreeRequest, BrowseTreeResponse, BrowserSelectionIpc, CadApplicationConfigIpc,
-    CadCommandConfigIpc, CadConfigSaveRequest, CadLaunchConfigIpc, CadOpenWorkspaceFileRequest,
-    CadOpenWorkspaceFileResponse, CreateProjectRequest, CreateRepositoryRequest,
-    DiagnosticsEntriesResponse, DiagnosticsEntryIpc, DiagnosticsExportRequest,
-    DiagnosticsExportResponse, DiagnosticsRecordRequest, DiagnosticsRecordResponse,
-    EffectiveApprovalPolicyIpc, FreecadDiscoverResponse, IpcError, NotificationIpc,
-    NotificationStreamStateKind, NotificationsListRequest, NotificationsListResponse,
-    NotificationsMarkReadRequest, NotificationsMarkReadResponse, NotificationsStreamStartRequest,
-    NotificationsStreamStartResponse, NotificationsStreamStopResponse, PdmClientConfigSummary,
-    PdmHealthRequest, PdmHealthResponse, PingRequest, PingResponse,
-    ProjectApprovalSettingsUpdateRequest, ProjectApprovalSettingsUpdateResponse,
-    ProjectStorageRequest, ProjectStorageResponse, ProjectTeamIpc, ProjectTeamMemberIpc,
-    ProjectTeamsRequest, ProjectTeamsResponse, ProjectUsersRequest, ProjectUsersResponse,
-    PullRequestBlockerIpc, PullRequestCreateRequest, PullRequestDetailRequest,
-    PullRequestDetailResponse, PullRequestDiffRequest, PullRequestMergeabilityIpc,
-    PullRequestReleaseRequest, PullRequestRequestReviewRequest, PullRequestReviewRequest,
-    PullRequestReviewRequestMarkerIpc, PullRequestsListRequest, PullRequestsListResponse,
-    RunnerCheckIpc, RunnerConnectResponse, RunnerCreateRequest, RunnerCurrentJobIpc, RunnerIpc,
-    RunnerJobPlaceIpc, RunnerPhaseIpc, RunnerProjectIpc, RunnerReconnectRequest, RunnerRequest,
-    RunnerUpdateCommandResponse, RunnersListResponse, SettingsLoadResponse,
-    SettingsMigrateLegacyRequest, SettingsMigrateLegacyResponse, SettingsSaveRequest,
-    SetupCheckIpc, SetupChecksResponse, SetupCompanyIpc, SetupCompleteRequest, SetupStateIpc,
-    SetupStatusResponse, SetupVerifyRequest, StateLoadResponse, StateSaveRequest, StudioEvent,
-    StudioSettingsIpc, StudioStateIpc, StudioVersionResponse, TeamMembersListRequest,
+    AuthApiTokenListResponse, AuthApiTokenSummary, AuthChangePasswordRequest,
+    AuthConnectionRequest, AuthIssueApiTokenRequest, AuthLoginRequest, AuthRevokeApiTokenRequest,
+    AuthStatusReason as IpcAuthStatusReason, AuthStatusResponse, AuthTokenKindResponse,
+    AuthUserSummary, BrowseBranch, BrowseBranchesRequest, BrowseBranchesResponse,
+    BrowseChangedPath, BrowseCommit, BrowseCommitChangesRequest, BrowseCommitChangesResponse,
+    BrowseCommitDiffRequest, BrowseCommitListResponse, BrowseCommitRequest, BrowseCommitsRequest,
+    BrowseCompareRequest, BrowseDiffResponse, BrowseFileContentResponse, BrowseFileDiff,
+    BrowseFileMetadata, BrowseFileRequest, BrowseProject, BrowseProjectsRequest,
+    BrowseProjectsResponse, BrowseRepositoriesRequest, BrowseRepositoriesResponse,
+    BrowseRepository, BrowseTreeEntry, BrowseTreeRequest, BrowseTreeResponse, BrowserSelectionIpc,
+    CadApplicationConfigIpc, CadCommandConfigIpc, CadConfigSaveRequest, CadLaunchConfigIpc,
+    CadOpenWorkspaceFileRequest, CadOpenWorkspaceFileResponse, CreateProjectRequest,
+    CreateRepositoryRequest, DiagnosticsEntriesResponse, DiagnosticsEntryIpc,
+    DiagnosticsExportRequest, DiagnosticsExportResponse, DiagnosticsRecordRequest,
+    DiagnosticsRecordResponse, EffectiveApprovalPolicyIpc, FreecadDiscoverResponse, IpcError,
+    NotificationIpc, NotificationStreamStateKind, NotificationsListRequest,
+    NotificationsListResponse, NotificationsMarkReadRequest, NotificationsMarkReadResponse,
+    NotificationsStreamStartRequest, NotificationsStreamStartResponse,
+    NotificationsStreamStopResponse, PdmClientConfigSummary, PdmHealthRequest, PdmHealthResponse,
+    PingRequest, PingResponse, ProjectApprovalSettingsUpdateRequest,
+    ProjectApprovalSettingsUpdateResponse, ProjectStorageRequest, ProjectStorageResponse,
+    ProjectTeamIpc, ProjectTeamMemberIpc, ProjectTeamsRequest, ProjectTeamsResponse,
+    ProjectUsersRequest, ProjectUsersResponse, PullRequestBlockerIpc, PullRequestCreateRequest,
+    PullRequestDetailRequest, PullRequestDetailResponse, PullRequestDiffRequest,
+    PullRequestMergeabilityIpc, PullRequestReleaseRequest, PullRequestRequestReviewRequest,
+    PullRequestReviewRequest, PullRequestReviewRequestMarkerIpc, PullRequestsListRequest,
+    PullRequestsListResponse, RunnerCheckIpc, RunnerConnectResponse, RunnerCreateRequest,
+    RunnerCurrentJobIpc, RunnerIpc, RunnerJobPlaceIpc, RunnerPhaseIpc, RunnerProjectIpc,
+    RunnerReconnectRequest, RunnerRequest, RunnerUpdateCommandResponse, RunnersListResponse,
+    SettingsLoadResponse, SettingsMigrateLegacyRequest, SettingsMigrateLegacyResponse,
+    SettingsSaveRequest, SetupCheckIpc, SetupChecksResponse, SetupCompanyIpc, SetupCompleteRequest,
+    SetupStateIpc, SetupStatusResponse, SetupVerifyRequest, StateLoadResponse, StateSaveRequest,
+    StudioEvent, StudioSettingsIpc, StudioStateIpc, StudioVersionResponse, TeamMembersListRequest,
     TeamMembersReplaceRequest, TeamMembersResponse, ThemePreferenceIpc, UserCreateRequest, UserIpc,
     UsersListRequest, UsersListResponse, ValidatePdmConfigRequest, WorkItemAttachmentIpc,
     WorkItemCommentAddRequest, WorkItemCommentIpc, WorkItemCreateRequest, WorkItemDetailRequest,
@@ -376,6 +376,8 @@ fn map_auth_status(status: AuthStatus) -> AuthStatusResponse {
             can_create_projects: user.can_create_projects,
             projects_owned: user.projects_owned,
             project_limit: user.project_limit,
+            must_change_password: user.must_change_password,
+            min_password_length: user.min_password_length,
         }),
         token_kind: status.token_kind.map(map_token_kind),
         expires_at: status.expires_at,
@@ -406,6 +408,29 @@ async fn auth_login_impl(
         .login(&request.username, &request.password)
         .await
         .map_err(map_auth_error)?;
+    Ok(map_auth_status(status))
+}
+
+async fn auth_change_password_impl(
+    state: &AuthState,
+    request: AuthChangePasswordRequest,
+) -> Result<AuthStatusResponse, IpcError> {
+    let manager = manager_for(state, &request.connection)?;
+    let status = manager
+        .change_password(&request.current_password, &request.new_password)
+        .await
+        .map_err(|error| {
+            // The shortest length may have changed since the sign-in.
+            let min_length = match &error {
+                AuthError::Pdm(pdm) if pdm.code() == "invalid_password" => pdm
+                    .details()
+                    .and_then(|details| details.get("minLength")?.as_u64()),
+                _ => None,
+            };
+            let mut mapped = map_auth_error(error);
+            mapped.details = min_length.map(|length| serde_json::json!({ "minLength": length }));
+            mapped
+        })?;
     Ok(map_auth_status(status))
 }
 
@@ -915,6 +940,17 @@ async fn auth_login(
     request: AuthLoginRequest,
 ) -> Result<AuthStatusResponse, IpcError> {
     let status = auth_login_impl(&state, request).await?;
+    emit_auth_changed(&app, &status);
+    Ok(status)
+}
+
+#[tauri::command]
+async fn auth_change_password(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AuthState>,
+    request: AuthChangePasswordRequest,
+) -> Result<AuthStatusResponse, IpcError> {
+    let status = auth_change_password_impl(&state, request).await?;
     emit_auth_changed(&app, &status);
     Ok(status)
 }
@@ -4000,6 +4036,7 @@ pub fn run() {
             runner_remove,
             runner_update_command,
             auth_login,
+            auth_change_password,
             auth_logout,
             auth_status,
             auth_validate_session,
@@ -4981,6 +5018,61 @@ mod tests {
     }
 
     /// A stored session, so a test needs no sign-in.
+    #[tokio::test]
+    async fn a_new_password_maps_the_contract_and_stays_secret() {
+        let mut answers = vec![
+            (200, r#"{"changed":true}"#),
+            (
+                403,
+                r#"{"error":{"code":"wrong_password","message":"current password is incorrect"}}"#,
+            ),
+            (
+                400,
+                r#"{"error":{"code":"invalid_password","message":"password must be between 12 and 256 characters","details":{"minLength":12,"maxLength":256}}}"#,
+            ),
+        ];
+        let (base_url, _handle) = start_server(move |method, path| {
+            assert_eq!((method, path), ("POST", "/api/v1/auth/password"));
+            let (status, body) = answers.pop().expect("answer");
+            (status, body.to_string())
+        });
+        let state = AuthState::with_store(session_store(&base_url));
+        let request = AuthChangePasswordRequest {
+            connection: AuthConnectionRequest {
+                base_url,
+                allow_insecure_http: true,
+                request_timeout_ms: Some(2000),
+            },
+            current_password: "temporary-one".to_string(),
+            new_password: "my-own-secret".to_string(),
+        };
+        let weak = auth_change_password_impl(&state, request.clone())
+            .await
+            .expect_err("weak");
+        assert_eq!(weak.code, "invalid_password");
+        assert_eq!(weak.details, Some(serde_json::json!({"minLength": 12})));
+        let wrong = auth_change_password_impl(&state, request.clone())
+            .await
+            .expect_err("wrong");
+        assert_eq!(
+            (wrong.code.as_str(), &wrong.details),
+            ("wrong_password", &None)
+        );
+        let status = auth_change_password_impl(&state, request.clone())
+            .await
+            .expect("changed");
+        assert!(status.authenticated);
+        assert_eq!(
+            status
+                .user
+                .as_ref()
+                .and_then(|user| user.must_change_password),
+            Some(false)
+        );
+        let shown = format!("{request:?} {weak:?} {wrong:?} {status:?}");
+        assert!(!shown.contains("temporary-one") && !shown.contains("my-own-secret"));
+    }
+
     fn session_store(base_url: &str) -> InMemoryCredentialStore {
         let store = InMemoryCredentialStore::new();
         let session = serde_json::json!({

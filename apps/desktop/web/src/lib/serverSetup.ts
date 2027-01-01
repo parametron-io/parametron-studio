@@ -21,7 +21,7 @@ export const NO_SECRETS: SetupSecrets = { code: "", password: "", passwordAgain:
 const SETUP_CODE_LENGTH = 8;
 const MAX_LOGO_BYTES = 1024 * 1024;
 const MAX_LOGO_PIXELS = 4096;
-const MIN_PASSWORD_LENGTH = 8;
+export const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_BYTES = 256;
 
 /** Show the code as `XXXX-XXXX` while it is typed or pasted. */
@@ -66,8 +66,11 @@ export function isEmailAddress(email: string): boolean {
   return email.length <= 254 && /^[^@\s]+@[^@\s]+$/.test(email);
 }
 
-export function passwordProblem(password: string): "short" | "long" | null {
-  if (password.length < MIN_PASSWORD_LENGTH) return "short";
+export function passwordProblem(
+  password: string,
+  minLength = MIN_PASSWORD_LENGTH,
+): "short" | "long" | null {
+  if (password.length < minLength) return "short";
   return new TextEncoder().encode(password).length > MAX_PASSWORD_BYTES ? "long" : null;
 }
 

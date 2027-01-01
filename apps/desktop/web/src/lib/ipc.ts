@@ -55,6 +55,9 @@ export interface AuthUserSummary {
   projectsOwned?: number;
   /** With `projectsOwned`, a missing value means no limit. */
   projectLimit?: number;
+  /** The password is temporary and has to be replaced before anything else. */
+  mustChangePassword?: boolean;
+  minPasswordLength?: number;
 }
 
 export type AuthTokenKind = "session" | "api_token";
@@ -80,6 +83,12 @@ export interface AuthLoginRequest {
   connection: AuthConnectionRequest;
   username: string;
   password: string;
+}
+
+export interface AuthChangePasswordRequest {
+  connection: AuthConnectionRequest;
+  currentPassword: string;
+  newPassword: string;
 }
 
 export interface AuthIssueApiTokenRequest {
@@ -146,6 +155,13 @@ export async function validatePdmConfig(
 /** Authenticate against PDM; raw tokens stay in the Rust backend secure store. */
 export async function authLogin(request: AuthLoginRequest): Promise<AuthStatusResponse> {
   return invoke<AuthStatusResponse>("auth_login", { request });
+}
+
+/** Replace the password of the signed-in user. Studio keeps neither of the two. */
+export async function authChangePassword(
+  request: AuthChangePasswordRequest,
+): Promise<AuthStatusResponse> {
+  return invoke<AuthStatusResponse>("auth_change_password", { request });
 }
 
 /** Clear local secure credentials and best-effort revoke the PDM session. */

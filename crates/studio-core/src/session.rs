@@ -16,7 +16,8 @@ use crate::config::PdmClientConfig;
 use crate::credentials::{CredentialStore, CredentialStoreError};
 use crate::error::PdmError;
 use crate::pdm::model::{
-    APIToken, CompleteSetupRequest, CreateAPITokenRequest, LoginRequest, User, UserSession,
+    APIToken, ChangePasswordRequest, CompleteSetupRequest, CreateAPITokenRequest, LoginRequest,
+    User, UserSession,
 };
 use crate::pdm::PdmClient;
 
@@ -315,6 +316,31 @@ impl AuthManager {
         self.start_session(session)
     }
 
+    /// Replace the password of the signed-in user. The server keeps this
+    /// session and ends all others.
+    pub async fn change_password(&self, current: &str, new: &str) -> Result<AuthStatus, AuthError> {
+        if !self.status().authenticated {
+            return Err(AuthError::NotAuthenticated);
+        }
+        self.client
+            .change_password(&ChangePasswordRequest {
+                current_password: SecretString::new(current),
+                new_password: SecretString::new(new),
+            })
+            .await?;
+        let updated = read_state(&self.state)
+            .credential
+            .clone()
+            .map(|mut credential| {
+                credential.user.must_change_password = Some(false);
+                credential
+            });
+        if let Some(credential) = updated {
+            self.persist_credential(&credential)?;
+        }
+        Ok(self.status_snapshot())
+    }
+
     fn start_session(&self, session: UserSession) -> Result<AuthStatus, AuthError> {
         validate_non_bootstrap_token(&session.token)?;
         let parsed_expiry =
@@ -322,12 +348,16 @@ impl AuthManager {
         if parsed_expiry <= OffsetDateTime::now_utc() {
             return Err(AuthError::SessionExpired);
         }
+        // `/auth/me` has these two at the user, a sign-in next to it.
+        let mut user = session.user;
+        user.must_change_password = session.must_change_password.or(user.must_change_password);
+        user.min_password_length = session.min_password_length.or(user.min_password_length);
         let credential = StoredCredential {
             base_url: self.config.base_url().to_string(),
             token_kind: AuthTokenKind::Session,
             token: session.token,
             expires_at: Some(session.expires_at),
-            user: session.user,
+            user,
             token_id: None,
         };
         self.persist_credential(&credential)?;
@@ -629,6 +659,69 @@ mod tests {
         assert!(!requests[0].headers.contains_key("authorization"));
         assert!(requests[0].body.contains("alice"));
         assert!(!requests[0].body.contains("pdp_sess_super-secret-session"));
+    }
+
+    #[tokio::test]
+    async fn a_temporary_password_is_replaced_and_no_password_is_stored() {
+        let answers = Arc::new(std::sync::Mutex::new(vec![
+            FakeResponse::json(200, json!({"changed": true})),
+            FakeResponse::text(503, "no answer"),
+        ]));
+        let server = FakeServer::start(move |request| match request.path.as_str() {
+            "/api/v1/auth/login" => FakeResponse::json(
+                200,
+                json!({
+                    "token": "pdp_sess_x", "token_type": "Bearer",
+                    "expires_at": "2099-01-01T00:00:00Z", "user": user_json(),
+                    "must_change_password": true, "min_password_length": 12
+                }),
+            ),
+            "/api/v1/auth/password" => answers.lock().expect("lock").pop().expect("answer"),
+            _ => FakeResponse::text(404, "not found"),
+        });
+        let store = Arc::new(InMemoryCredentialStore::new());
+        let manager = AuthManager::new(test_config(&server), store.clone()).expect("manager");
+        let user = |status: AuthStatus| status.user.expect("user");
+        let signed_in = user(
+            manager
+                .login("alice", "temporary-one")
+                .await
+                .expect("login"),
+        );
+        assert_eq!(signed_in.must_change_password, Some(true));
+        assert_eq!(signed_in.min_password_length, Some(12));
+
+        // Studio starts again: the flag is known, the temporary password is not.
+        let manager = AuthManager::new(test_config(&server), store.clone()).expect("manager");
+        assert_eq!(user(manager.status()).must_change_password, Some(true));
+
+        let failed = manager
+            .change_password("temporary-one", "my-own-secret")
+            .await;
+        assert!(failed.is_err());
+        assert_eq!(user(manager.status()).must_change_password, Some(true));
+        let changed = manager
+            .change_password("temporary-one", "my-own-secret")
+            .await
+            .expect("changed");
+        assert_eq!(user(changed).must_change_password, Some(false));
+
+        // The failed request was not sent again by itself.
+        let requests = server.requests();
+        assert_eq!(requests.len(), 3);
+        assert_eq!(requests[2].headers["authorization"], "Bearer pdp_sess_x");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&requests[2].body).expect("body"),
+            json!({"current_password": "temporary-one", "new_password": "my-own-secret"})
+        );
+        let stored = store
+            .load(&credential_store_key(manager.base_url()))
+            .expect("load")
+            .expect("stored");
+        for password in ["temporary-one", "my-own-secret"] {
+            assert!(!stored.expose_secret().contains(password));
+            assert!(!format!("{failed:?} {manager:?}").contains(password));
+        }
     }
 
     #[tokio::test]
