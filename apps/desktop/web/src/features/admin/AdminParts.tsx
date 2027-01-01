@@ -15,21 +15,26 @@ const PAUSED = {
 
 /**
  * While paused it keeps the focus, does nothing, and says why. `busyId` is the
- * element that says what has to finish first.
+ * element that says what has to finish first, `reason` any other reason.
  */
 export function ActionButton({
   paused,
   busyId,
+  reason,
   onClick,
   ...props
-}: ButtonProps & { paused: boolean; busyId?: string }) {
-  const busy = busyId ? { "aria-disabled": true, "aria-describedby": busyId } : {};
+}: ButtonProps & { paused: boolean; busyId?: string; reason?: string }) {
+  const busy = busyId
+    ? { "aria-disabled": true, "aria-describedby": busyId }
+    : reason
+      ? { "aria-disabled": true, "aria-description": reason, title: reason }
+      : {};
   return (
     <Button
       {...props}
       {...(paused ? PAUSED : busy)}
       onClick={(event: MouseEvent<HTMLButtonElement>) => {
-        if (paused || busyId) {
+        if (paused || busyId || reason) {
           event.preventDefault();
         } else {
           onClick?.(event);
@@ -93,10 +98,13 @@ export function LinkButton({
 export function Box({
   title,
   action,
+  rows = false,
   children,
 }: {
   title: string;
   action?: ReactNode;
+  /** The content is a list of `admin-row`, which reach to the edge. */
+  rows?: boolean;
   children: ReactNode;
 }) {
   const id = useId();
@@ -106,7 +114,7 @@ export function Box({
         <h2 id={id}>{title}</h2>
         {action}
       </header>
-      <div className="admin-box-body">{children}</div>
+      {rows ? children : <div className="admin-box-body">{children}</div>}
     </section>
   );
 }

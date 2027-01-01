@@ -1,9 +1,7 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 
-import { reportFrontendError } from "../../lib/diagnostics";
-import { errorMessageOf } from "../../lib/errors";
 import type { AuthConnectionRequest } from "../../lib/ipc";
-import { errorCodeOf, reportNetworkError } from "../../lib/requestStatus";
+import { errorCodeOf } from "../../lib/requestStatus";
 import { defaultRunnerAddress } from "../../lib/runnerView";
 import {
   runnerReconnect,
@@ -12,9 +10,10 @@ import {
   type RunnerConnectResponse,
 } from "../../lib/runners";
 import { BusyLabel } from "../../shell/AuthCard";
-import { Button, Dialog, ErrorMessage, catalogue } from "../../ui";
+import { Button, Dialog, ErrorNote, catalogue } from "../../ui";
 import { ActionButton } from "../admin/AdminParts";
 import { fill } from "../admin/adminText";
+import { useRequest } from "../admin/useRequest";
 import type { IssuedCommand } from "./RunnerConnect";
 import { Command, CopyButton, StartFields, type StartValues } from "./RunnerParts";
 import { checkAddress, fieldErrorOf } from "./runnerErrors";
@@ -29,46 +28,6 @@ interface RunnerDialogProps {
   onClose: () => void;
 }
 
-/** One request at a time. Its answer is dropped when the dialog is gone. */
-function useRequest(component: string, fallback: string) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  const activeRef = useRef(true);
-  useEffect(() => {
-    activeRef.current = true;
-    return () => {
-      activeRef.current = false;
-    };
-  }, []);
-
-  async function run<T>(
-    request: () => Promise<T>,
-    onDone: (answer: T) => void,
-    onError?: (error: unknown) => boolean,
-  ) {
-    setBusy(true);
-    setError(undefined);
-    try {
-      const answer = await request();
-      if (activeRef.current) {
-        onDone(answer);
-      }
-    } catch (problem: unknown) {
-      if (!activeRef.current) {
-        return;
-      }
-      setBusy(false);
-      if (onError?.(problem)) {
-        return;
-      }
-      setError(errorMessageOf(problem, fallback));
-      reportNetworkError(problem);
-      reportFrontendError(component, problem);
-    }
-  }
-  return { busy, error, run };
-}
-
 export function RemoveRunnerDialog({
   connection,
   runner,
@@ -76,7 +35,7 @@ export function RemoveRunnerDialog({
   onClose,
   onRemoved,
 }: RunnerDialogProps & { onRemoved: () => void }) {
-  const { busy, error, run } = useRequest("runner-remove", text.removeFailed);
+  const { busy, error, run } = useRequest("runner-remove");
   const close = () => {
     if (!busy) {
       onClose();
@@ -101,6 +60,7 @@ export function RemoveRunnerDialog({
             disabled={busy}
             onClick={() =>
               void run(
+                text.removeFailed,
                 () => runnerRemove({ connection, runnerId: runner.id }),
                 onRemoved,
                 (problem) => {
@@ -125,7 +85,7 @@ export function RemoveRunnerDialog({
       </p>
       <p>{text.removeCleanUp}</p>
       <Command label={text.cleanUpLabel}>{CLEAN_UP_COMMAND}</Command>
-      {error && <ErrorMessage title={text.removeFailed} message={error} />}
+      {error && <ErrorNote error={error} />}
     </Dialog>
   );
 }
@@ -149,7 +109,7 @@ export function RenewRunnerDialog({
     allowCommands: issued && !runner.joinedAt ? issued.allowCommands : runner.allowsCommands,
   }));
   const [addressError, setAddressError] = useState<string>();
-  const { busy, error, run } = useRequest("runner-reconnect", text.createFailed);
+  const { busy, error, run } = useRequest("runner-reconnect");
   const close = () => {
     if (!busy) {
       onClose();
@@ -172,6 +132,7 @@ export function RenewRunnerDialog({
       return;
     }
     void run(
+      text.createFailed,
       () =>
         runnerReconnect({
           connection,
@@ -222,7 +183,7 @@ export function RenewRunnerDialog({
             }
           }}
         />
-        {error && <ErrorMessage title={text.createFailed} message={error} />}
+        {error && <ErrorNote error={error} />}
       </form>
     </Dialog>
   );

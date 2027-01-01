@@ -1,6 +1,7 @@
 import markOnDark from "../assets/brand/parametron-mark-on-dark.svg";
 import markOnLight from "../assets/brand/parametron-mark-on-light.svg";
 import type { ServerStatus } from "../lib/requestStatus";
+import { ADMIN_MENU, adminPageOf } from "../features/admin/adminMenu";
 import { catalogue } from "../ui";
 import { isAdminRoute, type AdminRoute, type AppRoute } from "./route";
 import { BackIcon, BellIcon, SettingsIcon, UserIcon } from "./ShellIcons";
@@ -21,7 +22,8 @@ export interface TopBarProps {
   onAdmin?: () => void;
   /** The admin area only says that the user may not see it. */
   adminDenied: boolean;
-  onRunners: () => void;
+  /** Opens a list of the admin area from one of its entries. */
+  onAdminPage: (route: AdminRoute) => void;
   onProfile: () => void;
 }
 
@@ -92,7 +94,22 @@ export function AccountBar({
   );
 }
 
-function AdminBreadcrumb({ route, onRunners }: { route: AdminRoute; onRunners: () => void }) {
+function AdminBreadcrumb({
+  route,
+  onAdminPage,
+}: {
+  route: AdminRoute;
+  onAdminPage: (route: AdminRoute) => void;
+}) {
+  const menuPage = ADMIN_MENU.flat().find(({ page }) => page === adminPageOf(route));
+  const inside =
+    route.name === "user"
+      ? route.username
+      : route.name === "runner"
+        ? route.runnerName
+        : route.name === "runner_add"
+          ? catalogue.runners.addCrumb
+          : null;
   const separator = (
     <span className="studio-breadcrumb-separator" aria-hidden="true">
       /
@@ -102,19 +119,18 @@ function AdminBreadcrumb({ route, onRunners }: { route: AdminRoute; onRunners: (
     <nav className="studio-breadcrumb" aria-label={catalogue.nav.breadcrumbLabel}>
       <span className="studio-breadcrumb-area">{catalogue.nav.admin}</span>
       {separator}
-      {route.name === "server" ? (
-        <span aria-current="page">{catalogue.adminServer.title}</span>
-      ) : route.name === "runners" ? (
-        <span aria-current="page">{catalogue.runners.title}</span>
-      ) : (
+      {menuPage && inside === null && <span aria-current="page">{menuPage.title}</span>}
+      {menuPage && inside !== null && (
         <>
-          <button type="button" className="studio-breadcrumb-link" onClick={onRunners}>
-            {catalogue.runners.title}
+          <button
+            type="button"
+            className="studio-breadcrumb-link"
+            onClick={() => onAdminPage(menuPage.route)}
+          >
+            {menuPage.title}
           </button>
           {separator}
-          <span aria-current="page">
-            {route.name === "runner" ? route.runnerName : catalogue.runners.addCrumb}
-          </span>
+          <span aria-current="page">{inside}</span>
         </>
       )}
     </nav>
@@ -135,7 +151,7 @@ export function TopBar({
   onSettings,
   onAdmin,
   adminDenied,
-  onRunners,
+  onAdminPage,
   onProfile,
 }: TopBarProps) {
   const project = route.name === "project" || route.name === "repository" ? route.project : null;
@@ -178,7 +194,7 @@ export function TopBar({
           </span>
         </nav>
       ) : isAdminRoute(route) ? (
-        <AdminBreadcrumb route={route} onRunners={onRunners} />
+        <AdminBreadcrumb route={route} onAdminPage={onAdminPage} />
       ) : (
         <nav className="studio-breadcrumb" aria-label={catalogue.nav.breadcrumbLabel}>
           {route.name === "projects" ? (

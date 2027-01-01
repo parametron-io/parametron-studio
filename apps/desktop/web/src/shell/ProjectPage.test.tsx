@@ -14,7 +14,6 @@ vi.mock("../lib/diagnostics", () => ({
   reportFrontendError: vi.fn(),
 }));
 vi.mock("../lib/projectSettings", () => ({
-  createUser: vi.fn(),
   getApprovalSettings: vi.fn(),
   listProjectTeams: vi.fn(),
   listProjectUsers: vi.fn(),
@@ -156,7 +155,8 @@ describe("ProjectPage repositories", () => {
     await screen.findByRole("button", { name: "Open repository frame-assembly" });
     fireEvent.click(screen.getByRole("tab", { name: "Teams" }));
     expect(await screen.findByLabelText("Team")).toHaveValue("managers");
-    expect(screen.getByRole("button", { name: "Add new user" })).toBeInTheDocument();
+    // Only administrators add users to the server.
+    expect(screen.queryByRole("button", { name: "New user" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /New team|Create team/i })).not.toBeInTheDocument();
     await waitFor(() =>
       expect(listTeamMembers).toHaveBeenCalledWith({ connection, project: "alpha", team: "managers" }),

@@ -12,6 +12,8 @@ pub enum AdminServerError {
     Pdm(PdmError),
     /// A PDM server from before these requests.
     ServerTooOld,
+    /// This computer gave no random numbers for a password.
+    NoRandomNumbers,
 }
 
 impl AdminServerError {
@@ -20,6 +22,7 @@ impl AdminServerError {
         match self {
             Self::Pdm(error) => error.code(),
             Self::ServerTooOld => "server_too_old",
+            Self::NoRandomNumbers => "random_numbers_unavailable",
         }
     }
 
@@ -27,7 +30,7 @@ impl AdminServerError {
     pub fn request_id(&self) -> Option<&str> {
         match self {
             Self::Pdm(error) => error.request_id(),
-            Self::ServerTooOld => None,
+            Self::ServerTooOld | Self::NoRandomNumbers => None,
         }
     }
 }
@@ -38,6 +41,9 @@ impl fmt::Display for AdminServerError {
             Self::Pdm(error) => write!(f, "{error}"),
             Self::ServerTooOld => {
                 write!(f, "This server is too old for this. Update it first.")
+            }
+            Self::NoRandomNumbers => {
+                write!(f, "this computer could not make a secure password")
             }
         }
     }

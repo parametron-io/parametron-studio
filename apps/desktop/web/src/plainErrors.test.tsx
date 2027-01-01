@@ -44,6 +44,9 @@ const ANSWERS: Record<string, unknown> = {
   pull_request_detail: { pullRequest, reviews: [] },
   pull_request_diff: { repoId: 7, baseSha: "a", commitSha: "c", files: [{ path: "a.FCStd", changeType: "modified", binary: true, truncated: false }], ...page },
   project_teams: { projectSlug: "alpha", teams: [{ slug: "managers", name: "Managers" }] },
+  admin_users_list: { users: [] },
+  admin_user_options: { role: "member", maxProjects: 5, minPasswordLength: 8, changeTemporaryPassword: true, email: "ready" },
+  admin_password_new: { password: ["made", "by", "test"].join("-") },
   project_users: { projectSlug: "alpha", users: [] },
   users_list: { users: [user] },
   project_team_members_list: { projectSlug: "alpha", teamSlug: "managers", members: [] },
@@ -84,7 +87,7 @@ const workspacePanel = (
   />
 );
 const workItems = <WorkItemsWorkspace connection={connection} authenticated scope={scope} />;
-const teams = <ProjectTeamsPage connection={connection} authenticated projectSlug="alpha" />;
+const teams = <ProjectTeamsPage connection={connection} authenticated isInstanceAdmin projectSlug="alpha" projectName="Alpha" />;
 const approvals = <ProjectWorkflowsPage connection={connection} authenticated projectSlug="alpha" />;
 const inbox = <NotificationInbox connection={connection} authenticated />;
 
@@ -192,16 +195,17 @@ const CASES: Case[] = [
   { title: "The members of the team could not be loaded", command: "project_team_members_list", screen: teams, known: ["team_not_found", "The selected team was not found."] },
   { title: "The team could not be saved", command: "project_team_members_replace", screen: teams, known: ["self_lockout", "This change would leave the project without an active policy administrator."], act: () => click("Add to team") },
   {
-    title: "The user could not be created",
-    command: "user_create",
+    title: "The user could not be added",
+    command: "admin_user_create",
     screen: teams,
-    known: ["user_exists", "A user with this username or email already exists."],
+    known: ["email_not_set_up", "Email is not set up on this server. Try again without the email."],
     act: async () => {
-      await click("Add new user");
+      await click("New user");
       await type("Username", "ann");
       await type("Email", "ann@example.test");
-      await type("Password", ["long", "enough"].join("-"));
-      await click("Create user");
+      await type("Temporary password", ["long", "enough"].join("-"));
+      await within(screen.getByRole("dialog")).findByRole("option", { name: "Managers" });
+      await click("Add user");
     },
   },
   { title: "The approval settings could not be loaded", command: "project_approval_settings_get", screen: approvals, known: ["project_not_found", "The project was not found."] },

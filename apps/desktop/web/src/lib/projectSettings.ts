@@ -10,13 +10,6 @@ export interface UserIpc {
   createdAt: string;
 }
 
-export interface UserCreateRequest {
-  connection: AuthConnectionRequest;
-  username: string;
-  email: string;
-  password: string;
-}
-
 export interface UsersListRequest {
   connection: AuthConnectionRequest;
   limit?: number;
@@ -130,10 +123,6 @@ export async function updateApprovalSettings(
   request: ApprovalSettingsUpdateRequest,
 ): Promise<ApprovalSettingsUpdateResponse> {
   return invoke<ApprovalSettingsUpdateResponse>("project_approval_settings_update", { request });
-}
-
-export async function createUser(request: UserCreateRequest): Promise<UserIpc> {
-  return invoke<UserIpc>("user_create", { request });
 }
 
 export async function listUsers(request: UsersListRequest): Promise<UsersListResponse> {

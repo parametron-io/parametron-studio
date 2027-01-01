@@ -192,15 +192,6 @@ pub struct SetupAdministratorInput {
     pub password: SecretString,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct CreateUserRequest {
-    pub username: String,
-    pub email: String,
-    pub password: SecretString,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub is_instance_admin: Option<bool>,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct UserList {
     #[serde(default)]
@@ -2031,4 +2022,175 @@ pub struct RunnerJoinKeyResponse {
     pub runner: Runner,
     pub join_key: SecretString,
     pub expires_at: String,
+}
+
+// ---------------------------------------------------------------------------
+// Users for administrators (parametron-pdm#152)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminUser {
+    pub id: i64,
+    pub username: String,
+    pub email: String,
+    pub role: String,
+    /// The limit that counts. `None` is no limit, and always so for an admin.
+    #[serde(default)]
+    pub project_limit: Option<i64>,
+    /// `own` or `default`.
+    #[serde(default)]
+    pub project_limit_source: String,
+    #[serde(default)]
+    pub projects_owned: i64,
+    /// Projects this person owns or has a team in.
+    #[serde(default)]
+    pub projects_count: i64,
+    pub created_at: String,
+    #[serde(default)]
+    pub last_sign_in_at: Option<String>,
+    #[serde(default)]
+    pub disabled: bool,
+    #[serde(default)]
+    pub sessions: i64,
+    #[serde(default)]
+    pub server_account: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminUserList {
+    pub users: Vec<AdminUser>,
+    pub total: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminUserTeam {
+    pub slug: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminUserProject {
+    pub id: i64,
+    pub slug: String,
+    pub name: String,
+    #[serde(default)]
+    pub owner: bool,
+    #[serde(default)]
+    pub archived: bool,
+    #[serde(default)]
+    pub teams: Vec<AdminUserTeam>,
+}
+
+/// One repository. `project` and `repository` are slugs.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminUserCheckedOut {
+    pub project: String,
+    pub repository: String,
+    pub since: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminUserDetail {
+    #[serde(flatten)]
+    pub user: AdminUser,
+    #[serde(default)]
+    pub projects: Vec<AdminUserProject>,
+    #[serde(default)]
+    pub checked_out: Vec<AdminUserCheckedOut>,
+}
+
+/// `server_address` is sent only together with `send_email`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AdminCreateUserRequest {
+    pub username: String,
+    pub email: String,
+    pub password: SecretString,
+    pub role: String,
+    pub must_change_password: bool,
+    pub send_email: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server_address: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AdminSetPasswordRequest {
+    pub password: SecretString,
+    pub send_email: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server_address: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AdminUserEmail {
+    Sent,
+    NotRequested,
+    /// The change was made, but the email did not go out.
+    #[serde(other)]
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminCreateUserResult {
+    pub id: i64,
+    pub email: AdminUserEmail,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminSetPasswordResult {
+    pub email: AdminUserEmail,
+}
+
+/// Only what is set is changed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct AdminUpdateUserRequest {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    /// `Some(None)` is sent as `null`: no limit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_limit: Option<Option<i64>>,
+    /// `Some(true)` goes back to the default of the server.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_limit_default: Option<bool>,
+}
+
+/// How many were still valid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct AdminSignOutResult {
+    pub sessions: i64,
+    pub tokens: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DisableUserRequest {
+    pub release_locks: bool,
+}
+
+/// The part of `GET /api/v1/admin/settings` that Studio needs for users.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminSettings {
+    pub settings: AdminSettingsValues,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminSettingsValues {
+    pub defaults: AdminDefaults,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminDefaults {
+    pub user: AdminUserDefaults,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminUserDefaults {
+    pub role: String,
+    /// `None` is no limit.
+    pub max_projects: Option<i64>,
+    pub min_password_length: u32,
+    pub change_temporary_password: bool,
 }

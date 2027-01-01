@@ -7,6 +7,7 @@ import { AdminDenied } from "./features/admin/AdminPage";
 import { FIRST_ADMIN_ROUTE } from "./features/admin/adminMenu";
 import { ServerPage } from "./features/admin/ServerPage";
 import { RunnersPages } from "./features/runners/RunnersPages";
+import { UsersPages } from "./features/users/UsersPages";
 import { NotificationInbox } from "./features/notifications/NotificationInbox";
 import { describeNotificationError } from "./lib/notificationErrors";
 import type { ErrorView } from "./lib/errors";
@@ -75,6 +76,7 @@ import { ThisComputerScreen, type ThisComputerValues } from "./shell/ThisCompute
 import { TopBar } from "./shell/TopBar";
 import {
   isAdminRoute,
+  isUserRoute,
   routeFromHistoryState,
   type AdminRoute,
   type AppRoute,
@@ -147,6 +149,9 @@ function StartupScreen({
     </main>
   );
 }
+
+/** The number, not the name: someone with a new name is still the same person. */
+const identityOf = (user: { id: number }) => `user:${user.id}`;
 
 export function App() {
   const { preference: themePreference, setPreference: setThemePreference } = useTheme();
@@ -221,7 +226,7 @@ export function App() {
   const authenticated = Boolean(auth?.authenticated) && !mustChangePassword;
   const currentUserIdentity =
     auth?.authenticated && auth.user
-      ? `user:${auth.user.id}:${auth.user.username}`
+      ? identityOf(auth.user)
       : null;
   const authenticatedShellKey = currentUserIdentity
     ? `${connection.baseUrl}|${currentUserIdentity}`
@@ -260,7 +265,9 @@ export function App() {
         ? `project:${route.project.id}`
         : route.name === "runner"
           ? `runner:${route.runnerId}`
-          : route.name;
+          : route.name === "user"
+            ? `user:${route.userId}`
+            : route.name;
 
   useEffect(() => {
     let active = true;
@@ -411,7 +418,7 @@ export function App() {
 
   useEffect(() => {
     if (auth?.authenticated && auth.user) {
-      const next = `user:${auth.user.id}:${auth.user.username}`;
+      const next = identityOf(auth.user);
       setActiveIdentity((previous) => (previous === next ? previous : next));
     }
   }, [auth]);
@@ -542,7 +549,7 @@ export function App() {
   /** The page of this user stays behind the screen for the new password. */
   const keepShellFor = useCallback((status: AuthStatusResponse) => {
     if (status.authenticated && status.user?.mustChangePassword) {
-      const key = `${connectionRef.current.baseUrl}|user:${status.user.id}:${status.user.username}`;
+      const key = `${connectionRef.current.baseUrl}|${identityOf(status.user)}`;
       setSuspendedShellKey(shellKeyRef.current === key ? key : null);
     }
   }, []);
@@ -1415,7 +1422,7 @@ export function App() {
               : undefined
           }
           adminDenied={adminDenied}
-          onRunners={() => navigate({ name: "runners" })}
+          onAdminPage={navigate}
           onProfile={() => setProfileOpen(true)}
         />
         <div className="studio-body">
@@ -1448,6 +1455,14 @@ export function App() {
                   {...adminPageProps}
                   userEmail={auth?.user?.email ?? ""}
                   studioVersion={studioVersionValue}
+                />
+              ) : isUserRoute(route) ? (
+                <UsersPages
+                  {...adminPageProps}
+                  route={route}
+                  currentUserId={auth?.user?.id}
+                  onNavigate={(next, replace) => (replace ? replaceRoute(next) : navigate(next))}
+                  onSelfChanged={() => void validateSessionAnew()}
                 />
               ) : (
                 <RunnersPages
@@ -1484,6 +1499,7 @@ export function App() {
                 authenticated={authenticated}
                 online={online}
                 currentUsername={auth?.user?.username}
+                isInstanceAdmin={isInstanceAdmin === true}
                 showStorage={
                   auth?.user?.role !== undefined && auth.user.id === route.project.ownerId
                 }

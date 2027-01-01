@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted
+Accepted. The form for a new user and `user_create` were replaced by
+[ADR 0043](0043-admin-users-page.md).
 
 ## Context
 

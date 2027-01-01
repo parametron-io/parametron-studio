@@ -1,7 +1,7 @@
 import type { AdminRoute } from "../../shell/route";
 import { catalogue } from "../../ui";
 
-export type AdminPageName = "runners" | "server";
+export type AdminPageName = "users" | "runners" | "server";
 
 export interface AdminMenuEntry {
   page: AdminPageName;
@@ -15,7 +15,7 @@ export interface AdminMenuEntry {
  * Overview, Users, Projects, Settings | Runners, Webhooks, Tasks | Activity, Server.
  */
 export const ADMIN_MENU: AdminMenuEntry[][] = [
-  [],
+  [{ page: "users", title: catalogue.users.title, route: { name: "users" } }],
   [{ page: "runners", title: catalogue.runners.title, route: { name: "runners" } }],
   [{ page: "server", title: catalogue.adminServer.title, route: { name: "server" } }],
 ];
@@ -23,6 +23,8 @@ export const ADMIN_MENU: AdminMenuEntry[][] = [
 export const FIRST_ADMIN_ROUTE: AdminRoute = ADMIN_MENU.flat()[0].route;
 
 const PAGES: Record<AdminRoute["name"], AdminPageName> = {
+  users: "users",
+  user: "users",
   runners: "runners",
   runner_add: "runners",
   runner: "runners",

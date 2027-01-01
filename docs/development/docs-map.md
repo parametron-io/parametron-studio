@@ -71,6 +71,7 @@ design manifest live in `parametron-docs`:
 | How an error is shown: title, sentence, closed "Details" | [ADR 0040](../decisions/0040-errors-in-words.md) |
 | Admin server page: status, tests, "Copy details" | [ADR 0041](../decisions/0041-admin-server-page.md) |
 | New password at the first sign-in | [ADR 0042](../decisions/0042-first-password.md) |
+| Admin users page: list, one user, new user, temporary passwords | [ADR 0043](../decisions/0043-admin-users-page.md) |
 | Phase closure audit checklist and validation evidence | [Phase Closure Audit](phase-closure-audit.md) |
 | Future 3D/Office/PDF viewer and PR approval extension boundaries | [Future Viewer and Approval Boundaries](future-viewers-and-approvals.md) |
 
