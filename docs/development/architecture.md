@@ -25,14 +25,16 @@ live in `parametron-docs` ([PDM Design Manifest](https://github.com/parametron-i
 - **Local content cache:** `~/.parametron/cache/<sha256>` is content-addressed,
   immutable-once-written, atomic (same-filesystem temp+fsync+rename), verified
   by SHA-256 and size before use/promotion, per-digest concurrency-safe
-  (`ContentCache`), and reclaimable without deleting pinned/active-workspace
-  files. `ensure_downloaded` streams presigned chunks directly to a temp file
+  (`ContentCache`), and reclaimable without deleting pinned files or files
+  that a running action needs. `ensure_downloaded` streams presigned chunks
+  directly to a temp file
   while hashing (no whole-object buffer), repairs corrupt entries, and reports
   `{hit, repaired_corrupt, bytes_downloaded}`; `present_digests` reports the
   verified cached SHA list for checkout flows. Pins persist in
-  `.parametron-cache-pins.json`; GC removes stale temp files and unpinned
-  corrupt/oldest entries to meet the bounded size limit while never deleting
-  pinned objects. See [ADR 0004](../decisions/0004-local-content-cache-integrity-and-gc.md).
+  `.parametron-cache-pins.json`; GC runs in the background at start and after a
+  checkout, and removes stale temp files and the entries that were not used for
+  the longest time to meet the size limit. See
+  [ADR 0004](../decisions/0004-local-content-cache-integrity-and-gc.md).
 - **Workspace safety:** checkout/check-in operates on explicit absolute local
   working folders (`<root>/files` + atomic `.parametron-workspace.json`
   metadata), tracked separately from cache with overlap/symlink/path-traversal

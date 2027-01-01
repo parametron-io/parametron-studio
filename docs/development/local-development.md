@@ -187,10 +187,9 @@ use studio_core::{CacheConfig, ContentCache, GcOptions};
 let cache = ContentCache::new(
     CacheConfig::new("/path/to/cache").with_max_bytes(Some(10 * 1024 * 1024 * 1024)),
 )?;
-cache.pin(&digest)?; // active workspace pins protect objects from GC
 let outcome = cache
     .ensure_downloaded(&client, &digest, Some(size_bytes), &presigned_url)
-    .await?; // outcome.hit / repaired_corrupt / bytes_downloaded
+    .await?; // keep `outcome` until the file is copied or read: GC leaves it alone
 let cached = cache.present_digests(&candidate_digests)?;
 let report = cache.gc(&GcOptions::default())?;
 # Ok::<(), studio_core::CacheError>(())
@@ -202,9 +201,12 @@ let report = cache.gc(&GcOptions::default())?;
   promotion and on lookup/read; corrupt entries are removed and repaired by
   `ensure_downloaded`. Interrupted downloads leave no final/temp residue.
 - Per-digest async locks prevent duplicate concurrent downloads/writes.
-- Pins (`pin`/`pin_many`/`unpin`) persist atomically and are never evicted by
-  GC, even under a smaller `max_bytes` bound. `gc` also removes stale `.tmp-*`
-  files and unpinned corrupt entries; `stats()` reports deterministic counts.
+- The app cleans the cache in the background when it starts and after each
+  checkout: what was not used for the longest time goes until the cache is within
+  10 GiB, and stale `.tmp-*` files go too. Files in use and pinned objects stay.
+  Files that could not be removed are in the diagnostics log
+  (`cache_files_not_removed`). See
+  [ADR 0004](../decisions/0004-local-content-cache-integrity-and-gc.md).
 - Presigned downloads use `PdmClient::presigned_get_stream` without bearer auth
   and without buffering whole large objects in memory.
 

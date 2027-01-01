@@ -1,5 +1,6 @@
 use super::super::tests::{service, sha, TestDir};
 use super::*;
+use crate::cache::{CacheConfig, GcOptions};
 use crate::pdm::tests::{FakeResponse, FakeServer};
 use serde_json::json;
 
@@ -19,6 +20,8 @@ struct Remote {
     refuse_all: Option<(u16, &'static str)>,
     /// The lock has run out but is not cleaned up yet.
     lock_ran_out: bool,
+    /// This cache is cleaned each time that storage is asked for a file.
+    clean: Option<ContentCache>,
 }
 
 impl Remote {
@@ -29,6 +32,13 @@ impl Remote {
         let body: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
         if let Some((status, code)) = self.refuse_all {
             return refused(status, code);
+        }
+        if let Some(cache) = self
+            .clean
+            .as_ref()
+            .filter(|_| path.starts_with("/objects/"))
+        {
+            cache.gc(&GcOptions::default()).expect("gc");
         }
         match (method, path) {
             ("GET", "/api/v1/repos/7/locks") => {
@@ -978,4 +988,25 @@ async fn a_late_answer_does_not_touch_a_newer_record() {
         .expect("late answer");
     assert_eq!(trial.record(), record);
     assert!(!record.lock_lost);
+}
+
+/// Cleaning runs all the time, and nothing fits into the cache.
+#[tokio::test]
+async fn a_checkout_larger_than_the_cache_works() {
+    let mut trial = Trial::new(
+        "larger-than-cache",
+        &[("a", "a1"), ("b", "b1"), ("c", "c1")],
+    );
+    let config = CacheConfig::new(trial.dir.path.join("small-cache")).with_max_bytes(Some(1));
+    let cache = ContentCache::new(config).expect("cache");
+    trial.service.cache = cache.clone();
+    trial.remote().clean = Some(cache.clone());
+
+    trial.check_out("main").await;
+    trial.assert_files(&[("a", "a1"), ("b", "b1"), ("c", "c1")]);
+    assert_eq!(cache.stats().expect("stats").entries, 3);
+
+    let report = cache.gc(&GcOptions::default()).expect("gc");
+    assert_eq!((report.removed_entries, report.remaining_bytes), (3, 0));
+    trial.assert_files(&[("a", "a1"), ("b", "b1"), ("c", "c1")]);
 }

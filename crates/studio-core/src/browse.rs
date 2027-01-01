@@ -264,6 +264,7 @@ impl BrowseService {
 mod tests {
     use super::*;
     use crate::auth::static_token_provider;
+    use crate::cache::GcOptions;
     use crate::config::PdmClientConfig;
     use crate::pdm::model::RepoFileQuery;
     use crate::pdm::tests::{FakeResponse, FakeServer};
@@ -542,6 +543,12 @@ mod tests {
         assert!(!first.text_truncated);
         assert!(first.metadata.download_url.is_none());
         assert!(!format!("{first:?}").contains("secret"));
+        // The file stays in the cache while the preview needs it.
+        let clean = GcOptions {
+            max_bytes: Some(0),
+            ..GcOptions::default()
+        };
+        assert_eq!(cache.gc(&clean).expect("gc").skipped_in_use, 1);
         let second = service
             .file_content(7, "docs/a.txt", &query, DEFAULT_PREVIEW_MAX_BYTES)
             .await

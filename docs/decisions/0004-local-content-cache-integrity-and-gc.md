@@ -47,22 +47,42 @@ without deleting files used by active workspaces.
   - PDM presigned transfer helper retains no bearer auth and redacts URLs/query
     strings from errors; cache errors preserve underlying stable PDM codes via
     `CacheError::Download`.
-- **Pins and GC:**
-  - Active-workspace digests are pinned via `pin`/`pin_many`/`unpin`,
-    persisted atomically in `<root>/.parametron-cache-pins.json` (ignored by
+- **Cleaning (Studio #95):**
+  - **When:** the desktop app calls `gc` in the background when it starts, and
+    after each checkout, also one that failed or that appended files. Never twice
+    at once: a wish that comes meanwhile is answered by one more run. Nothing
+    waits for it.
+  - **What goes:** the entries that were not used for the longest time, until
+    `max_bytes` is met, and `.tmp-*` files older than the temp age. The modified
+    time of an entry is the time of its last use: a verified hit sets it.
+  - **Files in use stay:** `ensure_downloaded` keeps its entry from GC from
+    before the lookup until the returned `CacheDownloadOutcome` is dropped. A
+    checkout, a preview and an attachment download keep it until the file has
+    been copied or read. This is in memory only, so nothing is left after a
+    crash. A checkout can be larger than the limit: the cache is above it for
+    that time.
+  - **Cheap:** `gc` decides by size and time and reads no entry. A damaged entry
+    is found when it is used.
+  - **Problems:** a file that cannot be removed is counted in `failed_removals`
+    and left for the next time. The app writes the number to the diagnostics log.
+  - **Limit:** a second Studio of the same user does not know what the first one
+    uses. Files that were just downloaded are the last to go, so this only
+    matters when a running checkout alone fills the cache.
+- **Pins:**
+  - Digests can be pinned via `pin`/`pin_many`/`unpin`; the app does not use
+    this. Pins are persisted atomically in
+    `<root>/.parametron-cache-pins.json` (ignored by
     object stats/GC) so pins survive restarts; invalid pin files fail closed
     with `invalid_cache_pin_file`.
-  - `gc` removes stale `.tmp-*` files, removes unpinned corrupt entries, and
-    evicts oldest-unpinned entries (modified-time order, digest tiebreak) until
-    `max_bytes`/configured bound is met. Pinned entries are never deleted even
-    if they alone exceed the bound (reported via `skipped_pinned`).
+  - Pinned entries are never deleted even if they alone exceed the bound
+    (reported via `skipped_pinned`).
   - `stats` and `CacheGcReport` expose deterministic entry/byte/pin/temp counts
     and removal counters.
 - **Tests:** hermetic cache unit tests cover canonical root/path resolution,
   atomic writes, checksum/size mismatch rejection without final/temp residue,
   corruption detection/removal/repair, concurrent writers, presigned download
   hit/miss/repair without bearer headers, interrupted-download cleanup, GC
-  retention/pinning/corrupt/temp cleanup and pin persistence, invalid pin file
+  retention/last use/files in use/pinning/temp cleanup and pin persistence, invalid pin file
   fail-closed, present-digest reporting, and a 2 MiB streaming/performance
   sanity check (generous threshold; detailed budgets remain T10).
 
@@ -70,9 +90,8 @@ without deleting files used by active workspaces.
 
 Cache is local-file-only, does not own PDM storage/S3 signing or object
 mutation, and does not implement checkout/check-in UI (T6) or future viewers.
-Checkout flows must pin active workspace digests before GC can run; manual/GC
-eviction respects pins and active workspace safety. Cache root configuration
-and quota policy are owned here; detailed desktop performance budgets/benchmarks
+Working folders have their own copies and are never touched by GC. Cache root
+configuration and quota policy are owned here; detailed desktop performance budgets/benchmarks
 remain T10.
 
 ## Related architecture
