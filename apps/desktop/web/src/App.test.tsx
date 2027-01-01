@@ -555,6 +555,7 @@ describe("App shell and PDM connection/auth boundary", () => {
         expect(screen.getByRole("heading", { name: "Runners" })).toHaveFocus(),
       );
       const entry = within(menu()).getByRole("button", { name: "Runners" });
+      const activity = within(menu()).getByRole("button", { name: "Activity" });
       const server = within(menu()).getByRole("button", { name: "Server" });
       const users = within(menu()).getByRole("button", { name: "Users" });
       const projects = within(menu()).getByRole("button", { name: "Projects" });
@@ -564,6 +565,7 @@ describe("App shell and PDM connection/auth boundary", () => {
         projects,
         settings,
         entry,
+        activity,
         server,
       ]);
       expect(entry).toHaveAttribute("aria-current", "page");

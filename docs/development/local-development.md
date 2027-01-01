@@ -110,6 +110,9 @@ Projects/project/repository pages, Settings, profile dialog, route history).
   `admin_project_delete`, `admin_repository_update`, `admin_repository_release`:
   every project of the server, for instance administrators; see
   [ADR 0045](../decisions/0045-admin-projects-page.md).
+- `admin_jobs_list`, `admin_job_cancel`, `admin_job_retry`, `admin_activity_list`:
+  the jobs and the activity of the server, for instance administrators; see
+  [ADR 0046](../decisions/0046-admin-jobs-activity.md).
 - `auth_change_password`: replaces the password of the signed-in user, for
   instance a temporary one; see [ADR 0042](../decisions/0042-first-password.md).
 - `auth_login`: PDM username/password login (`POST /api/v1/auth/login`) stores

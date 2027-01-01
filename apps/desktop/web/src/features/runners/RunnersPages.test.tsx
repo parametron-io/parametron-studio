@@ -10,10 +10,22 @@ vi.mock("../../lib/runners", () => ({
   runnerRemove: vi.fn(),
   runnerUpdateCommand: vi.fn(),
 }));
+vi.mock("../../lib/adminActivity", () => ({
+  adminJobsList: vi.fn(),
+  adminJobCancel: vi.fn(),
+  adminJobRetry: vi.fn(),
+}));
 vi.mock("../../lib/browse", () => ({ browseProjects: vi.fn(), browseRepositories: vi.fn() }));
 vi.mock("../../lib/diagnostics", () => ({ reportFrontendError: vi.fn() }));
 
 import { ToastHost } from "../../components/ToastHost";
+import {
+  adminJobCancel,
+  adminJobRetry,
+  adminJobsList,
+  type AdminJob,
+  type JobsPage,
+} from "../../lib/adminActivity";
 import { browseProjects, browseRepositories } from "../../lib/browse";
 import type { AuthConnectionRequest } from "../../lib/ipc";
 import {
@@ -27,7 +39,7 @@ import {
   type RunnerPhase,
   type RunnersListResponse,
 } from "../../lib/runners";
-import type { AppRoute } from "../../shell/route";
+import { isRunnerRoute, type AppRoute } from "../../shell/route";
 import { RunnersPages } from "./RunnersPages";
 
 const connection: AuthConnectionRequest = {
@@ -92,7 +104,7 @@ function Harness({ start, isInstanceAdmin = true, offline = false, server = conn
   useEffect(() => onRoute(route), [route]);
   return (
     <>
-      {(route.name === "runners" || route.name === "runner_add" || route.name === "runner") && (
+      {isRunnerRoute(route) && (
         <RunnersPages
           key={server.baseUrl}
           connection={server}
@@ -134,6 +146,7 @@ beforeEach(() => {
     hidden ? "hidden" : "visible",
   );
   vi.mocked(browseProjects).mockResolvedValue({ projects: [] });
+  vi.mocked(adminJobsList).mockResolvedValue({ items: [], more: false, open: 0 });
   vi.mocked(runnerUpdateCommand).mockResolvedValue("docker rm -f parametron-runner");
 });
 
@@ -687,5 +700,245 @@ describe("runner", () => {
     expect(runnerRemove).toHaveBeenCalledWith({ connection, runnerId: 1 });
     expect(shownRoute()).toEqual(RUNNERS);
     expect(screen.getAllByText("lab-runner removed")).toHaveLength(1);
+  });
+});
+
+describe("jobs", () => {
+  const JOBS: AppRoute = { name: "jobs" };
+  const place = (id: number, name: string, deleted = false) => ({
+    id,
+    slug: name.toLowerCase(),
+    name,
+    deleted,
+  });
+  const job = (id: number, status: string, more: Partial<AdminJob> = {}): AdminJob => ({
+    id,
+    status,
+    project: place(1, "Gearbox"),
+    repository: place(5, "housing"),
+    createdAt: "2026-12-31T13:54:00Z",
+    canCancel: status === "queued" || status === "running",
+    canRetry: status === "failed" || status === "canceled",
+    ...more,
+  });
+  const lab = { id: 1, name: "lab-runner" };
+  const list = vi.mocked(adminJobsList);
+  const answer = (items: AdminJob[], more = false) =>
+    list.mockResolvedValue({ items, more, open: items.filter((item) => item.canCancel).length });
+  const rows = () =>
+    screen
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => [...row.querySelectorAll("td")].map((cell) => cell.textContent));
+
+  beforeEach(() => server([runner("ready")]));
+
+  it("has the status, the time and the button that the server allows", async () => {
+    answer([
+      job(46, "strange"),
+      job(45, "queued"),
+      job(44, "running", { runner: lab, startedAt: "2026-12-31T13:58:00Z" }),
+      job(43, "passed", { runner: { id: 9, name: "gone" }, finishedAt: "2026-12-31T13:59:30Z" }),
+      job(42, "failed", { runner: lab, finishedAt: "2026-12-30T12:00:00Z" }),
+      job(41, "canceled", { canRetry: false, repository: place(5, "housing", true) }),
+    ]);
+    await open(JOBS);
+    expect(rows()).toEqual([
+      ["#46", "Gearbox / housing", "", expect.stringMatching(/^Today/), "Unknown", ""],
+      ["#45", "Gearbox / housing", "None free", "Waiting for 6 min", "Waiting", "Cancel"],
+      ["#44", "Gearbox / housing", "lab-runner", "Started 2 min ago", "Running", "Cancel"],
+      ["#43", "Gearbox / housing", "gone", "Just now", "Done", ""],
+      [
+        "#42",
+        "Gearbox / housing",
+        "lab-runner",
+        expect.stringMatching(/^Yesterday \d\d:\d\d$/),
+        "Failed",
+        "Try again",
+      ],
+      ["#41", "Gearbox / housing", "", expect.stringMatching(/^Today/), "Cancelled", ""],
+    ]);
+    // A runner that was removed and a repository that was deleted have no page.
+    expect(screen.queryByRole("button", { name: "gone" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "housing" })).toHaveLength(5);
+    fireEvent.click(screen.getAllByRole("button", { name: "lab-runner" })[0]);
+    expect(shownRoute()).toEqual({ name: "runner", runnerId: 1, runnerName: "lab-runner" });
+  });
+
+  it.each([
+    ["2026-12-31T13:59:30Z", "Just now"],
+    ["2026-12-31T11:00:00Z", "Waiting for 3 h"],
+    ["2026-12-30T13:00:00Z", "Waiting for 1 day"],
+    ["2026-12-27T13:00:00Z", "Waiting for 4 days"],
+  ])("a job from %s says: %s", async (createdAt, text) => {
+    answer([job(1, "queued", { createdAt })]);
+    await open(JOBS);
+    expect(screen.getByRole("cell", { name: text })).toBeInTheDocument();
+  });
+
+  it("opens a failed job to the reason", async () => {
+    answer([
+      job(3, "failed", { failure: { code: "engine_failed", message: "the part has no body" } }),
+      job(2, "failed", {
+        failure: { code: "runner_offline", message: "job failed during stale recovery: x" },
+      }),
+      job(1, "failed"),
+    ]);
+    await open(JOBS);
+    const button = (id: number) => screen.getByRole("button", { name: `#${id}: why it failed` });
+    expect(screen.queryByText("The part has no body.")).toBeNull();
+    for (const id of [1, 2, 3]) fireEvent.click(button(id));
+    expect(button(3)).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("The part has no body.")).toBeInTheDocument();
+    expect(screen.getByText("engine_failed").closest("details")).not.toBeNull();
+    expect(screen.getByText("Its runner went offline.")).toBeInTheDocument();
+    expect(screen.queryByText(/stale recovery/)).toBeNull();
+    expect(screen.getByText("The server did not say why.")).toBeInTheDocument();
+    // It stays open while the list loads again.
+    await pass(15_000);
+    expect(screen.getByText("The part has no body.")).toBeInTheDocument();
+    fireEvent.click(button(3));
+    expect(screen.queryByText("The part has no body.")).toBeNull();
+  });
+
+  it("counts runners and open jobs, and goes from one list to the other", async () => {
+    answer([job(3, "queued"), job(2, "running"), job(1, "passed")]);
+    await open(RUNNERS);
+    expect(screen.getByRole("button", { name: "Runners 1" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    click("Jobs 2");
+    expect(shownRoute()).toEqual(JOBS);
+    await pass();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Runners");
+    expect(rows()).toHaveLength(3);
+    click("Runners 1");
+    expect(shownRoute()).toEqual(RUNNERS);
+  });
+
+  it("loads again every 5 seconds only while a job waits or runs", async () => {
+    answer([job(1, "running", { runner: lab })]);
+    await open(JOBS);
+    list.mockClear();
+    await pass(10_000);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(list).toHaveBeenLastCalledWith({ connection, downTo: 1 });
+    answer([job(1, "passed", { runner: lab })]);
+    await pass(5_000);
+    list.mockClear();
+    await pass(14_000);
+    expect(list).not.toHaveBeenCalled();
+    await pass(1_000);
+    expect(list).toHaveBeenCalledTimes(1);
+    hidden = true;
+    fireEvent(document, new Event("visibilitychange"));
+    await pass(60_000);
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels a job and tries it again, with the focus on the same button", async () => {
+    answer([job(41, "queued")]);
+    await open(JOBS);
+    const wait = deferred<void>();
+    vi.mocked(adminJobCancel).mockReturnValueOnce(wait.promise);
+    const button = screen.getByRole("button", { name: "Cancel job #41" });
+    button.focus();
+    fireEvent.click(button);
+    expect(button).toHaveAccessibleDescription("Cancelling job #41");
+    fireEvent.click(button);
+    expect(adminJobCancel).toHaveBeenCalledExactlyOnceWith({ connection, job: 41 });
+    answer([job(41, "canceled")]);
+    wait.resolve();
+    await pass();
+    expect(screen.getByText("Job cancelled")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again: job #41" })).toHaveFocus();
+    vi.mocked(adminJobRetry).mockResolvedValueOnce();
+    answer([job(41, "queued")]);
+    click("Try again: job #41");
+    await pass();
+    expect(adminJobRetry).toHaveBeenCalledExactlyOnceWith({ connection, job: 41 });
+    expect(screen.getByText("Job is waiting for a runner")).toBeInTheDocument();
+  });
+
+  it("keeps the focus in the row when its button goes", async () => {
+    answer([job(41, "running", { runner: lab })]);
+    await open(JOBS);
+    screen.getByRole("button", { name: "Cancel job #41" }).focus();
+    answer([job(41, "passed", { runner: lab })]);
+    await pass(5_000);
+    expect(screen.getAllByRole("row")[1]).toHaveFocus();
+  });
+
+  it.each([
+    ["invalid_job_state", "It has changed in the meantime. The list shows how it is now."],
+    ["not_found", "It is no longer on the server."],
+    ["project_archived", "Its project is archived. Unarchive it first."],
+    ["repository_archived", "Its repository is archived. Unarchive it first."],
+    ["storage_failed", "The job could not be cancelled"],
+  ])("says what is wrong after %s, and loads the list again", async (code, text) => {
+    answer([job(41, "running", { runner: lab })]);
+    await open(JOBS);
+    vi.mocked(adminJobCancel).mockRejectedValueOnce({ code, message: "" });
+    answer([job(41, "passed", { runner: lab })]);
+    click("Cancel job #41");
+    await pass();
+    expect(screen.getByRole("alert")).toHaveTextContent(text);
+    expect(screen.getByRole("cell", { name: "Done" })).toBeInTheDocument();
+  });
+
+  it("drops a late answer of another server", async () => {
+    const late = deferred<JobsPage>();
+    list.mockReturnValueOnce(late.promise);
+    const view = await open(JOBS);
+    answer([job(7, "passed")]);
+    view.rerender(
+      <Harness start={JOBS} server={{ ...connection, baseUrl: "https://other.example" }} />,
+    );
+    await pass();
+    late.resolve({ items: [job(1, "queued")], more: false, open: 1 });
+    await pass();
+    expect(rows().map(([number]) => number)).toEqual(["#7"]);
+  });
+
+  it("shows older jobs", async () => {
+    answer([job(5, "passed")], true);
+    await open(JOBS);
+    answer([job(4, "passed")]);
+    click("Show older");
+    await pass();
+    expect(list).toHaveBeenLastCalledWith({ connection, before: 5 });
+    expect(rows()).toHaveLength(2);
+  });
+
+  it("says when there are none, and when a server does not know jobs", async () => {
+    await open(JOBS);
+    expect(screen.getByRole("heading", { name: "No jobs yet" })).toBeInTheDocument();
+    list.mockRejectedValue({
+      code: "server_too_old",
+      message: "This server is too old for this. Update it first.",
+    });
+    await pass(15_000);
+    expect(screen.getByRole("heading", { name: "The jobs could not be loaded" })).toBeVisible();
+    expect(screen.getByText("This server is too old for this. Update it first.")).toBeVisible();
+    // The runners still work.
+    click("Runners 1");
+    await pass();
+    expect(screen.getByRole("button", { name: "lab-runner" })).toBeInTheDocument();
+    expect(screen.queryByText("The jobs could not be loaded")).toBeNull();
+  });
+
+  it("changes nothing without a connection, and is only for administrators", async () => {
+    answer([job(41, "queued")]);
+    const view = render(<Harness start={JOBS} offline />);
+    await pass();
+    const button = screen.getByRole("button", { name: "Cancel job #41" });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(button);
+    expect(adminJobCancel).not.toHaveBeenCalled();
+    view.unmount();
+    render(<Harness start={JOBS} isInstanceAdmin={false} />);
+    await pass();
+    expect(screen.getByText("This page is for administrators")).toBeInTheDocument();
   });
 });

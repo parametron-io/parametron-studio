@@ -2205,23 +2205,82 @@ pub struct SaveAdminLogoRequest {
     pub logo_base64: String,
 }
 
-/// The part of `GET /api/v1/admin/activity` that says who changed the settings.
+/// A project or repository that an entry is about. A deleted one keeps its name.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct AdminActivity {
-    pub events: Vec<AdminActivityEvent>,
+pub struct AdminPlace {
+    pub id: i64,
+    pub slug: String,
+    pub name: String,
+    pub deleted: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+/// One page of `GET /api/v1/admin/activity`, newest first.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct AdminActivityPage {
+    pub events: Vec<AdminActivityEvent>,
+    pub next_before: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct AdminActivityEvent {
+    pub id: i64,
+    pub at: String,
     pub action: String,
+    pub group: String,
     /// `None` is the server itself.
     pub actor: Option<AdminActivityActor>,
+    pub project: Option<AdminPlace>,
+    pub repository: Option<AdminPlace>,
+    /// The keys depend on the action.
+    pub details: serde_json::Value,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct AdminActivityActor {
     pub id: i64,
     pub username: String,
+}
+
+/// One page of `GET /api/v1/admin/jobs`, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminJobsPage {
+    pub jobs: Vec<AdminJob>,
+    pub next_before: Option<i64>,
+    pub counts: AdminJobCounts,
+}
+
+/// Of all jobs, not only those of the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct AdminJobCounts {
+    pub queued: i64,
+    pub running: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminJob {
+    pub id: i64,
+    pub status: String,
+    pub project: AdminPlace,
+    pub repository: AdminPlace,
+    pub runner: Option<AdminJobRunner>,
+    pub created_at: String,
+    pub started_at: Option<String>,
+    pub finished_at: Option<String>,
+    pub failure: Option<AdminJobFailure>,
+    pub can_cancel: bool,
+    pub can_retry: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminJobRunner {
+    pub id: i64,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminJobFailure {
+    pub code: String,
+    pub message: String,
 }
 
 /// The part of `GET /api/v1/admin/settings` that Studio needs for users.

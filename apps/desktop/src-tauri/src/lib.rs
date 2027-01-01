@@ -1,3 +1,4 @@
+mod admin_activity;
 mod admin_projects;
 mod admin_settings;
 mod admin_users;
@@ -4005,6 +4006,10 @@ pub fn run() {
             setup_verify,
             setup_complete,
             admin_server_get,
+            admin_activity::admin_jobs_list,
+            admin_activity::admin_job_cancel,
+            admin_activity::admin_job_retry,
+            admin_activity::admin_activity_list,
             admin_projects::admin_projects_list,
             admin_projects::admin_project_get,
             admin_projects::admin_project_create,

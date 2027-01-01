@@ -18,6 +18,7 @@ describe("AdminMenu", () => {
       "Projects",
       "Settings",
       "Runners",
+      "Activity",
       "Server",
     ]);
     // All three groups have pages.

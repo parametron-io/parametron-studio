@@ -18,6 +18,8 @@ export interface AdminView {
   lead?: ReactNode;
   back?: { label: string; onClick: () => void };
   actions?: ReactNode;
+  /** Between the title and the content. It stays when the content cannot be loaded. */
+  tabs?: ReactNode;
   body: ReactNode;
 }
 
@@ -108,6 +110,7 @@ export function AdminPage({
           </div>
           {shown.actions && <div className="admin-actions">{shown.actions}</div>}
         </div>
+        {shown.tabs}
         {loaded && failed && !paused && loadError}
         {shown.body}
       </div>

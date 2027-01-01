@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 
 import { ToastHost } from "./components/ToastHost";
 import { AdminMenu } from "./features/admin/AdminMenu";
+import { ActivityPage } from "./features/activity/ActivityPage";
 import { AdminDenied } from "./features/admin/AdminPage";
 import { FIRST_ADMIN_ROUTE } from "./features/admin/adminMenu";
 import { ServerPage } from "./features/admin/ServerPage";
@@ -279,7 +280,10 @@ export function App() {
             ? `user:${route.userId}`
             : route.name === "admin_project"
               ? `admin_project:${route.projectSlug}`
-              : route.name;
+              : // Another tab of the same page keeps the focus on the tab.
+                route.name === "jobs"
+                ? "runners"
+                : route.name;
 
   useEffect(() => {
     let active = true;
@@ -1552,6 +1556,8 @@ export function App() {
                     unsavedRef.current = unsaved;
                   }}
                 />
+              ) : route.name === "activity" ? (
+                <ActivityPage key={connection.baseUrl} {...adminPageProps} onNavigate={navigate} />
               ) : isAdminProjectRoute(route) ? (
                 <ProjectsPages
                   key={connection.baseUrl}
