@@ -118,12 +118,17 @@ async fn a_server_without_the_requests_is_too_old() {
 
 #[tokio::test]
 async fn the_name_comes_from_the_newest_change_of_the_settings() {
-    let event = |action: &str, actor: Value| json!({"id": 1, "action": action, "actor": actor});
+    let event = |action: &str, actor: Value| {
+        json!({
+            "id": 1, "at": "t", "action": action, "group": "server", "actor": actor,
+            "project": null, "repository": null, "details": {}
+        })
+    };
     let elif = json!({"id": 1, "username": "elif.kaya"});
     for (events, name) in [
         (
             json!([
-                event("backup.finished", Value::Null),
+                event("backup.created", Value::Null),
                 event("server.logo_updated", elif),
                 event(
                     "server.settings_updated",

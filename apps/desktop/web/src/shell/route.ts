@@ -23,14 +23,25 @@ export type AppRoute =
   /** Of the server. `settings` are those of this Studio. */
   | { name: "server_settings" }
   | { name: "runners" }
+  /** The second tab of the runners page. */
+  | { name: "jobs" }
   | { name: "runner_add" }
   | { name: "runner"; runnerId: number; runnerName: string }
+  | { name: "activity" }
   | { name: "server" };
 
-export type RunnerRoute = Extract<AppRoute, { name: "runners" | "runner_add" | "runner" }>;
+export type RunnerRoute = Extract<
+  AppRoute,
+  { name: "runners" | "jobs" | "runner_add" | "runner" }
+>;
 
 export function isRunnerRoute(route: AppRoute): route is RunnerRoute {
-  return route.name === "runners" || route.name === "runner_add" || route.name === "runner";
+  return (
+    route.name === "runners" ||
+    route.name === "jobs" ||
+    route.name === "runner_add" ||
+    route.name === "runner"
+  );
 }
 
 export type UserRoute = Extract<AppRoute, { name: "users" | "user" }>;
@@ -50,7 +61,7 @@ export type AdminRoute =
   | UserRoute
   | AdminProjectRoute
   | RunnerRoute
-  | Extract<AppRoute, { name: "server_settings" | "server" }>;
+  | Extract<AppRoute, { name: "server_settings" | "activity" | "server" }>;
 
 export function isAdminRoute(route: AppRoute): route is AdminRoute {
   return (
@@ -58,6 +69,7 @@ export function isAdminRoute(route: AppRoute): route is AdminRoute {
     isAdminProjectRoute(route) ||
     isRunnerRoute(route) ||
     route.name === "server_settings" ||
+    route.name === "activity" ||
     route.name === "server"
   );
 }
@@ -70,7 +82,9 @@ const PLAIN_ROUTES = [
   "admin_projects",
   "server_settings",
   "runners",
+  "jobs",
   "runner_add",
+  "activity",
   "server",
 ] as const;
 

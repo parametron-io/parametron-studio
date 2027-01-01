@@ -35,6 +35,6 @@ server refuses a save with a missing key or an old revision.
 ## Consequences
 
 - A setting that a newer server adds is kept, but not shown.
-- Until the server has the activity request, a change by someone else is always
+- With a server that has no activity request, a change by someone else is always
   from "Someone".
 - Closing the window of Studio does not ask about open changes.

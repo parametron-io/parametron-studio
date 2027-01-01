@@ -54,7 +54,13 @@ pub async fn remove_logo(
 /// Who changed the settings last. The server tells it only in its activity
 /// (parametron-io/parametron-pdm#154). Without it nobody is named.
 pub async fn last_changed_by(client: &PdmClient) -> Option<AdminActivityActor> {
-    let activity = client.admin_server_activity(ACTIVITY_LIMIT).await.ok()?;
+    let activity = client
+        .admin_activity(&[
+            ("group", "server".to_string()),
+            ("limit", ACTIVITY_LIMIT.to_string()),
+        ])
+        .await
+        .ok()?;
     activity
         .events
         .into_iter()

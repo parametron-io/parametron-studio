@@ -823,6 +823,122 @@ pub struct AdminUserReleaseRequest {
     pub repository: String,
 }
 
+/// Which entries of a list to load: the newest, the ones `before` an entry, or
+/// again all `down_to` an entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminJobsRequest {
+    pub connection: AuthConnectionRequest,
+    #[serde(default)]
+    pub before: Option<i64>,
+    #[serde(default)]
+    pub down_to: Option<i64>,
+}
+
+/// As `AdminJobsRequest`. Without `group` and `search` it is everything.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminActivityRequest {
+    pub connection: AuthConnectionRequest,
+    #[serde(default)]
+    pub before: Option<i64>,
+    #[serde(default)]
+    pub down_to: Option<i64>,
+    #[serde(default)]
+    pub group: String,
+    #[serde(default)]
+    pub search: String,
+}
+
+/// A project or repository. A deleted one keeps its name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminPlaceIpc {
+    pub id: i64,
+    pub slug: String,
+    pub name: String,
+    pub deleted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminJobRunnerIpc {
+    pub id: i64,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminJobFailureIpc {
+    pub code: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminJobIpc {
+    pub id: i64,
+    pub status: String,
+    pub project: AdminPlaceIpc,
+    pub repository: AdminPlaceIpc,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runner: Option<AdminJobRunnerIpc>,
+    pub created_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<AdminJobFailureIpc>,
+    pub can_cancel: bool,
+    pub can_retry: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminJobsResponse {
+    /// Newest first.
+    pub items: Vec<AdminJobIpc>,
+    /// There are older ones.
+    pub more: bool,
+    /// Of all jobs, those that wait or run.
+    pub open: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminJobRequest {
+    pub connection: AuthConnectionRequest,
+    pub job: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminActivityEventIpc {
+    pub id: i64,
+    pub at: String,
+    pub action: String,
+    pub group: String,
+    /// Absent when it was the server itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actor: Option<AdminSettingsPersonIpc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<AdminPlaceIpc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<AdminPlaceIpc>,
+    /// As the server sends it. The keys depend on the action.
+    pub details: serde_json::Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminActivityResponse {
+    /// Newest first.
+    pub items: Vec<AdminActivityEventIpc>,
+    /// There are older ones.
+    pub more: bool,
+}
+
 /// A project as administrators see it. Missing limits mean no limit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

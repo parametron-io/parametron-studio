@@ -2116,14 +2116,43 @@ impl PdmClient {
         .await
     }
 
-    /// What was changed on the server itself, newest first.
-    pub async fn admin_server_activity(&self, limit: u32) -> Result<AdminActivity, PdmError> {
-        let limit = limit.to_string();
-        self.get_json_query(
-            "/api/v1/admin/activity",
-            &[("group", "server"), ("limit", &limit)],
+    /// What was changed on the server, newest first. `query` has the filters.
+    pub async fn admin_activity(
+        &self,
+        query: &[(&str, String)],
+    ) -> Result<AdminActivityPage, PdmError> {
+        self.get_admin_page("/api/v1/admin/activity", query).await
+    }
+
+    pub async fn admin_jobs(&self, query: &[(&str, String)]) -> Result<AdminJobsPage, PdmError> {
+        self.get_admin_page("/api/v1/admin/jobs", query).await
+    }
+
+    async fn get_admin_page<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(&str, String)],
+    ) -> Result<T, PdmError> {
+        self.send_json(
+            Method::GET,
+            path,
+            query,
+            None::<&()>,
+            RequestAuth::Bearer,
+            true,
         )
         .await
+    }
+
+    pub async fn cancel_job(&self, job: i64) -> Result<Value, PdmError> {
+        self.post_no_body(&format!("/api/v1/jobs/{job}/cancel"))
+            .await
+    }
+
+    /// Let a failed or cancelled job wait for a runner again.
+    pub async fn retry_job(&self, job: i64) -> Result<Value, PdmError> {
+        self.post_no_body(&format!("/api/v1/jobs/{job}/retry"))
+            .await
     }
 
     /// Sent once. The server answers after the email, which can take long, and

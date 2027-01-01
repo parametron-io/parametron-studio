@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
+import { adminJobsList, type AdminJob, type JobsPage, type ListPart } from "../../lib/adminActivity";
 import type { AuthConnectionRequest } from "../../lib/ipc";
 import { connectStage, runnerStatus } from "../../lib/runnerView";
 import type { Runner, RunnerConnectResponse } from "../../lib/runners";
@@ -8,8 +9,11 @@ import type { AppRoute, RunnerRoute } from "../../shell/route";
 import { Button, catalogue } from "../../ui";
 import { AdminPage, type AdminView } from "../admin/AdminPage";
 import { ActionButton, LinkButton, Message } from "../admin/AdminParts";
+import { LoadingRows } from "../admin/ListParts";
 import { adminPageStatus } from "../admin/adminStatus";
 import { fill } from "../admin/adminText";
+import { useAdminList } from "../admin/useAdminList";
+import { JobsList } from "./JobsList";
 import { RunnerAdd } from "./RunnerAdd";
 import { RunnerConnect, type IssuedCommand } from "./RunnerConnect";
 import { RunnerDetails } from "./RunnerDetails";
@@ -17,11 +21,14 @@ import { RemoveRunnerDialog, RenewRunnerDialog } from "./RunnerDialogs";
 import { StatusText, type StartValues } from "./RunnerParts";
 import { lastSeen } from "./runnerText";
 import { useRunners } from "./useRunners";
+import "../users/users.css";
 import "./runners.css";
 
 const text = catalogue.runners;
 const CONNECT_INTERVAL_MS = 3000;
 const PAGE_INTERVAL_MS = 15000;
+/** While a job waits or runs. */
+const JOBS_INTERVAL_MS = 5000;
 
 export interface RunnersPagesProps {
   connection: AuthConnectionRequest;
@@ -77,7 +84,36 @@ function List({ runners, now, onOpen }: { runners: Runner[]; now: Date; onOpen: 
   );
 }
 
-/** The runner pages of the admin area: list, add, connect and one runner. */
+/** The two lists of the page, with how many runners there are and how many jobs are not over. */
+function Tabs({
+  shown,
+  counts,
+  onOpen,
+}: {
+  shown: "runners" | "jobs";
+  /** Missing while it is not known. */
+  counts: { runners?: number; jobs?: number };
+  onOpen: (tab: "runners" | "jobs") => void;
+}) {
+  const names = { runners: text.title, jobs: catalogue.jobs.tab };
+  return (
+    <div className="users-filters" role="group" aria-label={catalogue.jobs.tabsLabel}>
+      {(["runners", "jobs"] as const).map((tab) => (
+        <button
+          type="button"
+          key={tab}
+          className="users-chip"
+          aria-pressed={tab === shown}
+          onClick={() => tab !== shown && onOpen(tab)}
+        >
+          {names[tab]} {counts[tab]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The runner pages of the admin area: list, jobs, add, connect and one runner. */
 export function RunnersPages({
   connection,
   authenticated,
@@ -98,6 +134,24 @@ export function RunnersPages({
     onAnswer,
     onForbidden,
   });
+
+  const onJobs = route.name === "jobs";
+  const [jobsOpen, setJobsOpen] = useState(false);
+  const loadJobs = useCallback(
+    (part: ListPart) => adminJobsList({ connection, ...part }),
+    [connection],
+  );
+  const jobs = useAdminList<AdminJob, JobsPage>({
+    load: loadJobs,
+    enabled: authenticated && isInstanceAdmin && (onJobs || route.name === "runners"),
+    interval: jobsOpen ? JOBS_INTERVAL_MS : PAGE_INTERVAL_MS,
+    onAnswer,
+    onForbidden,
+  });
+  const nextJobsOpen = (jobs.page?.open ?? 0) > 0;
+  if (jobsOpen !== nextJobsOpen) {
+    setJobsOpen(nextJobsOpen);
+  }
 
   const runnerId = route.name === "runner" ? route.runnerId : null;
   const pageKey = runnerId === null ? route.name : `runner:${runnerId}`;
@@ -139,7 +193,8 @@ export function RunnersPages({
     }
   }, [removedName]);
 
-  const status = adminPageStatus({ authenticated, isInstanceAdmin, offline, error });
+  const shownError = onJobs ? jobs.error : error;
+  const status = adminPageStatus({ authenticated, isInstanceAdmin, offline, error: shownError });
   const { denied, paused } = status;
   const now = new Date();
 
@@ -160,16 +215,52 @@ export function RunnersPages({
     });
   };
 
+  const addButton = (
+    <ActionButton paused={paused} onClick={() => onNavigate({ name: "runner_add" })}>
+      {text.add}
+    </ActionButton>
+  );
+  const tabs = (
+    <Tabs
+      shown={onJobs ? "jobs" : "runners"}
+      counts={{ runners: data?.runners.length, jobs: jobs.page?.open }}
+      onOpen={(tab) => onNavigate({ name: tab })}
+    />
+  );
+
+  const jobsView = (): AdminView => ({
+    title: text.title,
+    lead: text.lead,
+    actions: addButton,
+    tabs,
+    body: jobs.page ? (
+      <JobsList
+        connection={connection}
+        jobs={jobs.page.items}
+        more={jobs.page.more}
+        older={jobs.older}
+        runnerIds={new Set(data?.runners.map((item) => item.id))}
+        now={now}
+        paused={paused}
+        onNavigate={onNavigate}
+        onRefresh={jobs.refresh}
+      />
+    ) : (
+      // The page says above what went wrong.
+      !jobs.error && (
+        <section className="admin-box">
+          <LoadingRows />
+        </section>
+      )
+    ),
+  });
+
   const listView = (runners: Runner[]): AdminView => {
-    const addButton = (
-      <ActionButton paused={paused} onClick={() => onNavigate({ name: "runner_add" })}>
-        {text.add}
-      </ActionButton>
-    );
     return {
       title: text.title,
       lead: text.lead,
       actions: runners.length > 0 && addButton,
+      tabs,
       body:
         runners.length > 0 ? (
           <List
@@ -269,6 +360,9 @@ export function RunnersPages({
         ),
       };
     }
+    if (onJobs) {
+      return jobs.page || jobs.error || data ? jobsView() : null;
+    }
     if (!data) {
       return null;
     }
@@ -312,13 +406,16 @@ export function RunnersPages({
         className="runners-page"
         name={text.title}
         view={view}
-        loaded={data !== null}
-        error={error}
-        errorTitle={text.errorTitle}
-        errorText={text.errorText}
+        loaded={onJobs || data !== null}
+        error={shownError}
+        errorTitle={onJobs ? catalogue.jobs.errorTitle : text.errorTitle}
+        errorText={onJobs ? catalogue.jobs.errorText : text.errorText}
         status={status}
         headingRef={headingRef}
-        onRetry={() => void refresh()}
+        onRetry={() => {
+          void refresh();
+          void jobs.refresh();
+        }}
       />
       {dialog?.kind === "remove" && !denied && (
         <RemoveRunnerDialog

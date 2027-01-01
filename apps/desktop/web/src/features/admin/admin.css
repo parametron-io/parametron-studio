@@ -541,3 +541,40 @@
     padding: 16px 14px 80px;
   }
 }
+
+/* Studio keeps the place of the reader itself, in every web view. */
+.studio-shell-admin .studio-main {
+  overflow-anchor: none;
+}
+
+.admin-older {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--soft);
+}
+
+.admin-older .ui-error {
+  flex-basis: 100%;
+}
+
+.admin-table .admin-cell-end {
+  text-align: right;
+}
+
+/* In a long list names and times stay whole. */
+.admin-list :is(td, .admin-link) {
+  overflow-wrap: break-word;
+}
+
+.admin-list .admin-time {
+  white-space: nowrap;
+}
+
+@media (max-width: 1100px) {
+  .admin-list :is(th, td) {
+    padding-inline: 7px;
+  }
+}

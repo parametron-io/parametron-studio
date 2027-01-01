@@ -22,7 +22,7 @@ async fn commands_map_the_contract() {
         | ("DELETE", "/api/v1/admin/settings/logo?revision=a1") => (200, ANSWER.to_string()),
         ("GET", "/api/v1/admin/activity?group=server&limit=50") => (
             200,
-            r#"{"events":[{"id":9,"action":"server.settings_updated","actor":{"id":1,"username":"elif.kaya"}}],"next_before":null}"#.to_string(),
+            r#"{"events":[{"id":9,"at":"t","action":"server.settings_updated","group":"server","actor":{"id":1,"username":"elif.kaya"},"project":null,"repository":null,"details":{}}],"next_before":null}"#.to_string(),
         ),
         _ => (404, r#"{"error":{"code":"not_found","message":"no"}}"#.to_string()),
     }

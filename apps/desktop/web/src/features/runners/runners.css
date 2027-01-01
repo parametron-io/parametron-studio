@@ -160,3 +160,12 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.jobs-table .jobs-reason td {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.admin-table .jobs-reason:hover {
+  background: none;
+}
