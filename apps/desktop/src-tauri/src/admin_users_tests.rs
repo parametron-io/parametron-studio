@@ -5,7 +5,7 @@ use serde_json::json;
 use super::*;
 use crate::tests::{session_store, start_server};
 
-const USER: &str = r#""id":3,"username":"mert","email":"mert@acme.example","role":"manager","project_limit":null,"project_limit_source":"own","projects_owned":1,"projects_count":2,"created_at":"c","last_sign_in_at":"s","disabled":false,"must_change_password":false,"sessions":2,"server_account":false"#;
+const USER: &str = r#""id":3,"username":"mert","email":"mert@acme.example","role":"manager","project_limit":null,"project_limit_source":"own","projects_owned":1,"projects_count":2,"created_at":"c","last_sign_in_at":"s","disabled":false,"must_change_password":false,"sessions":2,"access_tokens":3,"server_account":false"#;
 
 fn connection(base_url: String) -> AuthConnectionRequest {
     AuthConnectionRequest {
@@ -42,7 +42,7 @@ async fn commands_map_the_contract() {
     let user = json!({
         "id": 3, "username": "mert", "email": "mert@acme.example", "role": "manager",
         "ownProjectLimit": true, "projectsOwned": 1, "projectsCount": 2, "createdAt": "c",
-        "lastSignInAt": "s", "disabled": false, "sessions": 2, "serverAccount": false
+        "lastSignInAt": "s", "disabled": false, "sessions": 2, "accessTokens": 3, "serverAccount": false
     });
     let list = admin_users_list_impl(&state, connection.clone())
         .await

@@ -18,6 +18,8 @@ export interface AdminUser {
   lastSignInAt?: string;
   disabled: boolean;
   sessions: number;
+  /** Access tokens that work now. Absent when the server does not say it. */
+  accessTokens?: number;
   /** The account of the server itself. */
   serverAccount: boolean;
 }

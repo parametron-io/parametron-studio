@@ -407,7 +407,7 @@ export function UsersPages({
           onDeactivated={() => {
             setDialog(null);
             showToast(fill(text.deactivated, { name: detail.user.username }));
-            changeUser(detail.user.id, { disabled: true, sessions: 0 });
+            changeUser(detail.user.id, { disabled: true, sessions: 0, accessTokens: 0 });
           }}
           onReleased={(released) => {
             setDialog(null);
@@ -418,7 +418,7 @@ export function UsersPages({
             );
             void refresh();
           }}
-          onPasswordSet={() => changeUser(detail.user.id, { sessions: 0 })}
+          onPasswordSet={() => changeUser(detail.user.id, { sessions: 0, accessTokens: 0 })}
         />
       )}
     </>

@@ -90,7 +90,7 @@ export function EmailCheck({
     <Check
       label={label}
       hint={reason}
-      checked={checked && !reason}
+      checked={checked}
       disabled={paused || Boolean(reason)}
       onChange={onChange}
     />

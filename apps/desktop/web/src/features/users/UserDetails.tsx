@@ -26,6 +26,7 @@ import {
   problemText,
   projectName,
   refusedAccount,
+  signedInText,
   timeText,
   type AccountErrors,
   type LimitChoice,
@@ -184,12 +185,7 @@ function SignInBox({
   onPassword,
 }: BoxProps & { self: boolean; onPassword: () => void }) {
   const { busy, error, run } = useRequest("user-sign-out", problemText);
-  const signedIn =
-    user.sessions === 0
-      ? text.notSignedIn
-      : user.sessions === 1
-        ? text.signedInOnOne
-        : fill(text.signedInOn, { count: String(user.sessions) });
+  const signedIn = signedInText(user);
   const signOut = () =>
     run(
       text.failed.signOut,
@@ -202,7 +198,7 @@ function SignInBox({
               ? text.signedOutToken
               : fill(text.signedOutTokens, { count: String(tokens) }),
         );
-        onChanged({ sessions: 0 });
+        onChanged({ sessions: 0, accessTokens: 0 });
       },
       () => {
         onRefused();
@@ -222,12 +218,12 @@ function SignInBox({
         </ActionButton>
       </div>
       <div className="admin-actions">
-        <span className="admin-muted users-grow">{signedIn}</span>
+        <span className="admin-muted users-grow">{signedIn ?? text.notSignedIn}</span>
         <ActionButton
           variant="secondary"
           paused={paused}
           disabled={busy}
-          reason={self ? text.selfSignIn : user.sessions === 0 ? text.notSignedIn : undefined}
+          reason={self ? text.selfSignIn : signedIn ? undefined : text.notSignedIn}
           onClick={() => void signOut()}
         >
           {busy ? <BusyLabel>{text.signOut}</BusyLabel> : text.signOut}

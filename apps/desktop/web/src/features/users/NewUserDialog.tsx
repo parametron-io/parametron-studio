@@ -199,7 +199,9 @@ function UserForm({
   const [role, setRole] = useState<UserRole>(options.role);
   const [password, setPassword] = useState("");
   const [mustChange, setMustChange] = useState(options.changeTemporaryPassword);
-  const [sendEmail, setSendEmail] = useState(options.email === "ready");
+  const [wantEmail, setWantEmail] = useState(true);
+  // The server can lose its email while this is open. Only what the tick shows is sent.
+  const sendEmail = wantEmail && options.email === "ready";
   const [projectSlug, setProjectSlug] = useState(place?.project ?? "");
   const [teamSlug, setTeamSlug] = useState(place?.team ?? "");
   const [errors, setErrors] = useState<AccountErrors & { password?: string; team?: string }>({});
@@ -422,7 +424,7 @@ function UserForm({
           address={connection.baseUrl}
           checked={sendEmail}
           paused={false}
-          onChange={setSendEmail}
+          onChange={setWantEmail}
         />
         {projects.error && <LoadError error={projects.error} onRetry={projects.retry} />}
         {projectOptions.length > 1 && (

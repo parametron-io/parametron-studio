@@ -559,6 +559,9 @@ pub struct AdminUserIpc {
     pub last_sign_in_at: Option<String>,
     pub disabled: bool,
     pub sessions: i64,
+    /// Access tokens that work now. Missing when the server does not say it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access_tokens: Option<i64>,
     /// The account of the server itself.
     pub server_account: bool,
 }

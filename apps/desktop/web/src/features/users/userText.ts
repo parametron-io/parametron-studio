@@ -199,6 +199,25 @@ export function problemText(code: string): string | null {
 }
 
 /** Why a temporary password cannot be emailed. */
+/** Where someone is signed in, or nothing when they are signed in nowhere. */
+export function signedInText({
+  sessions,
+  accessTokens = 0,
+}: Pick<AdminUser, "sessions" | "accessTokens">): string | undefined {
+  const computers =
+    sessions === 0
+      ? undefined
+      : sessions === 1
+        ? text.signedInOnOne
+        : fill(text.signedInOn, { count: String(sessions) });
+  if (accessTokens === 0) {
+    return computers;
+  }
+  const tokens =
+    accessTokens === 1 ? text.oneToken : fill(text.tokens, { count: String(accessTokens) });
+  return `${computers ?? text.noComputer}, ${tokens}`;
+}
+
 export function emailOffText(options: UserOptions, address: string): string | undefined {
   return options.email === "ready" ? undefined : fill(text.emailOff[options.email], { address });
 }

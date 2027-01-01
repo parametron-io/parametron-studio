@@ -165,6 +165,13 @@ async function openList(props: Partial<Parameters<typeof Harness>[0]> = {}) {
   return page;
 }
 
+/** What the server does when it ends every sign-in of Mert. */
+function endSignIns() {
+  users = users.map((user) =>
+    user.id === mert.id ? { ...user, sessions: 0, accessTokens: 0 } : user,
+  );
+}
+
 async function openUser(
   user: AdminUser,
   more: Partial<AdminUserDetail> = {},
@@ -411,6 +418,45 @@ describe("one user", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(text.problems.self_lockout);
   });
 
+  it.each([
+    [0, 2, "No computer, 2 access tokens"],
+    [0, 1, "No computer, 1 access token"],
+    [1, 2, "Signed in on 1 computer, 2 access tokens"],
+    [2, 1, "Signed in on 2 computers, 1 access token"],
+    [1, 0, "Signed in on 1 computer"],
+    // An older server does not send the number.
+    [1, undefined, "Signed in on 1 computer"],
+  ])("counts %s computers and %s access tokens, and ends both", async (sessions, tokens, shown) => {
+    await openUser({ ...mert, sessions, accessTokens: tokens });
+    expect(screen.getByText(shown)).toBeInTheDocument();
+    vi.mocked(adminUserSignOut).mockImplementationOnce(async () => {
+      endSignIns();
+      return { sessions, tokens: tokens ?? 0 };
+    });
+    await press(text.signOut);
+    expect(adminUserSignOut).toHaveBeenCalledExactlyOnceWith({ connection, userId: mert.id });
+    expect(screen.getByText(text.notSignedIn)).toBeInTheDocument();
+    expectBlocked(button(text.signOut), text.notSignedIn);
+  });
+
+  it.each([0, undefined])("has nothing to end with %s access tokens", async (accessTokens) => {
+    await openUser({ ...mert, sessions: 0, accessTokens });
+    expect(screen.getByText(text.notSignedIn)).toBeInTheDocument();
+    expectBlocked(button(text.signOut), text.notSignedIn);
+  });
+
+  it("ends the access tokens with a temporary password", async () => {
+    await openUser({ ...mert, sessions: 0, accessTokens: 2 });
+    vi.mocked(adminUserPasswordSet).mockImplementationOnce(async () => {
+      endSignIns();
+      return { email: "sent" };
+    });
+    fireEvent.click(button(text.setPassword));
+    await press(text.setPasswordShort, dialog());
+    await press(text.done, dialog());
+    expect(screen.getByText(text.notSignedIn)).toBeInTheDocument();
+  });
+
   it("reactivates without a question", async () => {
     await openUser(can);
     expectBlocked(button(text.setPassword), text.reactivateForPassword);
@@ -652,6 +698,28 @@ describe("dialogs of a user", () => {
     expect(dialog().getByText(PASSWORD)).toBeInTheDocument();
   });
 
+  it("asks for an email only while the tick is on", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.mocked(adminUserOptions).mockResolvedValue({ ...OPTIONS, email: "ready" });
+    await openUser(mert);
+    fireEvent.click(button(text.setPassword));
+    const tick = () => dialog().getByRole("checkbox", { name: text.emailIt });
+    expect(tick()).toBeChecked();
+    vi.mocked(adminUserOptions).mockResolvedValue(OPTIONS);
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(tick()).not.toBeChecked();
+    expect(tick()).toHaveAttribute("aria-disabled", "true");
+    vi.mocked(adminUserPasswordSet).mockResolvedValueOnce({
+      email: "not_requested",
+      password: PASSWORD,
+    });
+    await press(text.setPasswordShort, dialog());
+    expect(adminUserPasswordSet).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ sendEmail: false }),
+    );
+    expect(dialog().getByText(PASSWORD)).toBeInTheDocument();
+  });
+
   it.each([
     ["user_disabled", text.problems.user_disabled],
     ["email_not_set_up", text.problems.email_not_set_up],
@@ -719,6 +787,25 @@ describe("new user", () => {
     expect(field("Username")).toHaveValue("");
     expect(field(text.temporaryPassword)).toHaveValue("for-the-next");
     expect(document.body.innerHTML).not.toContain(PASSWORD);
+  });
+
+  it("asks for an email only while the tick is on", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await openNew({ email: "ready" });
+    fillIn();
+    const tick = () => screen.getByRole("checkbox", { name: text.emailDetails });
+    expect(tick()).toBeChecked();
+    vi.mocked(adminUserOptions).mockResolvedValue(OPTIONS);
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(tick()).not.toBeChecked();
+    expect(tick()).toHaveAttribute("aria-disabled", "true");
+    expect(field("Username")).toHaveValue("derya");
+    vi.mocked(adminUserCreate).mockResolvedValue({ id: 9, email: "not_requested" });
+    await press(text.addUser);
+    expect(adminUserCreate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ sendEmail: false }),
+    );
+    expect(dialog().getByText(PASSWORD)).toBeInTheDocument();
   });
 
   it("does not show a password that was emailed", async () => {

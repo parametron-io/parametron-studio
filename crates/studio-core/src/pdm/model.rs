@@ -2063,6 +2063,9 @@ pub struct AdminUser {
     pub disabled: bool,
     #[serde(default)]
     pub sessions: i64,
+    /// Access tokens that work now. Older servers do not send it.
+    #[serde(default)]
+    pub access_tokens: Option<i64>,
     #[serde(default)]
     pub server_account: bool,
 }

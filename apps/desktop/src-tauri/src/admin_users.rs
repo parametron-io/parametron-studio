@@ -34,6 +34,7 @@ fn map_user(user: AdminUser) -> AdminUserIpc {
         last_sign_in_at: user.last_sign_in_at,
         disabled: user.disabled,
         sessions: user.sessions,
+        access_tokens: user.access_tokens,
         server_account: user.server_account,
     }
 }
