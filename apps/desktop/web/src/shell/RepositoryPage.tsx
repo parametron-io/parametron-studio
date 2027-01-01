@@ -14,6 +14,8 @@ export interface RepositoryPageProps {
   project: BrowseProject;
   repository: BrowseRepository;
   section: RepositorySection;
+  /** The pull request that is open first in the work items. */
+  pullRequest?: number;
   defaultWorkspaceFolder?: string;
   online?: boolean;
   currentUsername?: string;
@@ -26,6 +28,7 @@ export function RepositoryPage({
   project,
   repository,
   section,
+  pullRequest,
   defaultWorkspaceFolder,
   online = true,
   currentUsername,
@@ -104,6 +107,7 @@ export function RepositoryPage({
             online={online}
             currentUsername={currentUsername}
             defaultWorkspaceFolder={defaultWorkspaceFolder}
+            pullRequest={pullRequest}
             scope={repositoryScope}
           />
         )}

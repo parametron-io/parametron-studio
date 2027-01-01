@@ -557,8 +557,15 @@ describe("App shell and PDM connection/auth boundary", () => {
       const entry = within(menu()).getByRole("button", { name: "Runners" });
       const server = within(menu()).getByRole("button", { name: "Server" });
       const users = within(menu()).getByRole("button", { name: "Users" });
+      const projects = within(menu()).getByRole("button", { name: "Projects" });
       const settings = within(menu()).getByRole("button", { name: "Settings" });
-      expect(within(menu()).getAllByRole("button")).toEqual([users, settings, entry, server]);
+      expect(within(menu()).getAllByRole("button")).toEqual([
+        users,
+        projects,
+        settings,
+        entry,
+        server,
+      ]);
       expect(entry).toHaveAttribute("aria-current", "page");
       expect(menu().compareDocumentPosition(screen.getByRole("main"))).toBe(
         Node.DOCUMENT_POSITION_FOLLOWING,

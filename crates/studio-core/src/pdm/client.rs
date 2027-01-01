@@ -32,6 +32,7 @@ const PATH_SEGMENT_ENCODE_SET: &AsciiSet = &NON_ALPHANUMERIC
 const RUNNERS_PATH: &str = "/api/v1/runners";
 const ADMIN_SERVER_PATH: &str = "/api/v1/admin/server";
 const ADMIN_USERS_PATH: &str = "/api/v1/admin/users";
+const ADMIN_PROJECTS_PATH: &str = "/api/v1/admin/projects";
 const ADMIN_SETTINGS_PATH: &str = "/api/v1/admin/settings";
 const ADMIN_LOGO_PATH: &str = "/api/v1/admin/settings/logo";
 
@@ -2021,6 +2022,57 @@ impl PdmClient {
     pub async fn enable_user(&self, user_id: i64) -> Result<User, PdmError> {
         self.post_no_body(&format!("/api/v1/users/{user_id}/enable"))
             .await
+    }
+
+    pub async fn admin_projects(
+        &self,
+        limit: u32,
+        offset: usize,
+    ) -> Result<AdminProjectList, PdmError> {
+        let (limit, offset) = (limit.to_string(), offset.to_string());
+        self.get_json_query(
+            ADMIN_PROJECTS_PATH,
+            &[("limit", &limit), ("offset", &offset)],
+        )
+        .await
+    }
+
+    pub async fn admin_project(&self, project: &str) -> Result<AdminProjectDetail, PdmError> {
+        self.get_json(&format!(
+            "{ADMIN_PROJECTS_PATH}/{}",
+            encode_segment(project)
+        ))
+        .await
+    }
+
+    pub async fn admin_update_project(
+        &self,
+        project: &str,
+        request: &AdminUpdateProjectRequest,
+    ) -> Result<AdminProjectDetail, PdmError> {
+        self.patch_json(
+            &format!("{ADMIN_PROJECTS_PATH}/{}", encode_segment(project)),
+            request,
+        )
+        .await
+    }
+
+    /// Everything that one person has checked out in a repository.
+    pub async fn admin_release_repository(
+        &self,
+        project: &str,
+        repo: &str,
+        request: &AdminReleaseRequest,
+    ) -> Result<Value, PdmError> {
+        self.post_json(
+            &format!(
+                "{ADMIN_PROJECTS_PATH}/{}/repositories/{}/release",
+                encode_segment(project),
+                encode_segment(repo)
+            ),
+            request,
+        )
+        .await
     }
 
     pub async fn admin_settings(&self) -> Result<AdminSettings, PdmError> {

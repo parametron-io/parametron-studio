@@ -1,3 +1,4 @@
+mod admin_projects;
 mod admin_settings;
 mod admin_users;
 
@@ -1440,6 +1441,7 @@ async fn create_project_impl(
             name: request.name,
             visibility: request.visibility,
             storage_quota_bytes: None,
+            owner_id: None,
         })
         .await
         .map_err(|error| map_browse_error(error.into()))?;
@@ -4003,6 +4005,15 @@ pub fn run() {
             setup_verify,
             setup_complete,
             admin_server_get,
+            admin_projects::admin_projects_list,
+            admin_projects::admin_project_get,
+            admin_projects::admin_project_create,
+            admin_projects::admin_project_update,
+            admin_projects::admin_project_approvals,
+            admin_projects::admin_project_archive,
+            admin_projects::admin_project_delete,
+            admin_projects::admin_repository_update,
+            admin_projects::admin_repository_release,
             admin_settings::admin_settings_get,
             admin_settings::admin_settings_save,
             admin_settings::admin_settings_logo,

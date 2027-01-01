@@ -147,6 +147,8 @@ export interface PullRequestsTabProps {
   projectSlug?: string;
   defaultWorkspaceFolder?: string;
   currentUsername?: string;
+  /** Number of the pull request that is selected first. */
+  openFirst?: number;
 }
 
 export function PullRequestsTab({
@@ -157,6 +159,7 @@ export function PullRequestsTab({
   projectSlug,
   defaultWorkspaceFolder,
   currentUsername,
+  openFirst,
 }: PullRequestsTabProps) {
   const identity = `${connection.baseUrl}|${currentUsername ?? ""}`;
   const workspacePath = useMemo(
@@ -268,10 +271,14 @@ export function PullRequestsTab({
         if (!active) return;
         setPullRequests(response.pullRequests);
         setListLoading(false);
+        const has = (number: number | null | undefined) =>
+          response.pullRequests.some((pr) => pr.number === number);
         setSelectedNumber((previous) =>
-          previous !== null && response.pullRequests.some((pr) => pr.number === previous)
+          has(previous)
             ? previous
-            : (response.pullRequests[0]?.number ?? null),
+            : has(openFirst)
+              ? (openFirst ?? null)
+              : (response.pullRequests[0]?.number ?? null),
         );
       })
       .catch((error: unknown) => {
@@ -283,7 +290,7 @@ export function PullRequestsTab({
     return () => {
       active = false;
     };
-  }, [authenticated, online, connection, repository, stateFilter, listRefresh]);
+  }, [authenticated, online, connection, repository, stateFilter, listRefresh, openFirst]);
 
   useEffect(() => {
     if (!authenticated || !repository || selectedNumber === null) {
@@ -728,6 +735,10 @@ export function PullRequestsTab({
                             <li key={`${blocker.code}:${index}`} data-blocker-code={blocker.code}>
                               {knownBlockerText(blocker) ??
                                 sentence(blocker.message || catalogue.blockers.noReason)}
+                              {/* The server has no field for this rule of the settings repository. */}
+                              {repository.isConfigRepo &&
+                                blocker.code === "approval_required" &&
+                                ` ${catalogue.blockers.settingsApproval}`}
                             </li>
                           ))}
                         </ul>

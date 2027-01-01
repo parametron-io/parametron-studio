@@ -676,6 +676,7 @@ async fn create_project_posts_expected_payload_and_returns_created_project() {
             name: "Packaging line".to_string(),
             visibility: Some("private".to_string()),
             storage_quota_bytes: None,
+            owner_id: None,
         })
         .await
         .expect("create project");
@@ -777,6 +778,7 @@ async fn real_pdm_create_project_and_repository_smoke() {
             name: format!("Studio smoke project {stamp}"),
             visibility: Some("private".to_string()),
             storage_quota_bytes: None,
+            owner_id: None,
         })
         .await
         .expect("real PDM create project");

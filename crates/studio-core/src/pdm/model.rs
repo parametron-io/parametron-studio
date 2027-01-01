@@ -456,6 +456,9 @@ pub struct CreateProjectRequest {
     pub visibility: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub storage_quota_bytes: Option<i64>,
+    /// Only an administrator can name someone else.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -487,6 +490,14 @@ pub struct UpdateRepositoryRequest {
     pub description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub visibility: Option<String>,
+    /// `Some(true)` cannot be sent together with `visibility`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub visibility_follows_project: Option<bool>,
+    /// `Some(None)` is sent as `null`: no limit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_file_bytes: Option<Option<i64>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delete_merged_branch: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -2236,4 +2247,92 @@ pub struct AdminUserDefaults {
     pub max_projects: Option<i64>,
     pub min_password_length: u32,
     pub change_temporary_password: bool,
+}
+
+// ---------------------------------------------------------------------------
+// Projects for administrators (parametron-pdm#153)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminProjectOwner {
+    pub id: i64,
+    pub username: String,
+}
+
+/// `.parametron` is not counted in `repositories`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminProject {
+    pub id: i64,
+    pub slug: String,
+    pub name: String,
+    pub owner: AdminProjectOwner,
+    pub visibility: String,
+    pub archived: bool,
+    pub repositories: i64,
+    /// `None` is no limit.
+    pub max_repositories: Option<i64>,
+    pub storage_used_bytes: i64,
+    /// `None` is no limit.
+    pub storage_limit_bytes: Option<i64>,
+    pub last_change_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminProjectList {
+    pub projects: Vec<AdminProject>,
+    pub total: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminProjectCheckedOut {
+    pub user_id: i64,
+    pub user: String,
+    pub since: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminProjectRepository {
+    pub id: i64,
+    pub slug: String,
+    pub name: String,
+    pub size_bytes: i64,
+    pub visibility: String,
+    pub visibility_follows_project: bool,
+    /// `None` is no limit.
+    pub max_file_bytes: Option<i64>,
+    pub delete_merged_branch: bool,
+    pub archived: bool,
+    pub last_change_at: Option<String>,
+    pub checked_out: Vec<AdminProjectCheckedOut>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminProjectDetail {
+    #[serde(flatten)]
+    pub project: AdminProject,
+    pub approvals: i64,
+    pub ask_again: bool,
+    pub repository_list: Vec<AdminProjectRepository>,
+}
+
+/// Only what is set is changed, and everything or nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct AdminUpdateProjectRequest {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub visibility: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner_id: Option<i64>,
+    /// `Some(None)` is sent as `null`: no limit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub storage_limit_bytes: Option<Option<i64>>,
+    /// `Some(None)` is sent as `null`: no limit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_repositories: Option<Option<i64>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AdminReleaseRequest {
+    pub user_id: i64,
 }
