@@ -44,7 +44,24 @@ export function ToastHost() {
     >
       {toasts.map((toast) => (
         <div key={toast.id} className={`toast toast-${toast.kind}`}>
-          <span>{toast.message}</span>
+          <span>
+            {toast.message}
+            {toast.action && (
+              <>
+                {" "}
+                <button
+                  type="button"
+                  className="toast-action"
+                  onClick={() => {
+                    setToasts((previous) => previous.filter((item) => item.id !== toast.id));
+                    toast.action?.onClick();
+                  }}
+                >
+                  {toast.action.label}
+                </button>
+              </>
+            )}
+          </span>
           <button
             type="button"
             className="toast-dismiss"

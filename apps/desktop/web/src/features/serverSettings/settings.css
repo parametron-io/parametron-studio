@@ -154,6 +154,11 @@
   white-space: nowrap;
 }
 
+.settings-tag-warn {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
 .settings-preview {
   display: flex;
   flex-direction: column;

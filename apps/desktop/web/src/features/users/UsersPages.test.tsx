@@ -16,7 +16,7 @@ vi.mock("../../lib/adminUsers", () => ({
   adminUserUpdate: vi.fn(),
   adminUsersList: vi.fn(),
 }));
-vi.mock("../../lib/browse", () => ({ browseProjects: vi.fn(), browseRepositories: vi.fn() }));
+vi.mock("../../lib/browse", () => ({ browseProjects: vi.fn() }));
 vi.mock("../../lib/projectSettings", () => ({ listProjectTeams: vi.fn() }));
 vi.mock("../../lib/diagnostics", () => ({ reportFrontendError: vi.fn() }));
 
@@ -38,7 +38,7 @@ import {
   type AdminUserDetail,
   type UserOptions,
 } from "../../lib/adminUsers";
-import { browseProjects, browseRepositories } from "../../lib/browse";
+import { browseProjects } from "../../lib/browse";
 import { reportFrontendError } from "../../lib/diagnostics";
 import type { AuthConnectionRequest } from "../../lib/ipc";
 import { listProjectTeams } from "../../lib/projectSettings";
@@ -322,14 +322,11 @@ describe("one user", () => {
     expect(screen.getByText("Signed in on 1 computer")).toBeInTheDocument();
     expect(screen.getByText(/^Gearbox, (today 00:40|just now)/)).toBeInTheDocument();
     await press("Gearbox");
-    expect(onNavigate).toHaveBeenLastCalledWith({ name: "project", project: GEARBOX }, undefined);
-    const repository = { slug: "housing" };
-    vi.mocked(browseRepositories).mockResolvedValue({ repositories: [repository] } as never);
+    const place = { name: "admin_project", projectSlug: "gearbox", projectName: "Gearbox" };
+    expect(onNavigate).toHaveBeenLastCalledWith(place, undefined);
+    onNavigate.mockClear();
     await press("housing");
-    expect(onNavigate).toHaveBeenLastCalledWith(
-      { name: "repository", project: GEARBOX, repository, section: "files" },
-      undefined,
-    );
+    expect(onNavigate).toHaveBeenLastCalledWith(place, undefined);
   });
 
   it("says what is missing for someone without projects", async () => {

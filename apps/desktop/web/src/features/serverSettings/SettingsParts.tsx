@@ -13,6 +13,7 @@ const text = catalogue.serverSettings;
 export function Row({
   id,
   label,
+  tag,
   hint,
   changed = false,
   narrow = false,
@@ -23,12 +24,14 @@ export function Row({
   /** Of the control. Without it the label is only text. */
   id?: string;
   label: string;
+  /** After the label. */
+  tag?: string;
   hint: string;
   changed?: boolean;
   /** The control is small and stays beside the label in a small window. */
   narrow?: boolean;
   error?: string;
-  note?: string;
+  note?: ReactNode;
   children: ReactNode;
 }) {
   const name = id ?? "settings-logo";
@@ -43,6 +46,12 @@ export function Row({
           <span className="settings-label" id={`${name}-label`}>
             {label}
           </span>
+        )}
+        {tag && (
+          <>
+            {" "}
+            <span className="settings-tag settings-tag-warn">{tag}</span>
+          </>
         )}
         <p className="admin-hint" id={`${name}-hint`}>
           {hint}

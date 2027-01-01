@@ -10,11 +10,16 @@ export type AppRoute =
       project: BrowseProject;
       repository: BrowseRepository;
       section: RepositorySection;
+      /** The pull request that is open first in the work items. */
+      pullRequest?: number;
     }
   | { name: "notifications" }
   | { name: "settings" }
   | { name: "users" }
   | { name: "user"; userId: number; username: string }
+  /** For administrators. `projects` are those of the signed-in person. */
+  | { name: "admin_projects" }
+  | { name: "admin_project"; projectSlug: string; projectName: string }
   /** Of the server. `settings` are those of this Studio. */
   | { name: "server_settings" }
   | { name: "runners" }
@@ -34,15 +39,23 @@ export function isUserRoute(route: AppRoute): route is UserRoute {
   return route.name === "users" || route.name === "user";
 }
 
+export type AdminProjectRoute = Extract<AppRoute, { name: "admin_projects" | "admin_project" }>;
+
+export function isAdminProjectRoute(route: AppRoute): route is AdminProjectRoute {
+  return route.name === "admin_projects" || route.name === "admin_project";
+}
+
 /** The pages behind "Admin". */
 export type AdminRoute =
   | UserRoute
+  | AdminProjectRoute
   | RunnerRoute
   | Extract<AppRoute, { name: "server_settings" | "server" }>;
 
 export function isAdminRoute(route: AppRoute): route is AdminRoute {
   return (
     isUserRoute(route) ||
+    isAdminProjectRoute(route) ||
     isRunnerRoute(route) ||
     route.name === "server_settings" ||
     route.name === "server"
@@ -54,6 +67,7 @@ const PLAIN_ROUTES = [
   "notifications",
   "settings",
   "users",
+  "admin_projects",
   "server_settings",
   "runners",
   "runner_add",
@@ -75,6 +89,17 @@ export function parseRoute(value: unknown): AppRoute {
     typeof candidate.username === "string"
   ) {
     return { name: "user", userId: candidate.userId, username: candidate.username };
+  }
+  if (
+    candidate.name === "admin_project" &&
+    typeof candidate.projectSlug === "string" &&
+    typeof candidate.projectName === "string"
+  ) {
+    return {
+      name: "admin_project",
+      projectSlug: candidate.projectSlug,
+      projectName: candidate.projectName,
+    };
   }
   if (
     candidate.name === "runner" &&
@@ -99,6 +124,7 @@ export function parseRoute(value: unknown): AppRoute {
       project: candidate.project as BrowseProject,
       repository: candidate.repository as BrowseRepository,
       section,
+      ...(typeof candidate.pullRequest === "number" ? { pullRequest: candidate.pullRequest } : {}),
     };
   }
   return { name: "projects" };

@@ -5,6 +5,7 @@
 //! typed PDM API client, configuration, error classification, and auth token
 //! boundary.
 
+pub mod admin_projects;
 pub mod admin_server;
 pub mod admin_settings;
 pub mod admin_users;

@@ -8,7 +8,10 @@ import { errorCodeOf, reportNetworkError, reportSessionError } from "../../lib/r
  * One request at a time. Its answer is dropped when the page or dialog is gone.
  * `known` has the text of the page for a code of the server.
  */
-export function useRequest(component: string, known?: (code: string) => string | null) {
+export function useRequest(
+  component: string,
+  known?: (code: string, error: unknown) => string | null,
+) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ErrorView>();
   const busyRef = useRef(false);
@@ -19,6 +22,14 @@ export function useRequest(component: string, known?: (code: string) => string |
       activeRef.current = false;
     };
   }, []);
+
+  /** Shows an error that the page found itself in an answer. */
+  function fail(title: string, problem: unknown) {
+    setError(errorViewOf(problem, title, known?.(errorCodeOf(problem), problem), title));
+    reportNetworkError(problem);
+    reportSessionError(problem);
+    reportFrontendError(component, problem);
+  }
 
   async function run<T>(
     /** Title of the error, when there is one. */
@@ -50,11 +61,8 @@ export function useRequest(component: string, known?: (code: string) => string |
       if (onError?.(problem)) {
         return;
       }
-      setError(errorViewOf(problem, failed, known?.(errorCodeOf(problem)), failed));
-      reportNetworkError(problem);
-      reportSessionError(problem);
-      reportFrontendError(component, problem);
+      fail(failed, problem);
     }
   }
-  return { busy, error, run };
+  return { busy, error, run, fail };
 }

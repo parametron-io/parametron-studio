@@ -6,6 +6,7 @@ import { AdminMenu } from "./features/admin/AdminMenu";
 import { AdminDenied } from "./features/admin/AdminPage";
 import { FIRST_ADMIN_ROUTE } from "./features/admin/adminMenu";
 import { ServerPage } from "./features/admin/ServerPage";
+import { ProjectsPages } from "./features/adminProjects/ProjectsPages";
 import { RunnersPages } from "./features/runners/RunnersPages";
 import { ServerSettingsPage } from "./features/serverSettings/ServerSettingsPage";
 import { LeaveDialog } from "./features/serverSettings/SettingsParts";
@@ -77,6 +78,7 @@ import { SignInScreen } from "./shell/SignInScreen";
 import { ThisComputerScreen, type ThisComputerValues } from "./shell/ThisComputerScreen";
 import { TopBar } from "./shell/TopBar";
 import {
+  isAdminProjectRoute,
   isAdminRoute,
   isUserRoute,
   routeFromHistoryState,
@@ -275,7 +277,9 @@ export function App() {
           ? `runner:${route.runnerId}`
           : route.name === "user"
             ? `user:${route.userId}`
-            : route.name;
+            : route.name === "admin_project"
+              ? `admin_project:${route.projectSlug}`
+              : route.name;
 
   useEffect(() => {
     let active = true;
@@ -1548,6 +1552,17 @@ export function App() {
                     unsavedRef.current = unsaved;
                   }}
                 />
+              ) : isAdminProjectRoute(route) ? (
+                <ProjectsPages
+                  key={connection.baseUrl}
+                  {...adminPageProps}
+                  route={route}
+                  currentUserId={auth?.user?.id}
+                  onNavigate={(next, replace) => (replace ? replaceRoute(next) : navigate(next))}
+                  onUnsaved={(unsaved) => {
+                    unsavedRef.current = unsaved;
+                  }}
+                />
               ) : isUserRoute(route) ? (
                 <UsersPages
                   {...adminPageProps}
@@ -1613,6 +1628,7 @@ export function App() {
                 project={route.project}
                 repository={route.repository}
                 section={route.section}
+                pullRequest={route.pullRequest}
                 defaultWorkspaceFolder={settings.workspaceFolder}
                 online={online}
                 currentUsername={auth?.user?.username}

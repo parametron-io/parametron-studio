@@ -475,6 +475,16 @@ a:focus-visible,
   color: var(--bad);
 }
 
+.toast-action {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .toast-dismiss {
   border: 0;
   background: transparent;

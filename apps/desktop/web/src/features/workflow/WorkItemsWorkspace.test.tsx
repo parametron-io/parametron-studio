@@ -722,6 +722,38 @@ describe("WorkItemsWorkspace WorkItem, attachment, and pull-request flows", () =
     expect(screen.getByText("New server PR")).toBeInTheDocument();
   });
 
+  it("opens the pull request it was asked for, and says who can approve in the settings repository", async () => {
+    const mergeability = {
+      mergeable: false,
+      blockers: [{ code: "approval_required", message: "needs approval" }],
+    };
+    const second = pullRequest({ id: 78, number: 8, title: "Update approval policy settings", mergeability });
+    vi.mocked(pullRequestsList).mockResolvedValue({
+      pullRequests: [pullRequest(), second],
+      total: 2,
+      limit: 50,
+      offset: 0,
+    });
+    vi.mocked(pullRequestDetail).mockResolvedValue({ pullRequest: second, reviews: [] });
+    render(
+      <WorkItemsWorkspace
+        connection={connection}
+        authenticated
+        pullRequest={8}
+        scope={{ projectSlug: "alpha", repository: { ...repositories[0], isConfigRepo: true } }}
+      />,
+    );
+    const checklist = await screen.findByRole("list", { name: "Mergeability checklist" });
+    expect(checklist).toHaveTextContent(
+      "More approvals are needed. The approval has to come from a person who may change the settings of this project.",
+    );
+    expect(pullRequestDetail).toHaveBeenCalledWith(expect.objectContaining({ number: 8 }));
+    expect(screen.getByRole("tab", { name: "Pull requests" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
   it("submits Approve, Request changes, and Comment with single-flight double click and clear refusals", async () => {
     vi.mocked(pullRequestDetail).mockResolvedValue({
       pullRequest: pullRequest({

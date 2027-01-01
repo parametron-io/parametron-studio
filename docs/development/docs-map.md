@@ -73,6 +73,7 @@ design manifest live in `parametron-docs`:
 | New password at the first sign-in | [ADR 0042](../decisions/0042-first-password.md) |
 | Admin users page: list, one user, new user, temporary passwords | [ADR 0043](../decisions/0043-admin-users-page.md) |
 | Admin settings page: company, defaults, changes by someone else | [ADR 0044](../decisions/0044-admin-settings-page.md) |
+| Admin projects page: limits, owner, approvals as a pull request, release | [ADR 0045](../decisions/0045-admin-projects-page.md) |
 | Phase closure audit checklist and validation evidence | [Phase Closure Audit](phase-closure-audit.md) |
 | Future 3D/Office/PDF viewer and PR approval extension boundaries | [Future Viewer and Approval Boundaries](future-viewers-and-approvals.md) |
 

@@ -193,6 +193,8 @@ export interface WorkItemsWorkspaceProps {
   online?: boolean;
   currentUsername?: string;
   defaultWorkspaceFolder?: string;
+  /** The pull request that is open first. */
+  pullRequest?: number;
   scope?: {
     projectSlug: string;
     repository: BrowseRepository;
@@ -205,9 +207,10 @@ export function WorkItemsWorkspace({
   online = true,
   currentUsername,
   defaultWorkspaceFolder,
+  pullRequest,
   scope,
 }: WorkItemsWorkspaceProps) {
-  const [tab, setTab] = useState<"items" | "prs">("items");
+  const [tab, setTab] = useState<"items" | "prs">(pullRequest === undefined ? "items" : "prs");
   const [projects, setProjects] = useState<BrowseProject[]>([]);
   const [repositories, setRepositories] = useState<BrowseRepository[]>([]);
   const [projectSlug, setProjectSlug] = useState(scope?.projectSlug ?? "");
@@ -1207,6 +1210,7 @@ export function WorkItemsWorkspace({
           projectSlug={scope?.projectSlug}
           defaultWorkspaceFolder={defaultWorkspaceFolder}
           currentUsername={currentUsername}
+          openFirst={pullRequest}
         />
       )}
 

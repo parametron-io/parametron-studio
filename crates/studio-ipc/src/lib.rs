@@ -823,6 +823,186 @@ pub struct AdminUserReleaseRequest {
     pub repository: String,
 }
 
+/// A project as administrators see it. Missing limits mean no limit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminProjectIpc {
+    pub id: i64,
+    pub slug: String,
+    pub name: String,
+    pub owner: AdminSettingsPersonIpc,
+    pub visibility: String,
+    pub archived: bool,
+    pub repositories: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_repositories: Option<i64>,
+    pub storage_used_bytes: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage_limit_bytes: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_change_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminProjectsResponse {
+    pub projects: Vec<AdminProjectIpc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminProjectCheckedOutIpc {
+    pub user_id: i64,
+    pub username: String,
+    pub since: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminProjectRepositoryIpc {
+    pub id: i64,
+    pub slug: String,
+    pub name: String,
+    pub size_bytes: i64,
+    pub visibility: String,
+    pub visibility_follows_project: bool,
+    /// Missing means no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_file_bytes: Option<i64>,
+    pub delete_merged_branch: bool,
+    pub archived: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_change_at: Option<String>,
+    pub checked_out: Vec<AdminProjectCheckedOutIpc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminProjectDetailResponse {
+    pub project: AdminProjectIpc,
+    pub approvals: i64,
+    pub ask_again: bool,
+    pub repositories: Vec<AdminProjectRepositoryIpc>,
+    /// Number of the open pull request with a change of the approvals.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approvals_pull_request: Option<i64>,
+}
+
+/// `project` is a slug.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminProjectRequest {
+    pub connection: AuthConnectionRequest,
+    pub project: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminProjectCreateRequest {
+    pub connection: AuthConnectionRequest,
+    pub slug: String,
+    pub name: String,
+    pub owner_id: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminProjectCreateResponse {
+    pub slug: String,
+    pub name: String,
+}
+
+/// Keeps `null` (no limit) apart from a missing field (no change).
+fn null_is_a_value<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::deserialize(deserializer).map(Some)
+}
+
+/// Only what is there is changed. `null` is no limit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminProjectUpdateRequest {
+    pub connection: AuthConnectionRequest,
+    pub project: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visibility: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_id: Option<i64>,
+    #[serde(
+        default,
+        deserialize_with = "null_is_a_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub storage_limit_bytes: Option<Option<i64>>,
+    #[serde(
+        default,
+        deserialize_with = "null_is_a_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub max_repositories: Option<Option<i64>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminProjectApprovalsRequest {
+    pub connection: AuthConnectionRequest,
+    pub project: String,
+    pub approvals: i64,
+    pub ask_again: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminProjectApprovalsResponse {
+    pub pull_request: i64,
+}
+
+/// Without `repository` the whole project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminProjectArchiveRequest {
+    pub connection: AuthConnectionRequest,
+    pub project: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    pub archived: bool,
+}
+
+/// Only what is there is changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminRepositoryUpdateRequest {
+    pub connection: AuthConnectionRequest,
+    pub project: String,
+    pub repository: String,
+    /// `project` follows the project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visibility: Option<String>,
+    /// `null` is no limit.
+    #[serde(
+        default,
+        deserialize_with = "null_is_a_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub max_file_bytes: Option<Option<i64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delete_merged_branch: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminRepositoryReleaseRequest {
+    pub connection: AuthConnectionRequest,
+    pub project: String,
+    pub repository: String,
+    pub user_id: i64,
+}
+
 /// Credential-free user summary returned by auth commands.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

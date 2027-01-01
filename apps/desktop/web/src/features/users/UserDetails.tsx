@@ -16,7 +16,6 @@ import { BusyLabel } from "../../shell/AuthCard";
 import { Button, ErrorNote, Input, Select, catalogue } from "../../ui";
 import { ActionButton, Box, LinkButton } from "../admin/AdminParts";
 import { fill, inSentence } from "../admin/adminText";
-import { useOpenPlace } from "../admin/useOpenPlace";
 import { useRequest } from "../admin/useRequest";
 import {
   accountErrors,
@@ -418,8 +417,13 @@ export function UserDetails({
   onRelease: (entry: CheckedOut) => void;
 }) {
   const { user, projects, checkedOut } = detail;
-  const { connection, paused } = box;
-  const open = useOpenPlace(connection, onNavigate);
+  const { paused } = box;
+  const open = (slug: string) =>
+    onNavigate({
+      name: "admin_project",
+      projectSlug: slug,
+      projectName: projectName(detail, slug),
+    });
   return (
     <div className="users-columns">
       <div className="admin-column">
@@ -435,7 +439,7 @@ export function UserDetails({
               {projects.map((project) => (
                 <li key={project.slug}>
                   <span className="users-grow">
-                    <LinkButton paused={paused} onClick={() => void open(project.slug)}>
+                    <LinkButton onClick={() => open(project.slug)}>
                       {project.name}
                     </LinkButton>
                   </span>
@@ -460,10 +464,7 @@ export function UserDetails({
               {checkedOut.map((entry) => (
                 <li key={`${entry.project}/${entry.repository}`}>
                   <div className="users-grow">
-                    <LinkButton
-                      paused={paused}
-                      onClick={() => void open(entry.project, entry.repository)}
-                    >
+                    <LinkButton onClick={() => open(entry.project)}>
                       {entry.repository}
                     </LinkButton>
                     <p className="admin-hint">

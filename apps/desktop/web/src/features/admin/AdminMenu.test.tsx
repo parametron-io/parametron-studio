@@ -15,6 +15,7 @@ describe("AdminMenu", () => {
     render(<AdminMenu route={{ name: "runners" }} onNavigate={vi.fn()} />);
     expect(ADMIN_MENU.flat().map(({ title }) => title)).toEqual([
       "Users",
+      "Projects",
       "Settings",
       "Runners",
       "Server",

@@ -1,0 +1,108 @@
+/* Sizes follow docs/design/admin/mockup.html. */
+.projects-name {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.projects-tag-warn {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.projects-bar {
+  height: 6px;
+  min-width: 70px;
+  margin-top: 5px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.projects-bar i {
+  display: block;
+  height: 100%;
+  background: var(--mint);
+}
+
+.projects-bar .projects-bar-warn {
+  background: var(--warn);
+}
+
+.projects-nowrap {
+  white-space: nowrap;
+}
+
+/* With several people each one has a button of their own. */
+.projects-holder {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.projects-holder + .projects-holder {
+  margin-top: 8px;
+}
+
+.projects-total {
+  font-size: 17px;
+}
+
+.projects-sizes {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.projects-sizes li {
+  display: flex;
+  justify-content: space-between;
+  gap: 7px;
+  overflow-wrap: anywhere;
+}
+
+.projects-sizes .admin-muted {
+  flex: none;
+}
+
+.projects-start {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--deep);
+  color: var(--muted);
+}
+
+.admin-message h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* In a small window names stay whole. */
+@media (max-width: 1100px) {
+  .projects-table :is(th, td) {
+    padding-inline: 7px;
+  }
+
+  .projects-table :is(td, .admin-link) {
+    overflow-wrap: break-word;
+  }
+
+  .projects-table th {
+    white-space: normal;
+  }
+
+  .projects-table .admin-actions {
+    flex-wrap: nowrap;
+  }
+
+  .projects-holder {
+    flex-wrap: wrap;
+  }
+}
