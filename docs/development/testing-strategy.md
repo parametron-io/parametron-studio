@@ -77,7 +77,8 @@ The default suite is hermetic with no external services:
   path contract, atomic put/lookup/read verification, checksum/size mismatch
   rejection without final/temp residue, corruption detection/removal/repair,
   concurrent writers, presigned streaming hit/miss/repair without bearer auth,
-  interrupted-download cleanup, pin-aware GC/retention/temp cleanup, pin
+  interrupted-download cleanup, GC by last use, files in use, files that
+  cannot be removed, a checkout larger than the limit, temp cleanup, pin
   persistence/invalid-pin fail-closed, checkout present-digest reporting, and a
   2 MiB streaming/performance sanity check.
 - Frontend Vitest tests: `VirtualList` windowed rendering/keyboard selection;

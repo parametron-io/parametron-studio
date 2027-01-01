@@ -1248,6 +1248,13 @@ mod tests {
         assert!(!download.download.hit);
         assert_eq!(download.text_content.as_deref(), Some("attachment-content"));
         assert!(!download.text_truncated);
+        // The file stays in the cache while the download needs it.
+        let clean = crate::cache::GcOptions {
+            max_bytes: Some(0),
+            ..Default::default()
+        };
+        let report = service.cache().gc(&clean).expect("gc");
+        assert_eq!(report.skipped_in_use, 1);
         let second = service.download_attachment(7, 1, 11).await.expect("cached");
         assert!(second.download.hit);
         assert_eq!(second.download.bytes_downloaded, 0);

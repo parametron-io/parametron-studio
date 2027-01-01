@@ -14,14 +14,15 @@ use studio_core::{
     default_diagnostics_export_path, discover_freecad_executable, home_directory,
     settings_path_in_home, state_path_in_home, validate_workspace_folder, AuthError, AuthManager,
     AuthStatus, AuthStatusReason, AuthTokenKind, BrowseError, BrowseService, BrowserSelection,
-    CacheConfig, CadApplicationConfig, CadCommandConfig, CadLaunchConfig, CadLaunchError,
-    CadLaunchService, ContentCache, CredentialStore, DiagnosticEntry, DiagnosticsLog,
-    LegacySettings, MaterializeStatus, NotificationError, NotificationService,
-    NotificationStreamEvent, NotificationStreamOptions, OsKeychainCredentialStore, PdmClientConfig,
-    RunnerConnect, RunnerError, RunnerStart, RunnerView, SecretString, SettingsError, SettingsLoad,
-    SettingsUpdate, SetupError, SetupStatus, StateError, StudioSettings, StudioState,
-    ThemePreference, WorkflowError, WorkflowService, WorkingFileMemory, WorkingOnEntry, Workspace,
-    WorkspaceCheckinOptions, WorkspaceError, WorkspaceLabels, WorkspaceMetadata, WorkspaceService,
+    CacheConfig, CacheError, CacheGcReport, CadApplicationConfig, CadCommandConfig,
+    CadLaunchConfig, CadLaunchError, CadLaunchService, ContentCache, CredentialStore,
+    DiagnosticEntry, DiagnosticsLog, GcOptions, LegacySettings, MaterializeStatus,
+    NotificationError, NotificationService, NotificationStreamEvent, NotificationStreamOptions,
+    OsKeychainCredentialStore, PdmClientConfig, RunnerConnect, RunnerError, RunnerStart,
+    RunnerView, SecretString, SettingsError, SettingsLoad, SettingsUpdate, SetupError, SetupStatus,
+    StateError, StudioSettings, StudioState, ThemePreference, WorkflowError, WorkflowService,
+    WorkingFileMemory, WorkingOnEntry, Workspace, WorkspaceCheckinOptions, WorkspaceError,
+    WorkspaceLabels, WorkspaceMetadata, WorkspaceService,
 };
 use studio_ipc::{
     ApprovalSettingsGetRequest, ApprovalSettingsPRSummaryIpc, AttachmentDeleteRequest,
@@ -126,25 +127,88 @@ impl NotificationState {
     }
 }
 
+/// Makes sure that the cache is never cleaned twice at once. A wish that comes
+/// while it is being cleaned is not lost: it is cleaned once more afterwards.
+#[derive(Default)]
+struct CacheCleaning {
+    running: bool,
+    again: bool,
+}
+
+impl CacheCleaning {
+    /// Whether the caller is the one that cleans now.
+    fn begin(&mut self) -> bool {
+        self.again = self.running;
+        !std::mem::replace(&mut self.running, true)
+    }
+
+    /// Whether the caller has to clean once more.
+    fn goes_on(&mut self) -> bool {
+        self.running = std::mem::take(&mut self.again);
+        self.running
+    }
+}
+
 /// Tauri-managed local content cache state.
 #[derive(Clone)]
 pub(crate) struct CacheState {
     cache: Option<Arc<ContentCache>>,
+    cleaning: Arc<std::sync::Mutex<CacheCleaning>>,
+    diagnostics: DiagnosticsState,
 }
 
 impl CacheState {
-    fn open_default() -> Self {
-        let cache = CacheConfig::default_location()
-            .and_then(ContentCache::new)
-            .ok()
-            .map(Arc::new);
-        Self { cache }
+    fn open_default(diagnostics: DiagnosticsState) -> Self {
+        Self::start(CacheConfig::default_location(), diagnostics)
+    }
+
+    /// Open the cache when the app starts, and bring it within its limit.
+    fn start(config: Result<CacheConfig, CacheError>, diagnostics: DiagnosticsState) -> Self {
+        let state = Self {
+            cache: config.and_then(ContentCache::new).ok().map(Arc::new),
+            cleaning: Arc::default(),
+            diagnostics,
+        };
+        state.clean_in_background();
+        state
+    }
+
+    fn cleaning(&self) -> std::sync::MutexGuard<'_, CacheCleaning> {
+        self.cleaning
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Bring the cache within its limit. Nobody waits for it, and a problem goes
+    /// to the diagnostics log only.
+    fn clean_in_background(&self) {
+        let Some(cache) = self.cache.clone() else {
+            return;
+        };
+        if !self.cleaning().begin() {
+            return;
+        }
+        let state = self.clone();
+        let started = std::thread::Builder::new()
+            .name("cache-cleaning".to_string())
+            .spawn(move || loop {
+                record_cache_cleaning(&state.diagnostics, &cache.gc(&GcOptions::default()));
+                if !state.cleaning().goes_on() {
+                    break;
+                }
+            });
+        if started.is_err() {
+            // The next start or checkout tries again.
+            *self.cleaning() = CacheCleaning::default();
+        }
     }
 
     #[cfg(test)]
     fn with_cache(cache: ContentCache) -> Self {
         Self {
             cache: Some(Arc::new(cache)),
+            cleaning: Arc::default(),
+            diagnostics: DiagnosticsState::default(),
         }
     }
 
@@ -153,6 +217,24 @@ impl CacheState {
             .clone()
             .ok_or_else(|| IpcError::new("cache_unavailable", "local content cache is unavailable"))
     }
+}
+
+fn record_cache_cleaning(
+    diagnostics: &DiagnosticsState,
+    result: &Result<CacheGcReport, CacheError>,
+) {
+    let (code, message) = match result {
+        Ok(report) if report.failed_removals == 0 => return,
+        Ok(report) => (
+            "cache_files_not_removed",
+            format!(
+                "Files of the local cache that could not be removed: {}",
+                report.failed_removals
+            ),
+        ),
+        Err(error) => (error.code(), error.to_string()),
+    };
+    diagnostics.record("warning", "cache", code, Some(&message), None);
 }
 
 fn studio_version_impl() -> StudioVersionResponse {
@@ -1726,8 +1808,10 @@ async fn workspace_checkout_impl(
                 repo_slug: request.repo_slug,
             },
         )
-        .await
-        .map_err(map_workspace_error)?;
+        .await;
+    // Also after a checkout that failed: it may have loaded many files.
+    cache_state.clean_in_background();
+    let outcome = outcome.map_err(map_workspace_error)?;
     Ok(map_workspace_checkout_outcome(outcome, workspace_path))
 }
 
@@ -1758,8 +1842,10 @@ async fn workspace_checkout_repository_impl(
                 repo_slug: Some(request.repo_slug.clone()),
             },
         )
-        .await
-        .map_err(map_workspace_error)?;
+        .await;
+    // Also after a checkout that failed: it may have loaded many files.
+    cache_state.clean_in_background();
+    let outcome = outcome.map_err(map_workspace_error)?;
     Ok(map_workspace_checkout_outcome(
         outcome,
         workspace_path.to_string_lossy().to_string(),
@@ -1773,10 +1859,10 @@ async fn workspace_append_impl(
 ) -> Result<WorkspaceCheckoutResponse, IpcError> {
     let service = workspace_service(auth_state, cache_state, &request.connection)?;
     let root = resolve_workspace_root(&request.workspace_root)?;
-    let outcome = service
-        .append(&root, request.paths, request.partial)
-        .await
-        .map_err(map_workspace_error)?;
+    let outcome = service.append(&root, request.paths, request.partial).await;
+    // Also after a checkout that failed: it may have loaded many files.
+    cache_state.clean_in_background();
+    let outcome = outcome.map_err(map_workspace_error)?;
     Ok(map_workspace_checkout_outcome(
         outcome,
         root.to_string_lossy().to_string(),
@@ -3721,9 +3807,9 @@ pub fn run() {
     read_trusted_authorities(diagnostics_state.clone());
     if let Err(error) = mark_test_build(tauri::Builder::default())
         .plugin(tauri_plugin_dialog::init())
+        .manage(CacheState::open_default(diagnostics_state.clone()))
         .manage(diagnostics_state)
         .manage(AuthState::os_keychain())
-        .manage(CacheState::open_default())
         .manage(WorkingFileMemory::default())
         .manage(NotificationState::default())
         .manage(SettingsState::open_default())
@@ -4109,6 +4195,71 @@ mod tests {
         assert!(!forbidden.message.contains("repo-secret"));
     }
 
+    /// A cache that is over its limit, and the file that has to go.
+    fn full_cache(root: &std::path::Path) -> (ContentCache, std::path::PathBuf) {
+        let config = CacheConfig::new(root).with_max_bytes(Some(0));
+        let cache = ContentCache::new(config).expect("cache");
+        let old = root.join("a".repeat(64));
+        std::fs::write(&old, b"old").expect("old file");
+        (cache, old)
+    }
+
+    fn assert_cleaned(state: &CacheState, old: &std::path::Path) {
+        let started = std::time::Instant::now();
+        while old.exists() || state.cleaning().running {
+            assert!(started.elapsed() < Duration::from_secs(10), "not cleaned");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn the_cache_is_cleaned_when_the_app_starts() {
+        let root = std::env::temp_dir().join(format!(
+            "parametron-studio-desktop-cache-start-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let (cache, old) = full_cache(&root);
+        let diagnostics = DiagnosticsState::default();
+        let state = CacheState::start(Ok(cache.config().clone()), diagnostics.clone());
+        assert!(state.cache().is_ok());
+        assert_cleaned(&state, &old);
+        assert!(diagnostics.entries().is_empty());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn the_cache_is_never_cleaned_twice_at_once() {
+        let mut cleaning = CacheCleaning::default();
+        assert!(cleaning.begin());
+        assert!(!cleaning.begin());
+        assert!(!cleaning.begin());
+        // Once more for the wishes that came in the meantime, then no more.
+        assert!(cleaning.goes_on());
+        assert!(!cleaning.goes_on());
+        assert!(cleaning.begin());
+    }
+
+    #[test]
+    fn problems_of_the_cache_cleaning_go_to_the_diagnostics_log() {
+        let diagnostics = DiagnosticsState::default();
+        record_cache_cleaning(&diagnostics, &Ok(CacheGcReport::default()));
+        assert!(diagnostics.entries().is_empty());
+        let report = CacheGcReport {
+            failed_removals: 2,
+            ..CacheGcReport::default()
+        };
+        record_cache_cleaning(&diagnostics, &Ok(report));
+        record_cache_cleaning(&diagnostics, &Err(CacheError::InvalidPinFile));
+        let entries = diagnostics.entries();
+        assert_eq!(entries[0].code, "cache_files_not_removed");
+        assert_eq!(
+            entries[0].message.as_deref(),
+            Some("Files of the local cache that could not be removed: 2")
+        );
+        assert_eq!(entries[1].code, "invalid_cache_pin_file");
+    }
+
     #[tokio::test]
     async fn workspace_repo_checkout_and_lock_commands_map_safe_contracts() {
         let root = std::env::temp_dir().join(format!(
@@ -4185,7 +4336,7 @@ mod tests {
         assert_eq!(locks.locks[0].scope, "repo");
         assert_eq!(locks.locks[0].path, None);
         assert_eq!(locks.locks[0].holder.username, "Deniz");
-        let cache = ContentCache::with_root(root.join("cache")).expect("cache");
+        let (cache, old) = full_cache(&root.join("cache"));
         let cache_state = CacheState::with_cache(cache);
         let workspace_folder = root.join("workspace-folder");
         let response = workspace_checkout_repository_impl(
@@ -4212,6 +4363,7 @@ mod tests {
             .join("part")
             .join(".parametron-workspace.json")
             .is_file());
+        assert_cleaned(&cache_state, &old);
         let _ = std::fs::remove_dir_all(root);
     }
 

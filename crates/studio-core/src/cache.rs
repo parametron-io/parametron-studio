@@ -2,7 +2,8 @@
 //!
 //! Objects are immutable once promoted, verified by SHA-256/size before use,
 //! written atomically through a same-filesystem temp file + fsync + rename,
-//! protected by per-digest async locks, and reclaimed by pin-aware GC.
+//! protected by per-digest async locks, and reclaimed by GC: what was not used for
+//! the longest time goes first, and what an action needs right now stays.
 
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
@@ -210,13 +211,16 @@ pub enum CacheLookup {
     },
 }
 
-/// Result of ensuring one object is cached from a presigned URL.
+/// Result of ensuring one object is cached from a presigned URL. GC does not
+/// remove the object while this value or a clone of it exists, so keep it until
+/// the file has been copied or read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CacheDownloadOutcome {
     pub entry: CacheEntry,
     pub hit: bool,
     pub repaired_corrupt: bool,
     pub bytes_downloaded: u64,
+    in_use: InUse,
 }
 
 /// Deterministic cache inventory and limits snapshot.
@@ -250,13 +254,15 @@ impl Default for GcOptions {
 }
 
 /// Deterministic GC outcome counters.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CacheGcReport {
     pub removed_entries: u64,
     pub removed_bytes: u64,
-    pub removed_corrupt_entries: u64,
     pub skipped_pinned: u64,
+    pub skipped_in_use: u64,
+    /// Objects and temp files that could not be removed this time.
+    pub failed_removals: u64,
     pub removed_temp_files: u64,
     pub remaining_entries: u64,
     pub remaining_bytes: u64,
@@ -273,6 +279,8 @@ struct PinFile {
 pub struct ContentCache {
     config: CacheConfig,
     pins: Arc<Mutex<BTreeSet<String>>>,
+    /// How many running actions need an object.
+    in_use: Arc<Mutex<HashMap<String, usize>>>,
     digest_locks: Arc<Mutex<HashMap<String, Arc<AsyncMutex<()>>>>>,
 }
 
@@ -293,6 +301,7 @@ impl ContentCache {
         Ok(Self {
             config,
             pins: Arc::new(Mutex::new(pins)),
+            in_use: Arc::new(Mutex::new(HashMap::new())),
             digest_locks: Arc::new(Mutex::new(HashMap::new())),
         })
     }
@@ -416,6 +425,7 @@ impl ContentCache {
             false
         };
         if size_ok && digest_ok {
+            mark_used(&path);
             return Ok(CacheLookup::Hit(CacheEntry {
                 digest: digest.to_string(),
                 size_bytes: size,
@@ -434,6 +444,8 @@ impl ContentCache {
 
     /// Read one verified cached object into memory.
     pub fn read(&self, digest: &str, expected_size: Option<u64>) -> Result<Vec<u8>, CacheError> {
+        validate_digest(digest)?;
+        let _in_use = self.hold(digest);
         match self.lookup(digest, expected_size)? {
             CacheLookup::Hit(entry) => {
                 fs::read(&entry.path).map_err(|error| io_error("read entry", error))
@@ -497,6 +509,8 @@ impl ContentCache {
     ) -> Result<CacheDownloadOutcome, CacheError> {
         validate_digest(digest)?;
         let _guard = self.lock_for(digest).lock_owned().await;
+        // From here on GC leaves the object alone.
+        let in_use = self.hold(digest);
         // Reads the whole cached file, so it runs away from the async threads.
         let cache = self.clone();
         let wanted = digest.to_string();
@@ -513,6 +527,7 @@ impl ContentCache {
                     hit: true,
                     repaired_corrupt: false,
                     bytes_downloaded: 0,
+                    in_use,
                 })
             }
             CacheLookup::Miss => false,
@@ -572,6 +587,7 @@ impl ContentCache {
             hit: false,
             repaired_corrupt,
             bytes_downloaded: downloaded,
+            in_use,
         })
     }
 
@@ -630,158 +646,167 @@ impl ContentCache {
         })
     }
 
-    /// Reclaim stale temp files, remove unpinned corrupt entries, and evict
-    /// oldest unpinned objects until the configured size bound is met.
-    /// Pinned workspace objects are never deleted.
+    /// Bring the cache within its limit: remove the objects that were not used
+    /// for the longest time, and temp files of downloads that never finished.
+    /// Objects that are pinned or in use stay. This decides by size and time and
+    /// reads no object. A file that cannot be removed is counted and left for
+    /// the next time.
     pub fn gc(&self, options: &GcOptions) -> Result<CacheGcReport, CacheError> {
+        self.gc_with(options, |path| fs::remove_file(path))
+    }
+
+    fn gc_with(
+        &self,
+        options: &GcOptions,
+        remove: impl Fn(&Path) -> std::io::Result<()>,
+    ) -> Result<CacheGcReport, CacheError> {
+        struct Candidate {
+            digest: String,
+            path: PathBuf,
+            size_bytes: u64,
+            used: SystemTime,
+        }
         let now = options.now;
         let temp_age = options
             .temp_max_age
             .unwrap_or_else(|| self.config.temp_max_age());
         let max_bytes = options.max_bytes.or(self.config.max_bytes());
-        let pins_snapshot = self.pins().clone();
-
-        #[derive(Debug)]
-        struct ScanEntry {
-            digest: String,
-            path: PathBuf,
-            size_bytes: u64,
-            modified: SystemTime,
-            pinned: bool,
-        }
-        let mut entries = Vec::new();
-        let mut removed_temp_files = 0u64;
-        let mut removed_corrupt_entries = 0u64;
-        let mut removed_bytes = 0u64;
-        let mut skipped_pinned = 0u64;
+        let pins = self.pins().clone();
+        let mut report = CacheGcReport::default();
+        let mut candidates = Vec::new();
 
         for item in
             fs::read_dir(self.config.root()).map_err(|error| io_error("read root", error))?
         {
             let item = item.map_err(|error| io_error("read directory entry", error))?;
+            // A finished download renames its temp file, so an entry of the
+            // listing can be gone by now.
+            let Ok(metadata) = item.metadata() else {
+                continue;
+            };
+            if !metadata.is_file() {
+                continue;
+            }
             let name = item.file_name().to_string_lossy().to_string();
-            let file_type = item
-                .file_type()
-                .map_err(|error| io_error("read entry type", error))?;
-            if !file_type.is_file() {
-                continue;
-            }
+            let changed = metadata.modified().unwrap_or(now);
             if name.starts_with(".tmp-") {
-                let metadata = item
-                    .metadata()
-                    .map_err(|error| io_error("stat temp file", error))?;
-                let modified = metadata.modified().unwrap_or(now);
-                let is_stale = now
-                    .duration_since(modified)
-                    .map(|age| age >= temp_age)
-                    .unwrap_or(false);
-                if is_stale {
-                    fs::remove_file(item.path())
-                        .map_err(|error| io_error("remove stale temp", error))?;
-                    removed_temp_files += 1;
+                if now.duration_since(changed).is_ok_and(|age| age >= temp_age) {
+                    match remove(&item.path()) {
+                        Ok(()) => report.removed_temp_files += 1,
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                        Err(_) => report.failed_removals += 1,
+                    }
                 }
-                continue;
+            } else if validate_digest(&name).is_ok() {
+                report.remaining_entries += 1;
+                report.remaining_bytes += metadata.len();
+                candidates.push(Candidate {
+                    digest: name,
+                    path: item.path(),
+                    size_bytes: metadata.len(),
+                    used: changed,
+                });
             }
-            if validate_digest(&name).is_err() {
-                continue;
-            }
-            let path = item.path();
-            let metadata = item
-                .metadata()
-                .map_err(|error| io_error("stat entry", error))?;
-            let pinned = pins_snapshot.contains(&name);
-            let valid = hash_file(&path).is_ok_and(|digest| digest == name);
-            if !valid {
-                if pinned {
-                    skipped_pinned += 1;
-                    entries.push(ScanEntry {
-                        digest: name,
-                        path,
-                        size_bytes: metadata.len(),
-                        modified: metadata.modified().unwrap_or(now),
-                        pinned,
-                    });
-                } else {
-                    fs::remove_file(&path)
-                        .map_err(|error| io_error("remove corrupt entry", error))?;
-                    removed_corrupt_entries += 1;
-                }
-                continue;
-            }
-            entries.push(ScanEntry {
-                digest: name,
-                path,
-                size_bytes: metadata.len(),
-                modified: metadata.modified().unwrap_or(now),
-                pinned,
-            });
         }
 
-        entries.sort_by(|left, right| {
-            left.modified
-                .cmp(&right.modified)
+        let Some(limit) = max_bytes else {
+            return Ok(report);
+        };
+        candidates.sort_by(|left, right| {
+            left.used
+                .cmp(&right.used)
                 .then_with(|| left.digest.cmp(&right.digest))
         });
-        let mut total_bytes: u64 = entries.iter().map(|entry| entry.size_bytes).sum();
-        let mut removed_entries = removed_corrupt_entries;
-        if let Some(limit) = max_bytes {
-            for entry in &entries {
-                if total_bytes <= limit {
-                    break;
+        for candidate in candidates {
+            if report.remaining_bytes <= limit {
+                break;
+            }
+            if pins.contains(&candidate.digest) {
+                report.skipped_pinned += 1;
+                continue;
+            }
+            // Held while the file goes: nobody can begin to use it in between.
+            let in_use = self.in_use();
+            if in_use.contains_key(&candidate.digest) {
+                report.skipped_in_use += 1;
+                continue;
+            }
+            match remove(&candidate.path) {
+                Ok(()) => {
+                    report.removed_entries += 1;
+                    report.removed_bytes += candidate.size_bytes;
                 }
-                if entry.pinned {
-                    skipped_pinned += 1;
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(_) => {
+                    report.failed_removals += 1;
                     continue;
                 }
-                match fs::remove_file(&entry.path) {
-                    Ok(()) => {
-                        removed_entries += 1;
-                        removed_bytes += entry.size_bytes;
-                        total_bytes = total_bytes.saturating_sub(entry.size_bytes);
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                        total_bytes = total_bytes.saturating_sub(entry.size_bytes);
-                    }
-                    Err(error) => return Err(io_error("evict entry", error)),
-                }
             }
+            report.remaining_entries -= 1;
+            report.remaining_bytes -= candidate.size_bytes;
         }
-        let (remaining_entries, remaining_bytes) = self.count_entries()?;
-        Ok(CacheGcReport {
-            removed_entries,
-            removed_bytes,
-            removed_corrupt_entries,
-            skipped_pinned,
-            removed_temp_files,
-            remaining_entries,
-            remaining_bytes,
-        })
+        Ok(report)
     }
 
-    fn count_entries(&self) -> Result<(u64, u64), CacheError> {
-        let mut entries = 0u64;
-        let mut bytes = 0u64;
-        for item in
-            fs::read_dir(self.config.root()).map_err(|error| io_error("read root", error))?
-        {
-            let item = item.map_err(|error| io_error("read directory entry", error))?;
-            let name = item.file_name().to_string_lossy().to_string();
-            if name.starts_with('.') || validate_digest(&name).is_err() {
-                continue;
+    fn in_use(&self) -> std::sync::MutexGuard<'_, HashMap<String, usize>> {
+        self.in_use
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Keep an object from GC until the returned value and its clones are gone.
+    fn hold(&self, digest: &str) -> InUse {
+        *self.in_use().entry(digest.to_string()).or_insert(0) += 1;
+        InUse(Arc::new(Hold {
+            digest: digest.to_string(),
+            in_use: Arc::clone(&self.in_use),
+        }))
+    }
+}
+
+/// Keeps one object from GC while an action needs it.
+#[derive(Clone)]
+struct InUse(Arc<Hold>);
+
+impl fmt::Debug for InUse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("InUse").field(&self.0.digest).finish()
+    }
+}
+
+impl PartialEq for InUse {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.digest == other.0.digest
+    }
+}
+
+impl Eq for InUse {}
+
+struct Hold {
+    digest: String,
+    in_use: Arc<Mutex<HashMap<String, usize>>>,
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        let mut in_use = self
+            .in_use
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(count) = in_use.get_mut(&self.digest) {
+            *count -= 1;
+            if *count == 0 {
+                in_use.remove(&self.digest);
             }
-            let file_type = item
-                .file_type()
-                .map_err(|error| io_error("read entry type", error))?;
-            if !file_type.is_file() {
-                continue;
-            }
-            let metadata = item
-                .metadata()
-                .map_err(|error| io_error("stat entry", error))?;
-            entries += 1;
-            bytes += metadata.len();
         }
-        Ok((entries, bytes))
+    }
+}
+
+/// Using an object makes it the youngest one for GC. Without the new time it
+/// only goes earlier, so a failure does not matter.
+fn mark_used(path: &Path) {
+    if let Ok(file) = OpenOptions::new().write(true).open(path) {
+        let _ = file.set_modified(SystemTime::now());
     }
 }
 
@@ -1201,7 +1226,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn gc_respects_pins_retention_corruption_and_temp_cleanup() {
+    async fn gc_respects_pins_retention_and_temp_cleanup() {
         let dir = TestDir::new();
         let cache =
             ContentCache::new(CacheConfig::new(&dir.path).with_max_bytes(Some(6))).expect("cache");
@@ -1251,8 +1276,7 @@ mod tests {
         let reopened = ContentCache::with_root(&dir.path).expect("reopen");
         assert_eq!(reopened.pinned_digests(), vec![digests[0].clone()]);
 
-        // Unpinned corrupt entry is removed; stale temp files are removed.
-        fs::write(cache.path_for(&digests[2]).expect("path"), b"bad").expect("corrupt");
+        // Stale temp files are removed.
         fs::write(dir.path.join(".tmp-stale-1"), b"d").expect("temp");
         let report = cache
             .gc(&GcOptions {
@@ -1260,8 +1284,7 @@ mod tests {
                 temp_max_age: Some(Duration::from_secs(1)),
                 ..GcOptions::default()
             })
-            .expect("gc corrupt");
-        assert_eq!(report.removed_corrupt_entries, 1);
+            .expect("gc temp");
         assert!(report.removed_temp_files >= 1);
         assert!(fs::read_dir(&dir.path).expect("root").all(|item| !item
             .expect("item")
@@ -1273,6 +1296,167 @@ mod tests {
         fs::write(dir.path.join(PIN_FILE_NAME), b"not-json").expect("invalid pins");
         let error = ContentCache::with_root(&dir.path).expect_err("invalid pin file");
         assert_eq!(error.code(), "invalid_cache_pin_file");
+    }
+
+    /// A cache with objects of 3 bytes, the first one used the longest ago.
+    async fn cache_with(dir: &TestDir, max_bytes: u64, contents: &[&str]) -> ContentCache {
+        let config = CacheConfig::new(&dir.path).with_max_bytes(Some(max_bytes));
+        let cache = ContentCache::new(config).expect("cache");
+        for (index, content) in contents.iter().enumerate() {
+            let digest = sha(content.as_bytes());
+            let entry = cache.put_bytes(&digest, content.as_bytes()).await;
+            let hours = (contents.len() - index) as u64;
+            OpenOptions::new()
+                .write(true)
+                .open(entry.expect("put").path)
+                .and_then(|file| {
+                    file.set_modified(SystemTime::now() - Duration::from_secs(hours * 3600))
+                })
+                .expect("time");
+        }
+        cache
+    }
+
+    fn left<'a>(cache: &ContentCache, contents: &[&'a str]) -> Vec<&'a str> {
+        contents
+            .iter()
+            .copied()
+            .filter(|content| {
+                cache
+                    .stat(&sha(content.as_bytes()))
+                    .expect("stat")
+                    .is_some()
+            })
+            .collect()
+    }
+
+    const CONTENTS: [&str; 4] = ["aaa", "bbb", "ccc", "ddd"];
+
+    #[tokio::test]
+    async fn gc_keeps_what_was_used_last() {
+        let dir = TestDir::new();
+        let cache = cache_with(&dir, 6, &CONTENTS).await;
+        // The oldest download is used again, once from a file in the cache.
+        let server = FakeServer::start(|_| FakeResponse::text(500, "unused"));
+        let client = PdmClient::new(
+            PdmClientConfig::builder(&server.base_url)
+                .allow_insecure_http(true)
+                .build()
+                .expect("config"),
+            static_token_provider("test"),
+        )
+        .expect("client");
+        let used = cache
+            .ensure_downloaded(&client, &sha(b"aaa"), Some(3), "/unused")
+            .await
+            .expect("hit");
+        assert!(used.hit);
+        drop(used);
+
+        let report = cache.gc(&GcOptions::default()).expect("gc");
+        assert_eq!(left(&cache, &CONTENTS), ["aaa", "ddd"]);
+        assert_eq!(
+            report,
+            CacheGcReport {
+                removed_entries: 2,
+                removed_bytes: 6,
+                remaining_entries: 2,
+                remaining_bytes: 6,
+                ..CacheGcReport::default()
+            }
+        );
+
+        // Within the limit nothing goes.
+        let report = cache.gc(&GcOptions::default()).expect("gc");
+        assert_eq!(report.removed_entries, 0);
+    }
+
+    #[tokio::test]
+    async fn gc_keeps_what_is_in_use() {
+        let dir = TestDir::new();
+        let cache = cache_with(&dir, 0, &CONTENTS).await;
+        let first = cache.hold(&sha(b"bbb"));
+        let second = cache.hold(&sha(b"bbb"));
+        let report = cache.gc(&GcOptions::default()).expect("gc");
+        assert_eq!(report.skipped_in_use, 1);
+        assert_eq!(left(&cache, &CONTENTS), ["bbb"]);
+
+        // Two actions need it: it stays until both are done.
+        drop(first);
+        cache.gc(&GcOptions::default()).expect("gc");
+        assert_eq!(left(&cache, &CONTENTS), ["bbb"]);
+        drop(second);
+        cache.gc(&GcOptions::default()).expect("gc");
+        assert!(left(&cache, &CONTENTS).is_empty());
+        assert!(cache.in_use().is_empty());
+    }
+
+    #[tokio::test]
+    async fn gc_goes_on_after_a_file_that_cannot_be_removed() {
+        let dir = TestDir::new();
+        let cache = cache_with(&dir, 3, &CONTENTS).await;
+        fs::write(dir.path.join(".tmp-old"), b"x").expect("temp");
+        let stuck = [
+            cache.path_for(&sha(b"aaa")).expect("path"),
+            dir.path.join(".tmp-old"),
+        ];
+        let options = GcOptions {
+            temp_max_age: Some(Duration::ZERO),
+            ..GcOptions::default()
+        };
+        let report = cache
+            .gc_with(&options, |path| {
+                if stuck.iter().any(|stuck| stuck == path) {
+                    return Err(std::io::ErrorKind::PermissionDenied.into());
+                }
+                fs::remove_file(path)
+            })
+            .expect("gc");
+        assert_eq!(report.failed_removals, 2);
+        assert_eq!(report.removed_entries, 3);
+        assert_eq!(report.remaining_bytes, 3);
+        assert_eq!(left(&cache, &CONTENTS), ["aaa"]);
+
+        // The next time it can be removed.
+        let options = GcOptions {
+            max_bytes: Some(0),
+            ..options
+        };
+        let report = cache.gc(&options).expect("gc");
+        assert_eq!(report.failed_removals, 0);
+        assert_eq!((report.removed_entries, report.removed_temp_files), (1, 1));
+    }
+
+    /// Another program has the file open and does not share it.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn gc_goes_on_after_a_file_that_another_program_has_open() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = TestDir::new();
+        let cache = cache_with(&dir, 3, &CONTENTS).await;
+        let open = OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(cache.path_for(&sha(b"aaa")).expect("path"))
+            .expect("open");
+        let report = cache.gc(&GcOptions::default()).expect("gc");
+        assert_eq!(report.failed_removals, 1);
+        drop(open);
+        assert_eq!(left(&cache, &CONTENTS), ["aaa"]);
+    }
+
+    #[tokio::test]
+    async fn gc_does_not_read_the_files() {
+        let dir = TestDir::new();
+        let cache = cache_with(&dir, 12, &CONTENTS).await;
+        let damaged = cache.path_for(&sha(b"ccc")).expect("path");
+        fs::write(&damaged, b"bad").expect("damage");
+        cache.gc(&GcOptions::default()).expect("gc");
+        assert!(damaged.exists());
+        // It is found when it is used, as before.
+        let error = cache.read(&sha(b"ccc"), Some(3)).expect_err("damaged");
+        assert_eq!(error.code(), "corrupt_cache_entry");
+        assert!(!damaged.exists());
     }
 
     #[tokio::test]
