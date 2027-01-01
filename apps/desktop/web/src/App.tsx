@@ -5,6 +5,7 @@ import { ToastHost } from "./components/ToastHost";
 import { AdminMenu } from "./features/admin/AdminMenu";
 import { AdminDenied } from "./features/admin/AdminPage";
 import { FIRST_ADMIN_ROUTE } from "./features/admin/adminMenu";
+import { ServerPage } from "./features/admin/ServerPage";
 import { RunnersPages } from "./features/runners/RunnersPages";
 import { NotificationInbox } from "./features/notifications/NotificationInbox";
 import { describeNotificationError } from "./lib/notificationErrors";
@@ -1208,6 +1209,23 @@ export function App() {
         : catalogue.settings.versionUnknown,
     );
 
+  const adminPageProps = {
+    connection,
+    authenticated,
+    isInstanceAdmin: isInstanceAdmin !== false,
+    offline: !online || serverStatus === "offline",
+    headingRef: mainHeadingRef,
+    onAnswer: () => {
+      if (serverStatus === "offline") {
+        void validateSessionNow();
+      }
+    },
+    onForbidden: () => {
+      setAdminVisit("forbidden");
+      void validateSessionNow();
+    },
+  };
+
   const gate = (() => {
     if (!settingsReady || choosingServer) {
       return (
@@ -1347,24 +1365,19 @@ export function App() {
                 onProjects={() => navigate({ name: "projects" })}
               />
             ) : isAdminRoute(route) ? (
-              <RunnersPages
-                connection={connection}
-                authenticated={authenticated}
-                isInstanceAdmin={isInstanceAdmin !== false}
-                offline={!online || serverStatus === "offline"}
-                route={route}
-                headingRef={mainHeadingRef}
-                onNavigate={(next, replace) => (replace ? replaceRoute(next) : navigate(next))}
-                onAnswer={() => {
-                  if (serverStatus === "offline") {
-                    void validateSessionNow();
-                  }
-                }}
-                onForbidden={() => {
-                  setAdminVisit("forbidden");
-                  void validateSessionNow();
-                }}
-              />
+              route.name === "server" ? (
+                <ServerPage
+                  {...adminPageProps}
+                  userEmail={auth?.user?.email ?? ""}
+                  studioVersion={studioVersionValue}
+                />
+              ) : (
+                <RunnersPages
+                  {...adminPageProps}
+                  route={route}
+                  onNavigate={(next, replace) => (replace ? replaceRoute(next) : navigate(next))}
+                />
+              )
             ) : (
               <header className="studio-header">
                 <h1 ref={mainHeadingRef} tabIndex={-1}>

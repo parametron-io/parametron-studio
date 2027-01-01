@@ -1,5 +1,7 @@
 import { useId, type MouseEvent, type ReactNode } from "react";
 
+import { reportFrontendError } from "../../lib/diagnostics";
+import { showToast } from "../../lib/toast";
 import { Button, catalogue, type ButtonProps } from "../../ui";
 import { PAUSED_ID } from "./adminText";
 
@@ -11,20 +13,59 @@ const PAUSED = {
   title: text.noConnection,
 } as const;
 
-/** While paused it keeps the focus, does nothing, and says why. */
-export function ActionButton({ paused, onClick, ...props }: ButtonProps & { paused: boolean }) {
+/**
+ * While paused it keeps the focus, does nothing, and says why. `busyId` is the
+ * element that says what has to finish first.
+ */
+export function ActionButton({
+  paused,
+  busyId,
+  onClick,
+  ...props
+}: ButtonProps & { paused: boolean; busyId?: string }) {
+  const busy = busyId ? { "aria-disabled": true, "aria-describedby": busyId } : {};
   return (
     <Button
       {...props}
-      {...(paused ? PAUSED : {})}
+      {...(paused ? PAUSED : busy)}
       onClick={(event: MouseEvent<HTMLButtonElement>) => {
-        if (paused) {
+        if (paused || busyId) {
           event.preventDefault();
         } else {
           onClick?.(event);
         }
       }}
     />
+  );
+}
+
+export function CopyButton({
+  text: copied,
+  label,
+  done,
+  component,
+  variant = "secondary",
+}: {
+  text: string;
+  label: string;
+  /** Shown when the text is in the clipboard. */
+  done: string;
+  /** Name in the diagnostics log. */
+  component: string;
+  variant?: ButtonProps["variant"];
+}) {
+  return (
+    <Button
+      variant={variant}
+      onClick={() => {
+        void navigator.clipboard.writeText(copied).then(
+          () => showToast(done),
+          (error: unknown) => reportFrontendError(component, error),
+        );
+      }}
+    >
+      {label}
+    </Button>
   );
 }
 

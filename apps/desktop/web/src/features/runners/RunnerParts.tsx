@@ -1,9 +1,8 @@
 import { useId, type Ref } from "react";
 
-import { reportFrontendError } from "../../lib/diagnostics";
 import { webHost, type RunnerStatus } from "../../lib/runnerView";
-import { showToast } from "../../lib/toast";
-import { Button, Input, catalogue } from "../../ui";
+import { Input, catalogue } from "../../ui";
+import { CopyButton as CopyTextButton } from "../admin/AdminParts";
 
 const text = catalogue.runners;
 
@@ -38,17 +37,13 @@ export function Command({ label, children }: { label: string; children: string }
 
 export function CopyButton({ command, primary = false }: { command: string; primary?: boolean }) {
   return (
-    <Button
+    <CopyTextButton
+      text={command}
+      label={text.copyCommand}
+      done={text.commandCopied}
+      component="runner-copy"
       variant={primary ? "primary" : "secondary"}
-      onClick={() => {
-        void navigator.clipboard.writeText(command).then(
-          () => showToast(text.commandCopied),
-          (error: unknown) => reportFrontendError("runner-copy", error),
-        );
-      }}
-    >
-      {text.copyCommand}
-    </Button>
+    />
   );
 }
 

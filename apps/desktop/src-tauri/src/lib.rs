@@ -4,19 +4,20 @@ use std::time::Duration;
 use studio_core::pdm::model::CreateProjectRequest as PdmCreateProjectRequest;
 use studio_core::pdm::model::CreateRepositoryRequest as PdmCreateRepositoryRequest;
 use studio_core::pdm::model::{
-    CompleteSetupRequest, CreateIssueRequest, Notification, NotificationQuery,
-    PatchWorkItemRequest, Project, RepoCommit, RepoCommitChanges, RepoCommitList, RepoDiffResult,
-    RepoFileDiff, RepoFileMetadata, RepoTreeEntry, RepoTreeResult, Repository, RunnerJobPlace,
-    RunnerPhase, SetupAdministratorInput, SetupCheck, SetupCompanyInput, WorkItem,
-    WorkItemAttachment, WorkItemComment, WorkItemQuery, WorkItemRelation, WorkItemReview,
+    AdminServer, AdminServerState, AdminServerTest, AdminServerUsage, CompleteSetupRequest,
+    CreateIssueRequest, Notification, NotificationQuery, PatchWorkItemRequest, Project, RepoCommit,
+    RepoCommitChanges, RepoCommitList, RepoDiffResult, RepoFileDiff, RepoFileMetadata,
+    RepoTreeEntry, RepoTreeResult, Repository, RunnerJobPlace, RunnerPhase,
+    SetupAdministratorInput, SetupCheck, SetupCompanyInput, WorkItem, WorkItemAttachment,
+    WorkItemComment, WorkItemQuery, WorkItemRelation, WorkItemReview,
 };
 use studio_core::{
     default_diagnostics_export_path, discover_freecad_executable, home_directory,
-    settings_path_in_home, state_path_in_home, validate_workspace_folder, AuthError, AuthManager,
-    AuthStatus, AuthStatusReason, AuthTokenKind, BrowseError, BrowseService, BrowserSelection,
-    CacheConfig, CacheError, CacheGcReport, CadApplicationConfig, CadCommandConfig,
-    CadLaunchConfig, CadLaunchError, CadLaunchService, ContentCache, CredentialStore,
-    DiagnosticEntry, DiagnosticsLog, GcOptions, LegacySettings, MaterializeStatus,
+    settings_path_in_home, state_path_in_home, validate_workspace_folder, AdminServerError,
+    AuthError, AuthManager, AuthStatus, AuthStatusReason, AuthTokenKind, BrowseError,
+    BrowseService, BrowserSelection, CacheConfig, CacheError, CacheGcReport, CadApplicationConfig,
+    CadCommandConfig, CadLaunchConfig, CadLaunchError, CadLaunchService, ContentCache,
+    CredentialStore, DiagnosticEntry, DiagnosticsLog, GcOptions, LegacySettings, MaterializeStatus,
     NotificationError, NotificationService, NotificationStreamEvent, NotificationStreamOptions,
     OsKeychainCredentialStore, PdmClientConfig, RunnerConnect, RunnerError, RunnerStart,
     RunnerView, SecretString, SettingsError, SettingsLoad, SettingsUpdate, SetupError, SetupStatus,
@@ -25,6 +26,8 @@ use studio_core::{
     WorkspaceLabels, WorkspaceMetadata, WorkspaceService,
 };
 use studio_ipc::{
+    AdminServerDatabaseIpc, AdminServerEmailIpc, AdminServerEmailTestRequest, AdminServerResponse,
+    AdminServerStateIpc, AdminServerStorageIpc, AdminServerTestResponse, AdminServerUsageIpc,
     ApprovalSettingsGetRequest, ApprovalSettingsPRSummaryIpc, AttachmentDeleteRequest,
     AttachmentDownloadRequest, AttachmentDownloadResponse, AttachmentUploadRequest,
     AttachmentUploadResponse, AttachmentsListRequest, AttachmentsListResponse,
@@ -562,6 +565,129 @@ async fn setup_complete_impl(
         .await
         .map_err(|error| map_setup_error(error.into()))?;
     Ok(map_auth_status(status))
+}
+
+fn map_admin_server_error(error: AdminServerError) -> IpcError {
+    IpcError::new(error.code(), error.to_string())
+        .with_request_id(error.request_id().map(str::to_string))
+}
+
+fn map_admin_server(server: AdminServer) -> AdminServerResponse {
+    let state = |state: AdminServerState| match state {
+        AdminServerState::Working => AdminServerStateIpc::Working,
+        AdminServerState::NotWorking => AdminServerStateIpc::NotWorking,
+        AdminServerState::NotChecked => AdminServerStateIpc::NotChecked,
+        AdminServerState::NotSetUp => AdminServerStateIpc::NotSetUp,
+        AdminServerState::Unknown => AdminServerStateIpc::Unknown,
+    };
+    let usage = |usage: AdminServerUsage| AdminServerUsageIpc {
+        used_bytes: usage.used_bytes,
+        total_bytes: usage.total_bytes,
+    };
+    let AdminServer {
+        database,
+        storage,
+        email,
+        ..
+    } = server;
+    AdminServerResponse {
+        version: server.version,
+        commit: server.commit,
+        built_at: server.built_at,
+        started_at: server.started_at,
+        disk: server.disk.map(usage),
+        memory: server.memory.map(usage),
+        database: AdminServerDatabaseIpc {
+            status: state(database.status),
+            kind: database.kind,
+            size_bytes: database.size_bytes,
+        },
+        storage: AdminServerStorageIpc {
+            status: state(storage.status),
+            kind: storage.kind,
+            address: storage.address,
+            bucket: storage.bucket,
+            access_key_set: storage.access_key_set,
+            used_bytes: storage.used_bytes,
+            checked_at: storage.checked_at,
+            error_code: storage.error.map(|error| error.code),
+        },
+        email: AdminServerEmailIpc {
+            status: state(email.status),
+            host: email.host,
+            port: email.port,
+            encryption: email.encryption,
+            from: email.from,
+            password_set: email.password_set,
+            last_sent_at: email.last_sent_at,
+            error_code: email.error.map(|error| error.code),
+        },
+    }
+}
+
+fn map_admin_server_test(test: AdminServerTest) -> AdminServerTestResponse {
+    AdminServerTestResponse {
+        ok: test.ok,
+        duration_ms: test.duration_ms,
+        error_code: test.error.map(|error| error.code),
+    }
+}
+
+async fn admin_server_get_impl(
+    state: &AuthState,
+    connection: AuthConnectionRequest,
+) -> Result<AdminServerResponse, IpcError> {
+    let manager = manager_for(state, &connection)?;
+    studio_core::admin_server(manager.client())
+        .await
+        .map(map_admin_server)
+        .map_err(map_admin_server_error)
+}
+
+async fn admin_server_storage_test_impl(
+    state: &AuthState,
+    connection: AuthConnectionRequest,
+) -> Result<AdminServerTestResponse, IpcError> {
+    let manager = manager_for(state, &connection)?;
+    studio_core::test_server_storage(manager.client())
+        .await
+        .map(map_admin_server_test)
+        .map_err(map_admin_server_error)
+}
+
+async fn admin_server_email_test_impl(
+    state: &AuthState,
+    request: AdminServerEmailTestRequest,
+) -> Result<AdminServerTestResponse, IpcError> {
+    let manager = manager_for(state, &request.connection)?;
+    studio_core::test_server_email(manager.client(), &request.to)
+        .await
+        .map(map_admin_server_test)
+        .map_err(map_admin_server_error)
+}
+
+#[tauri::command]
+async fn admin_server_get(
+    state: tauri::State<'_, AuthState>,
+    request: AuthConnectionRequest,
+) -> Result<AdminServerResponse, IpcError> {
+    admin_server_get_impl(&state, request).await
+}
+
+#[tauri::command]
+async fn admin_server_storage_test(
+    state: tauri::State<'_, AuthState>,
+    request: AuthConnectionRequest,
+) -> Result<AdminServerTestResponse, IpcError> {
+    admin_server_storage_test_impl(&state, request).await
+}
+
+#[tauri::command]
+async fn admin_server_email_test(
+    state: tauri::State<'_, AuthState>,
+    request: AdminServerEmailTestRequest,
+) -> Result<AdminServerTestResponse, IpcError> {
+    admin_server_email_test_impl(&state, request).await
 }
 
 fn map_runner_error(error: RunnerError) -> IpcError {
@@ -3863,6 +3989,9 @@ pub fn run() {
             setup_status,
             setup_verify,
             setup_complete,
+            admin_server_get,
+            admin_server_storage_test,
+            admin_server_email_test,
             runners_list,
             runner_get,
             runner_create,
@@ -4851,6 +4980,88 @@ mod tests {
         );
     }
 
+    /// A stored session, so a test needs no sign-in.
+    fn session_store(base_url: &str) -> InMemoryCredentialStore {
+        let store = InMemoryCredentialStore::new();
+        let session = serde_json::json!({
+            "base_url": base_url, "token_kind": "session", "token": "pdp_sess_x",
+            "expires_at": "2099-01-01T00:00:00Z", "token_id": null,
+            "user": {"id": 1, "username": "elif", "email": "elif@acme.example",
+                     "isInstanceAdmin": true, "createdAt": "now"}
+        });
+        store
+            .save(
+                &studio_core::credential_store_key(base_url),
+                &SecretString::new(session.to_string()),
+            )
+            .expect("save session");
+        store
+    }
+
+    #[tokio::test]
+    async fn admin_server_commands_map_the_contract() {
+        let (base_url, _handle) = start_server(|method, path| {
+            match (method, path) {
+            ("GET", "/api/v1/admin/server") => (
+                200,
+                r#"{"version":"0.2.0","commit":"28dec77","built_at":"b","started_at":"s","disk":{"used_bytes":1,"total_bytes":2},"memory":null,"database":{"status":"working","type":"sqlite","size_bytes":3},"storage":{"status":"working","type":"s3","address":"https://s3.acme.example:9000","bucket":"parametron-pdm","access_key_set":true,"used_bytes":4,"checked_at":"c","error":null},"email":{"status":"not_working","host":"smtp.acme.example","port":587,"encryption":"starttls","from":"p@acme.example","username_set":true,"password_set":true,"last_sent_at":null,"checked_at":"c","error":{"code":"smtp_auth_failed","message":"m"}}}"#.to_string(),
+            ),
+            ("POST", "/api/v1/admin/server/storage/test") => {
+                (200, r#"{"ok":true,"duration_ms":84}"#.to_string())
+            }
+            _ => (
+                409,
+                r#"{"error":{"code":"test_running","message":"email test is already running"}}"#
+                    .to_string(),
+            ),
+        }
+        });
+        let state = AuthState::with_store(session_store(&base_url));
+        let connection = AuthConnectionRequest {
+            base_url,
+            allow_insecure_http: true,
+            request_timeout_ms: Some(2000),
+        };
+        let status = admin_server_get_impl(&state, connection.clone())
+            .await
+            .expect("status");
+        assert_eq!(
+            serde_json::to_value(&status).expect("json"),
+            serde_json::json!({
+                "version": "0.2.0", "commit": "28dec77", "builtAt": "b", "startedAt": "s",
+                "disk": {"usedBytes": 1, "totalBytes": 2},
+                "database": {"status": "working", "kind": "sqlite", "sizeBytes": 3},
+                "storage": {
+                    "status": "working", "kind": "s3", "address": "https://s3.acme.example:9000",
+                    "bucket": "parametron-pdm", "accessKeySet": true, "usedBytes": 4,
+                    "checkedAt": "c"
+                },
+                "email": {
+                    "status": "not_working", "host": "smtp.acme.example", "port": 587,
+                    "encryption": "starttls", "from": "p@acme.example", "passwordSet": true,
+                    "errorCode": "smtp_auth_failed"
+                }
+            })
+        );
+        let storage = admin_server_storage_test_impl(&state, connection.clone())
+            .await
+            .expect("storage");
+        assert_eq!(
+            serde_json::to_value(&storage).expect("json"),
+            serde_json::json!({"ok": true, "durationMs": 84})
+        );
+        let running = admin_server_email_test_impl(
+            &state,
+            AdminServerEmailTestRequest {
+                connection,
+                to: "elif@acme.example".to_string(),
+            },
+        )
+        .await
+        .expect_err("running");
+        assert_eq!(running.code, "test_running");
+    }
+
     #[tokio::test]
     async fn runner_commands_map_the_contract_and_keep_the_key_out_of_debug() {
         const RUNNER: &str = r#"{"id":7,"name":"office","phase":"problem","os":"linux","version":"0.2.0","cad_version":"1.1.4","capabilities":["engine","shell"],"check":{"status":"failed","code":"storage_unreachable","detail":"timeout"},"project":{"id":3,"slug":"gearbox","name":"Gearbox"},"current_job":{"id":12,"project":{"slug":"gearbox","name":"Gearbox"},"repo":{"slug":"housing","name":"Housing"}},"joined_at":null,"join_expires_at":null,"last_heartbeat_at":"later","created_at":"now"}"#;
@@ -4874,21 +5085,7 @@ mod tests {
                 r#"{"error":{"code":"not_found","message":"resource not found"}}"#.to_string(),
             ),
         });
-        // A stored session, so the test needs no sign-in.
-        let store = InMemoryCredentialStore::new();
-        let session = serde_json::json!({
-            "base_url": base_url, "token_kind": "session", "token": "pdp_sess_x",
-            "expires_at": "2099-01-01T00:00:00Z", "token_id": null,
-            "user": {"id": 1, "username": "elif", "email": "elif@acme.example",
-                     "isInstanceAdmin": true, "createdAt": "now"}
-        });
-        store
-            .save(
-                &studio_core::credential_store_key(&base_url),
-                &SecretString::new(session.to_string()),
-            )
-            .expect("save session");
-        let state = AuthState::with_store(store);
+        let state = AuthState::with_store(session_store(&base_url));
         let connection = AuthConnectionRequest {
             base_url,
             allow_insecure_http: true,
