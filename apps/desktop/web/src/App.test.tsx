@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("./lib/adminServer", () => ({ adminServerGet: vi.fn() }));
 vi.mock("./lib/ipc", () => ({
   ping: vi.fn(),
   onStudioEvent: vi.fn(),
@@ -133,6 +134,7 @@ vi.mock("./lib/settings", async (importOriginal) => {
 
 import { App } from "./App";
 import { diagnosticsExport, reportFrontendError } from "./lib/diagnostics";
+import { adminServerGet } from "./lib/adminServer";
 import { browseBranches, browseProjects, browseRepositories, browseTree, type BrowseProject, type BrowseRepository } from "./lib/browse";
 import { createProject } from "./lib/projects";
 import { runnerCreate, runnersList, type Runner } from "./lib/runners";
@@ -475,7 +477,8 @@ describe("App shell and PDM connection/auth boundary", () => {
         expect(screen.getByRole("heading", { name: "Runners" })).toHaveFocus(),
       );
       const entry = within(menu()).getByRole("button", { name: "Runners" });
-      expect(within(menu()).getAllByRole("button")).toEqual([entry]);
+      const server = within(menu()).getByRole("button", { name: "Server" });
+      expect(within(menu()).getAllByRole("button")).toEqual([entry, server]);
       expect(entry).toHaveAttribute("aria-current", "page");
       expect(menu().compareDocumentPosition(screen.getByRole("main"))).toBe(
         Node.DOCUMENT_POSITION_FOLLOWING,
@@ -490,6 +493,30 @@ describe("App shell and PDM connection/auth boundary", () => {
       await waitFor(() =>
         expect(screen.getByRole("heading", { name: "Runners" })).toHaveFocus(),
       );
+    });
+
+    it("opens the server page from the menu, with the address of the admin", async () => {
+      vi.mocked(adminServerGet).mockResolvedValue({
+        version: "0.1.0",
+        database: { status: "working" },
+        storage: { status: "working", kind: "local" },
+        email: { status: "working" },
+      });
+      render(<App />);
+      fireEvent.click(await button("Admin"));
+      fireEvent.click(await button("Server"));
+      await waitFor(() =>
+        expect(screen.getByRole("heading", { name: "Server", level: 1 })).toHaveFocus(),
+      );
+      expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent(
+        /^Admin\/Server$/,
+      );
+      expect(within(menu()).getByRole("button", { name: "Server" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      fireEvent.click(await button("Send test email"));
+      expect(screen.getByLabelText("To")).toHaveValue(admin.email);
     });
 
     it("comes back to the page that was open last", async () => {

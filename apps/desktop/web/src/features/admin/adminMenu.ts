@@ -1,7 +1,7 @@
 import type { AdminRoute } from "../../shell/route";
 import { catalogue } from "../../ui";
 
-export type AdminPageName = "runners";
+export type AdminPageName = "runners" | "server";
 
 export interface AdminMenuEntry {
   page: AdminPageName;
@@ -17,7 +17,7 @@ export interface AdminMenuEntry {
 export const ADMIN_MENU: AdminMenuEntry[][] = [
   [],
   [{ page: "runners", title: catalogue.runners.title, route: { name: "runners" } }],
-  [],
+  [{ page: "server", title: catalogue.adminServer.title, route: { name: "server" } }],
 ];
 
 export const FIRST_ADMIN_ROUTE: AdminRoute = ADMIN_MENU.flat()[0].route;
@@ -26,6 +26,7 @@ const PAGES: Record<AdminRoute["name"], AdminPageName> = {
   runners: "runners",
   runner_add: "runners",
   runner: "runners",
+  server: "server",
 };
 
 /** The entry of the menu that a page belongs to. */

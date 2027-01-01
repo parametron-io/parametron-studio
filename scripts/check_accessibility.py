@@ -100,6 +100,7 @@ REQUIRED_MARKERS = [
     ("apps/desktop/web/src/features/runners/RunnerParts.tsx", ["aria-disabled", "aria-describedby"]),
     ("apps/desktop/web/src/features/admin/AdminMenu.tsx", ["aria-label", "aria-current"]),
     ("apps/desktop/web/src/features/admin/AdminPage.tsx", ["headingRef", "role=\"status\"", "aria-busy", "PAUSED_ID"]),
+    ("apps/desktop/web/src/features/admin/ServerPage.tsx", ["role=\"status\"", "headingRef", "aria-hidden"]),
     ("apps/desktop/web/src/features/admin/AdminParts.tsx", ["aria-disabled", "aria-describedby", "PAUSED_ID"]),
     ("apps/desktop/web/src/shell/ProjectsPage.tsx", ["catalogue.projects", "NewProjectDialog", "includeArchived: false"]),
     ("apps/desktop/web/src/shell/ProjectPage.tsx", ["catalogue.project", "NewRepositoryDialog", "isConfigRepo", "includeArchived: false"]),

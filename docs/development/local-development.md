@@ -93,6 +93,9 @@ Projects/project/repository pages, Settings, profile dialog, route history).
 - `runners_list`, `runner_get`, `runner_create`, `runner_reconnect`,
   `runner_check`, `runner_remove`, `runner_update_command`: runners, for instance
   administrators; see [ADR 0036](../decisions/0036-runner-requests.md).
+- `admin_server_get`, `admin_server_storage_test`, `admin_server_email_test`: how
+  the server is set up and whether storage and email work, for instance
+  administrators; see [ADR 0041](../decisions/0041-admin-server-page.md).
 - `auth_login`: PDM username/password login (`POST /api/v1/auth/login`) stores
   the session bearer token in the OS credential store; the response contains
   only credential-free status/user metadata.

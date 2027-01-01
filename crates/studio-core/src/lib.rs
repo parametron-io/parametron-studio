@@ -5,6 +5,7 @@
 //! typed PDM API client, configuration, error classification, and auth token
 //! boundary.
 
+pub mod admin_server;
 pub mod auth;
 pub mod browse;
 pub mod cache;
@@ -27,6 +28,7 @@ pub mod state;
 pub mod workflow;
 pub mod workspace;
 
+pub use admin_server::{admin_server, test_server_email, test_server_storage, AdminServerError};
 pub use auth::{
     no_token_provider, static_token_provider, SecretString, SharedTokenProvider,
     StaticTokenProvider, TokenProvider,

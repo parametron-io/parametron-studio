@@ -81,6 +81,17 @@ export function dateText(timestamp: string, now: Date): string {
   return Number.isNaN(date.getTime()) ? "" : dayText(date, now);
 }
 
+/** "Just now" or "Today 11:40". */
+export function momentText(date: Date, now: Date): string {
+  if (Math.abs(now.getTime() - date.getTime()) < 60_000) {
+    return "Just now";
+  }
+  const time = [date.getHours(), date.getMinutes()]
+    .map((part) => String(part).padStart(2, "0"))
+    .join(":");
+  return `${dayText(date, now)} ${time}`;
+}
+
 /** "Just now", or the day and time. `null` when the server has no time. */
 export function lastSeenText(runner: Runner, now: Date): string | null {
   const seen = new Date(runner.lastHeartbeatAt ?? "");
@@ -91,13 +102,7 @@ export function lastSeenText(runner: Runner, now: Date): string | null {
   if (runner.phase !== "offline" && runner.phase !== "unknown") {
     return "Just now";
   }
-  if (Math.abs(now.getTime() - seen.getTime()) < 60_000) {
-    return "Just now";
-  }
-  const time = [seen.getHours(), seen.getMinutes()]
-    .map((part) => String(part).padStart(2, "0"))
-    .join(":");
-  return `${dayText(seen, now)} ${time}`;
+  return momentText(seen, now);
 }
 
 export interface WebHost {

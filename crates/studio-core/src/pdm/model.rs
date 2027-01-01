@@ -1776,6 +1776,120 @@ impl DeliveryQuery {
 }
 
 // ---------------------------------------------------------------------------
+// Server status for administrators (parametron-pdm#151)
+// ---------------------------------------------------------------------------
+
+/// `GET /api/v1/admin/server`. What the server cannot read is `None`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminServer {
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub commit: Option<String>,
+    #[serde(default)]
+    pub built_at: Option<String>,
+    #[serde(default)]
+    pub started_at: Option<String>,
+    #[serde(default)]
+    pub disk: Option<AdminServerUsage>,
+    #[serde(default)]
+    pub memory: Option<AdminServerUsage>,
+    pub database: AdminServerDatabase,
+    pub storage: AdminServerStorage,
+    pub email: AdminServerEmail,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct AdminServerUsage {
+    pub used_bytes: u64,
+    pub total_bytes: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AdminServerState {
+    Working,
+    NotWorking,
+    NotChecked,
+    /// Only for email.
+    NotSetUp,
+    /// A state from a newer server.
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminServerDatabase {
+    pub status: AdminServerState,
+    #[serde(default, rename = "type")]
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub size_bytes: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminServerStorage {
+    pub status: AdminServerState,
+    /// `s3` or `local`.
+    #[serde(default, rename = "type")]
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub address: Option<String>,
+    #[serde(default)]
+    pub bucket: Option<String>,
+    #[serde(default)]
+    pub access_key_set: Option<bool>,
+    #[serde(default)]
+    pub used_bytes: Option<u64>,
+    #[serde(default)]
+    pub checked_at: Option<String>,
+    #[serde(default)]
+    pub error: Option<AdminServerProblem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminServerEmail {
+    pub status: AdminServerState,
+    #[serde(default)]
+    pub host: Option<String>,
+    #[serde(default)]
+    pub port: Option<u32>,
+    /// `starttls`, `tls` or `none`.
+    #[serde(default)]
+    pub encryption: Option<String>,
+    #[serde(default)]
+    pub from: Option<String>,
+    #[serde(default)]
+    pub password_set: Option<bool>,
+    #[serde(default)]
+    pub last_sent_at: Option<String>,
+    #[serde(default)]
+    pub error: Option<AdminServerProblem>,
+}
+
+/// Why something does not work. The message of the server is not used, because
+/// Studio has its own text for each code.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminServerProblem {
+    pub code: String,
+}
+
+/// Answer of a test. `error` is there when `ok` is false.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminServerTest {
+    pub ok: bool,
+    #[serde(default)]
+    pub duration_ms: Option<u64>,
+    #[serde(default)]
+    pub error: Option<AdminServerProblem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AdminServerEmailTestRequest {
+    pub to: String,
+}
+
+// ---------------------------------------------------------------------------
 // Runners (parametron-pdm#132)
 // ---------------------------------------------------------------------------
 

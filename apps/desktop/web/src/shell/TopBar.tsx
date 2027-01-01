@@ -2,7 +2,7 @@ import markOnDark from "../assets/brand/parametron-mark-on-dark.svg";
 import markOnLight from "../assets/brand/parametron-mark-on-light.svg";
 import type { ServerStatus } from "../lib/requestStatus";
 import { catalogue } from "../ui";
-import { isAdminRoute, isRunnerRoute, type AppRoute, type RunnerRoute } from "./route";
+import { isAdminRoute, type AdminRoute, type AppRoute } from "./route";
 import { BackIcon, BellIcon, SettingsIcon, UserIcon } from "./ShellIcons";
 
 export interface TopBarProps {
@@ -42,7 +42,7 @@ function initials(username: string): string {
   return trimmed.slice(0, 2).toUpperCase();
 }
 
-function RunnersBreadcrumb({ route, onRunners }: { route: RunnerRoute; onRunners: () => void }) {
+function AdminBreadcrumb({ route, onRunners }: { route: AdminRoute; onRunners: () => void }) {
   const separator = (
     <span className="studio-breadcrumb-separator" aria-hidden="true">
       /
@@ -52,7 +52,9 @@ function RunnersBreadcrumb({ route, onRunners }: { route: RunnerRoute; onRunners
     <nav className="studio-breadcrumb" aria-label={catalogue.nav.breadcrumbLabel}>
       <span className="studio-breadcrumb-area">{catalogue.nav.admin}</span>
       {separator}
-      {route.name === "runners" ? (
+      {route.name === "server" ? (
+        <span aria-current="page">{catalogue.adminServer.title}</span>
+      ) : route.name === "runners" ? (
         <span aria-current="page">{catalogue.runners.title}</span>
       ) : (
         <>
@@ -130,8 +132,8 @@ export function TopBar({
             {catalogue.nav.admin}
           </span>
         </nav>
-      ) : isRunnerRoute(route) ? (
-        <RunnersBreadcrumb route={route} onRunners={onRunners} />
+      ) : isAdminRoute(route) ? (
+        <AdminBreadcrumb route={route} onRunners={onRunners} />
       ) : (
         <nav className="studio-breadcrumb" aria-label={catalogue.nav.breadcrumbLabel}>
           {route.name === "projects" ? (

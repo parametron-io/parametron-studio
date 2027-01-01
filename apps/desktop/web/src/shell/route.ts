@@ -15,7 +15,8 @@ export type AppRoute =
   | { name: "settings" }
   | { name: "runners" }
   | { name: "runner_add" }
-  | { name: "runner"; runnerId: number; runnerName: string };
+  | { name: "runner"; runnerId: number; runnerName: string }
+  | { name: "server" };
 
 export type RunnerRoute = Extract<AppRoute, { name: "runners" | "runner_add" | "runner" }>;
 
@@ -24,13 +25,20 @@ export function isRunnerRoute(route: AppRoute): route is RunnerRoute {
 }
 
 /** The pages behind "Admin". */
-export type AdminRoute = RunnerRoute;
+export type AdminRoute = RunnerRoute | Extract<AppRoute, { name: "server" }>;
 
 export function isAdminRoute(route: AppRoute): route is AdminRoute {
-  return isRunnerRoute(route);
+  return isRunnerRoute(route) || route.name === "server";
 }
 
-const PLAIN_ROUTES = ["projects", "notifications", "settings", "runners", "runner_add"] as const;
+const PLAIN_ROUTES = [
+  "projects",
+  "notifications",
+  "settings",
+  "runners",
+  "runner_add",
+  "server",
+] as const;
 
 export function parseRoute(value: unknown): AppRoute {
   if (typeof value !== "object" || value === null) {

@@ -30,6 +30,10 @@ const PATH_SEGMENT_ENCODE_SET: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'~');
 
 const RUNNERS_PATH: &str = "/api/v1/runners";
+const ADMIN_SERVER_PATH: &str = "/api/v1/admin/server";
+
+/// The server answers a test within 30 seconds. The rest is for a slow network.
+const ADMIN_TEST_LIMIT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RequestAuth {
@@ -1916,6 +1920,40 @@ impl PdmClient {
 
     pub async fn revoke_runner(&self, runner_id: i64) -> Result<Runner, PdmError> {
         self.post_no_body(&format!("{RUNNERS_PATH}/{runner_id}/revoke"))
+            .await
+    }
+
+    // -----------------------------------------------------------------------
+    // Server status for administrators (parametron-pdm#151)
+    // -----------------------------------------------------------------------
+
+    pub async fn admin_server(&self) -> Result<AdminServer, PdmError> {
+        self.get_json(ADMIN_SERVER_PATH).await
+    }
+
+    pub async fn test_admin_server_storage(&self) -> Result<AdminServerTest, PdmError> {
+        self.post_admin_test("storage", None).await
+    }
+
+    pub async fn test_admin_server_email(
+        &self,
+        request: &AdminServerEmailTestRequest,
+    ) -> Result<AdminServerTest, PdmError> {
+        let body = serde_json::to_vec(request).map_err(|_| PdmError::RequestEncoding)?;
+        self.post_admin_test("email", Some(&body)).await
+    }
+
+    /// Sent once: a second email or a second test would be wrong.
+    async fn post_admin_test(
+        &self,
+        kind: &str,
+        body: Option<&[u8]>,
+    ) -> Result<AdminServerTest, PdmError> {
+        let url = self
+            .config
+            .endpoint_url(&format!("{ADMIN_SERVER_PATH}/{kind}/test"), &[])?;
+        let limit = Some(ADMIN_TEST_LIMIT);
+        self.send_once(&Method::POST, url, body, RequestAuth::Bearer, limit)
             .await
     }
 }
