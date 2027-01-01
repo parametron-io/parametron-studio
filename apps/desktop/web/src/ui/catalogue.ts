@@ -113,7 +113,7 @@ export const catalogue = {
     oneIneligible: "1 approval does not count.",
     manyIneligible: "{count} approvals do not count.",
     settingsApproval:
-      "The approval has to come from a person who may change the settings of this project.",
+      "The approval has to come from the owner of this project, or from a team that may change its settings. Being an admin of the server is not enough.",
     conflicts: "Both branches changed the same files.",
     conflictsIn: "Both branches changed the same files: {paths}.",
     noCommonStart: "The two branches have no common start.",

@@ -745,7 +745,7 @@ describe("WorkItemsWorkspace WorkItem, attachment, and pull-request flows", () =
     );
     const checklist = await screen.findByRole("list", { name: "Mergeability checklist" });
     expect(checklist).toHaveTextContent(
-      "More approvals are needed. The approval has to come from a person who may change the settings of this project.",
+      "More approvals are needed. The approval has to come from the owner of this project, or from a team that may change its settings. Being an admin of the server is not enough.",
     );
     expect(pullRequestDetail).toHaveBeenCalledWith(expect.objectContaining({ number: 8 }));
     expect(screen.getByRole("tab", { name: "Pull requests" })).toHaveAttribute(

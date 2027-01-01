@@ -23,9 +23,10 @@ of them is a pull request in the settings repository.
   the server makes for it, `approval-settings` and `approval-settings-*`. With
   several, the oldest counts, as on the server.
 - The server lists the settings repository too. Studio leaves it out by its id.
-- The server has no field for the rule that an approval there has to come from a
-  person who may change the settings. Studio adds the sentence to the missing
-  approval when the repository has `isConfigRepo`.
+- The server has no field for the rule that an approval there has to come from the
+  owner of the project, or from a team that may change its settings. It does not
+  count the approval of an admin of the server (PDM ADR 0037). Studio adds the
+  sentence to the missing approval when the repository has `isConfigRepo`.
 - "Release" sends the id of the person. `not_checked_out` is not an error: the
   person checked in meanwhile, and the page says so. With several people each one
   has a button.
