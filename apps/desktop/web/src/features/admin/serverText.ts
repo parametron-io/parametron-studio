@@ -191,5 +191,6 @@ export const EMAIL_LINES = `      PDM_SMTP_HOST: "smtp.acme.example"
       PDM_SMTP_PORT: "587"
       PDM_SMTP_FROM: "parametron@acme.example"
       PDM_SMTP_USERNAME: "parametron"
-      PDM_SMTP_PASSWORD_FILE: "/run/secrets/smtp_password"
+      # Also switch on the secret pdm_smtp_password in this file, at both "secrets".
+      PDM_SMTP_PASSWORD_FILE: "/run/secrets/pdm_smtp_password"
 `;

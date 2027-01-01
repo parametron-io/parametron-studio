@@ -235,13 +235,14 @@ describe("what the page shows", () => {
     await pass();
     expect(writeText).toHaveBeenCalledExactlyOnceWith(EMAIL_LINES);
     expect(screen.getByText("Lines copied")).toBeInTheDocument();
-    expect(EMAIL_LINES.trim().split("\n").map((line) => line.trim().split(":")[0])).toEqual([
-      "PDM_SMTP_HOST",
-      "PDM_SMTP_PORT",
-      "PDM_SMTP_FROM",
-      "PDM_SMTP_USERNAME",
-      "PDM_SMTP_PASSWORD_FILE",
-    ]);
+    // The file name is the name of the secret: Docker Compose puts it there.
+    expect(EMAIL_LINES).toBe(`      PDM_SMTP_HOST: "smtp.acme.example"
+      PDM_SMTP_PORT: "587"
+      PDM_SMTP_FROM: "parametron@acme.example"
+      PDM_SMTP_USERNAME: "parametron"
+      # Also switch on the secret pdm_smtp_password in this file, at both "secrets".
+      PDM_SMTP_PASSWORD_FILE: "/run/secrets/pdm_smtp_password"
+`);
   });
 
   it.each([
