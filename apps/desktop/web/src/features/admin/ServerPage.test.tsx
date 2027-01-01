@@ -7,6 +7,7 @@ vi.mock("../../lib/adminServer", () => ({
   adminServerStorageTest: vi.fn(),
   adminServerEmailTest: vi.fn(),
 }));
+vi.mock("../../lib/adminTasks", () => ({ adminTasksList: vi.fn() }));
 vi.mock("../../lib/diagnostics", () => ({ reportFrontendError: vi.fn() }));
 
 import { ToastHost } from "../../components/ToastHost";
@@ -17,6 +18,7 @@ import {
   type AdminServer,
   type AdminServerTest,
 } from "../../lib/adminServer";
+import { adminTasksList, type TaskRun } from "../../lib/adminTasks";
 import { reportFrontendError } from "../../lib/diagnostics";
 import type { AuthConnectionRequest } from "../../lib/ipc";
 import { catalogue } from "../../ui";
@@ -80,6 +82,12 @@ function deferred<T>() {
 }
 
 const onForbidden = vi.fn();
+const onOpenTasks = vi.fn();
+const lastBackup = (lastRun?: TaskRun) =>
+  vi.mocked(adminTasksList).mockResolvedValue({
+    tasks: [{ id: "backup", running: false, lastRun }],
+    timeZone: "UTC",
+  });
 
 function Harness({ at = connection, offline = false }: { at?: AuthConnectionRequest; offline?: boolean }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -96,6 +104,7 @@ function Harness({ at = connection, offline = false }: { at?: AuthConnectionRequ
         headingRef={headingRef}
         onAnswer={() => undefined}
         onForbidden={onForbidden}
+        onOpenTasks={onOpenTasks}
       />
       <ToastHost />
     </>
@@ -133,6 +142,7 @@ beforeEach(() => {
     hidden ? "hidden" : "visible",
   );
   writeText.mockResolvedValue();
+  lastBackup({ startedAt: ago(5 * 60), finishedAt: ago(4 * 60), result: "ok" });
   Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
 });
 afterEach(() => {
@@ -173,8 +183,36 @@ describe("what the page shows", () => {
       "Disk: 286 GB of 500 GB used",
       "Memory: 1.2 GB of 8 GB used",
     ]);
-    expect(lines("Database")).toEqual(["Status: Working", "Type: SQLite", "Size: 48 MB"]);
+    expect(lines("Database")).toEqual(["Status: Working", "Type: SQLite", "Size: 48 MB",
+      expect.stringMatching(/^Last backup: Today \d\d:00$/),
+    ]);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows the last backup and opens the tasks", async () => {
+    const run = { startedAt: ago(5 * 60), finishedAt: ago(4 * 60) };
+    const tasks = deferred<Awaited<ReturnType<typeof adminTasksList>>>();
+    vi.mocked(adminTasksList).mockReturnValueOnce(tasks.promise);
+    await open(server());
+    // The rest of the page does not wait for it.
+    expect(value("Database", "Last backup")).toHaveTextContent(/^Loading$/);
+    fireEvent.click(box("Database").getByRole("button", { name: "Open tasks" }));
+    expect(onOpenTasks).toHaveBeenCalledOnce();
+    tasks.resolve({ tasks: [{ id: "backup", running: false }], timeZone: "UTC" });
+    await pass();
+    expect(value("Database", "Last backup")).toHaveTextContent(/^Never$/);
+
+    lastBackup({ ...run, result: "failed", error: "not_enough_space" });
+    await pass(15_000);
+    expect(value("Database", "Last backup")).toHaveTextContent(/^Today \d\d:00, failed$/);
+  });
+
+  it("works with a server that has no tasks yet", async () => {
+    vi.mocked(adminTasksList).mockRejectedValue({ code: "server_too_old", message: "Too old." });
+    await open(server());
+    expect(value("Database", "Last backup")).toHaveTextContent(/^Unknown$/);
+    expect(value("Database", "Size")).toHaveTextContent("48 MB");
+    expect(screen.queryByText("Too old.")).not.toBeInTheDocument();
   });
 
   it("has no address, bucket or key for local storage", async () => {
@@ -539,6 +577,7 @@ describe("refreshing", () => {
 
 describe("Copy details", () => {
   it("has the page as text, without addresses, bucket, host names and email addresses", async () => {
+    lastBackup();
     await open(
       server({
         email: { status: "not_working", errorCode: "smtp_auth_failed", lastSentAt: undefined },
@@ -575,13 +614,19 @@ Database
   Status: Working
   Type: SQLite
   Size: 48 MB
+  Last backup: Never
 `);
     expect(copied).not.toMatch(/acme|secret-bucket|https?:|@/);
   });
 
   it("says that email is not set up", () => {
     const data = server({ email: { status: "not_set_up" } });
-    const lines = serverLines(data, { studioVersion: "0.2.0", address: "https://x", now: NOW });
+    const lines = serverLines(data, {
+      studioVersion: "0.2.0",
+      address: "https://x",
+      lastBackup: "Never",
+      now: NOW,
+    });
     expect(detailsText(data, lines)).toContain("Email\n  Status: Not set up\n");
   });
 });

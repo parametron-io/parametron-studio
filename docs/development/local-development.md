@@ -113,6 +113,9 @@ Projects/project/repository pages, Settings, profile dialog, route history).
 - `admin_jobs_list`, `admin_job_cancel`, `admin_job_retry`, `admin_activity_list`:
   the jobs and the activity of the server, for instance administrators; see
   [ADR 0046](../decisions/0046-admin-jobs-activity.md).
+- `admin_tasks_list`, `admin_task_run`, `admin_task_schedule`: the five tasks that
+  the server does by itself, for instance administrators; see
+  [ADR 0047](../decisions/0047-admin-tasks-page.md).
 - `auth_change_password`: replaces the password of the signed-in user, for
   instance a temporary one; see [ADR 0042](../decisions/0042-first-password.md).
 - `auth_login`: PDM username/password login (`POST /api/v1/auth/login`) stores

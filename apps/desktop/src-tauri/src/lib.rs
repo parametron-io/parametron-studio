@@ -1,6 +1,7 @@
 mod admin_activity;
 mod admin_projects;
 mod admin_settings;
+mod admin_tasks;
 mod admin_users;
 
 use std::sync::Arc;
@@ -4010,6 +4011,9 @@ pub fn run() {
             admin_activity::admin_job_cancel,
             admin_activity::admin_job_retry,
             admin_activity::admin_activity_list,
+            admin_tasks::admin_tasks_list,
+            admin_tasks::admin_task_run,
+            admin_tasks::admin_task_schedule,
             admin_projects::admin_projects_list,
             admin_projects::admin_project_get,
             admin_projects::admin_project_create,

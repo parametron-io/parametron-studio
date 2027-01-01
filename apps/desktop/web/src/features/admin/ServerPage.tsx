@@ -17,12 +17,14 @@ import {
   type AdminServerState,
   type AdminServerTest,
 } from "../../lib/adminServer";
+import { adminTasksList } from "../../lib/adminTasks";
 import { reportFrontendError } from "../../lib/diagnostics";
 import { errorDetails, errorMessageOf, sentence } from "../../lib/errors";
 import type { AuthConnectionRequest } from "../../lib/ipc";
 import { errorCodeOf, reportNetworkError, reportSessionError } from "../../lib/requestStatus";
 import { isEmailAddress } from "../../lib/serverSetup";
 import { Button, Dialog, ErrorDetails, Input, catalogue } from "../../ui";
+import { lastBackupText } from "../tasks/taskText";
 import { AdminPage, type AdminView } from "./AdminPage";
 import { ActionButton, Box, CopyButton } from "./AdminParts";
 import { adminPageStatus } from "./adminStatus";
@@ -66,6 +68,7 @@ export interface ServerPageProps {
   onAnswer: () => void;
   /** The server says that the user is not an administrator. */
   onForbidden: () => void;
+  onOpenTasks: () => void;
 }
 
 /** What a test showed. `code` is set when the server ran it and it failed. */
@@ -227,6 +230,7 @@ export function ServerPage({
   headingRef,
   onAnswer,
   onForbidden,
+  onOpenTasks,
 }: ServerPageProps) {
   const load = useCallback(() => adminServerGet(connection), [connection]);
   const { data, error, refresh, change } = useAdminData({
@@ -235,6 +239,13 @@ export function ServerPage({
     interval: PAGE_INTERVAL_MS,
     onAnswer,
     onForbidden,
+  });
+  // On its own: the server may need seconds to look at the backup folder.
+  const loadTasks = useCallback(() => adminTasksList(connection), [connection]);
+  const tasks = useAdminData({
+    load: loadTasks,
+    enabled: authenticated && isInstanceAdmin,
+    interval: PAGE_INTERVAL_MS,
   });
   const [storageTest, setStorageTest] = useState<TestState>();
   const [emailTest, setEmailTest] = useState<TestState>();
@@ -356,10 +367,16 @@ export function ServerPage({
 
   const viewOf = (server: AdminServer): AdminView => {
     const { storage, email, database } = server;
+    const now = new Date();
     const lines = serverLines(server, {
       studioVersion,
       address: connection.baseUrl,
-      now: new Date(),
+      lastBackup: tasks.data
+        ? lastBackupText(tasks.data.tasks, now)
+        : tasks.error
+          ? text.unknown
+          : catalogue.admin.loading,
+      now,
     });
     const file = (before: string, after: string): ReactNode => (
       <>
@@ -446,6 +463,11 @@ export function ServerPage({
           <Box title={text.boxes.database}>
             <Facts status={database.status} lines={lines.database} />
             {database.status === "not_working" && <ProblemNote problem={text.databaseProblem} />}
+            <div className="admin-actions">
+              <Button variant="secondary" onClick={onOpenTasks}>
+                {text.openTasks}
+              </Button>
+            </div>
           </Box>
         </div>
       ),

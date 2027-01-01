@@ -97,7 +97,12 @@ function kind(name: string | undefined): string {
 /** What the page shows, without the status, which has a dot. */
 export function serverLines(
   server: AdminServer,
-  { studioVersion, address, now }: { studioVersion: string; address: string; now: Date },
+  {
+    studioVersion,
+    address,
+    lastBackup,
+    now,
+  }: { studioVersion: string; address: string; lastBackup: string; now: Date },
 ): Record<ServerBox, ServerLine[]> {
   const { storage, email, database } = server;
   const label = text.lines;
@@ -160,6 +165,7 @@ export function serverLines(
     database: [
       { label: label.type, value: kind(database.kind) },
       { label: label.size, value: database.sizeBytes ? sizeText(database.sizeBytes) : text.unknown },
+      { label: label.lastBackup, value: lastBackup },
     ],
   };
 }

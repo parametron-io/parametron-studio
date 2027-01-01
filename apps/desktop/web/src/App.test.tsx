@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./lib/adminServer", () => ({ adminServerGet: vi.fn() }));
+vi.mock("./lib/adminTasks", () => ({ adminTasksList: vi.fn() }));
 vi.mock("./lib/adminSettings", () => ({
   adminSettingsChangedBy: vi.fn(),
   adminSettingsGet: vi.fn(),
@@ -148,6 +149,7 @@ vi.mock("./lib/settings", async (importOriginal) => {
 import { App } from "./App";
 import { diagnosticsExport, reportFrontendError } from "./lib/diagnostics";
 import { adminServerGet } from "./lib/adminServer";
+import { adminTasksList } from "./lib/adminTasks";
 import { adminSettingsGet, adminSettingsSave } from "./lib/adminSettings";
 import {
   adminUserGet,
@@ -565,6 +567,7 @@ describe("App shell and PDM connection/auth boundary", () => {
         projects,
         settings,
         entry,
+        within(menu()).getByRole("button", { name: "Tasks" }),
         activity,
         server,
       ]);
@@ -585,6 +588,7 @@ describe("App shell and PDM connection/auth boundary", () => {
     });
 
     it("opens the server page from the menu, with the address of the admin", async () => {
+      vi.mocked(adminTasksList).mockResolvedValue({ tasks: [], timeZone: "UTC" });
       vi.mocked(adminServerGet).mockResolvedValue({
         version: "0.1.0",
         database: { status: "working" },
@@ -606,6 +610,15 @@ describe("App shell and PDM connection/auth boundary", () => {
       );
       fireEvent.click(await button("Send test email"));
       expect(screen.getByLabelText("To")).toHaveValue(admin.email);
+      fireEvent.click(await button("Cancel"));
+      fireEvent.click(await button("Open tasks"));
+      await waitFor(() =>
+        expect(screen.getByRole("heading", { name: "Tasks", level: 1 })).toHaveFocus(),
+      );
+      expect(within(menu()).getByRole("button", { name: "Tasks" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
     });
 
     describe("the settings of the server", () => {

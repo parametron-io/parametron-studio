@@ -11,6 +11,7 @@ import { ProjectsPages } from "./features/adminProjects/ProjectsPages";
 import { RunnersPages } from "./features/runners/RunnersPages";
 import { ServerSettingsPage } from "./features/serverSettings/ServerSettingsPage";
 import { LeaveDialog } from "./features/serverSettings/SettingsParts";
+import { TasksPage } from "./features/tasks/TasksPage";
 import { UsersPages } from "./features/users/UsersPages";
 import { NotificationInbox } from "./features/notifications/NotificationInbox";
 import { describeNotificationError } from "./lib/notificationErrors";
@@ -1544,7 +1545,10 @@ export function App() {
                   {...adminPageProps}
                   userEmail={auth?.user?.email ?? ""}
                   studioVersion={studioVersionValue}
+                  onOpenTasks={() => navigate({ name: "tasks" })}
                 />
+              ) : route.name === "tasks" ? (
+                <TasksPage key={connection.baseUrl} {...adminPageProps} />
               ) : route.name === "server_settings" ? (
                 <ServerSettingsPage
                   key={connection.baseUrl}

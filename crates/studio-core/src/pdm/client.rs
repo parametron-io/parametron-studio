@@ -34,6 +34,7 @@ const ADMIN_SERVER_PATH: &str = "/api/v1/admin/server";
 const ADMIN_USERS_PATH: &str = "/api/v1/admin/users";
 const ADMIN_PROJECTS_PATH: &str = "/api/v1/admin/projects";
 const ADMIN_SETTINGS_PATH: &str = "/api/v1/admin/settings";
+const ADMIN_TASKS_PATH: &str = "/api/v1/admin/tasks";
 const ADMIN_LOGO_PATH: &str = "/api/v1/admin/settings/logo";
 
 /// The server answers a test within 30 seconds. The rest is for a slow network.
@@ -2153,6 +2154,24 @@ impl PdmClient {
     pub async fn retry_job(&self, job: i64) -> Result<Value, PdmError> {
         self.post_no_body(&format!("/api/v1/jobs/{job}/retry"))
             .await
+    }
+
+    pub async fn admin_tasks(&self) -> Result<AdminTaskList, PdmError> {
+        self.get_json(ADMIN_TASKS_PATH).await
+    }
+
+    pub async fn run_admin_task(&self, task: &str) -> Result<Value, PdmError> {
+        self.post_no_body(&format!("{ADMIN_TASKS_PATH}/{}/run", encode_segment(task)))
+            .await
+    }
+
+    pub async fn save_admin_task_schedule(
+        &self,
+        task: &str,
+        request: &SaveTaskScheduleRequest,
+    ) -> Result<AdminTask, PdmError> {
+        let path = format!("{ADMIN_TASKS_PATH}/{}/schedule", encode_segment(task));
+        self.put_json(&path, request).await
     }
 
     /// Sent once. The server answers after the email, which can take long, and
