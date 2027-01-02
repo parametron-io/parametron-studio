@@ -1,0 +1,52 @@
+/* Sizes follow docs/design/admin/mockup.html. */
+.tasks-what {
+  max-width: 380px;
+}
+
+.tasks-small {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.tasks-small .admin-status {
+  align-items: baseline;
+  white-space: normal;
+}
+
+.tasks-table .admin-actions {
+  flex-wrap: nowrap;
+}
+
+.tasks-table .tasks-folder td {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.admin-table .tasks-folder:hover {
+  background: none;
+}
+
+.tasks-folder .admin-note {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.tasks-folder pre {
+  align-self: stretch;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--deep);
+  overflow: auto;
+  overflow-wrap: normal;
+  user-select: text;
+}
+
+.tasks-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}

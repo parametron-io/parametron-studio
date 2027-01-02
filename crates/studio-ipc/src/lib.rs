@@ -942,6 +942,78 @@ pub struct AdminActivityResponse {
     pub more: bool,
 }
 
+/// A run of a task that is over. Each task fills in its own numbers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminTaskRunIpc {
+    pub started_at: String,
+    pub finished_at: String,
+    /// `ok` or `failed`.
+    pub result: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size_bytes: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub damaged: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deleted: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminTaskScheduleIpc {
+    /// `never`, `day` or `sunday`.
+    pub every: String,
+    /// `HH:MM`.
+    pub at: String,
+    /// Only for the backup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminTaskIpc {
+    pub id: String,
+    /// Absent when it cannot be changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<AdminTaskScheduleIpc>,
+    pub running: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_run: Option<AdminTaskRunIpc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_run_at: Option<String>,
+    /// Why it cannot run, such as `no_backup_folder`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unavailable: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminTasksResponse {
+    pub tasks: Vec<AdminTaskIpc>,
+    /// The schedules follow this clock.
+    pub time_zone: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminTaskRunRequest {
+    pub connection: AuthConnectionRequest,
+    pub task: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminTaskScheduleRequest {
+    pub connection: AuthConnectionRequest,
+    pub task: String,
+    pub schedule: AdminTaskScheduleIpc,
+}
+
 /// A project as administrators see it. Missing limits mean no limit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

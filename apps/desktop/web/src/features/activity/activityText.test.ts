@@ -106,6 +106,18 @@ describe("activity text", () => {
       },
     ],
     [
+      "Changed the schedule: Back up the server",
+      "server.settings_updated",
+      {
+        changes: {
+          "tasks.backup.every": { old: "never", new: "day" },
+          "tasks.backup.keep": { old: 7, new: 14 },
+        },
+      },
+    ],
+    ["Found 2 damaged files", "check_files.damaged", { files: 18204, damaged: 2 }],
+    ["Found 1 damaged file", "check_files.damaged", { files: 18204, damaged: 1 }],
+    [
       "Changed the main branch name of new repositories from Main to Trunk",
       "server.settings_updated",
       { changes: { "defaults.repository.main_branch": { old: "Main", new: "Trunk" } } },

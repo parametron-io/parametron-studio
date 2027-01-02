@@ -5,8 +5,10 @@
 import type { ActivityEvent } from "../../lib/adminActivity";
 import type { SettingValue } from "../../lib/adminSettings";
 import { sizeText } from "../../lib/limits";
+import { catalogue } from "../../ui";
 import { recoveryReason } from "../runners/jobText";
 import { SETTING_KEYS, valueText } from "../serverSettings/settingsText";
+import { damagedText, isKnownTask } from "../tasks/taskText";
 
 /** A name that opens the page of a person or runner. */
 export interface NamePart {
@@ -246,6 +248,12 @@ function changed(facts: Facts, clauses: Record<string, Clause>, nothing: string)
     : joined(known.map(([key, change]) => clauses[key](change?.old, change?.new, facts)));
 }
 
+/** One schedule is saved on its own, also when its time and its days change together. */
+function scheduleChanged(facts: Facts): Part[] | null {
+  const [, id = ""] = /^tasks\.(\w+)\./.exec(Object.keys(facts.value("changes") ?? {})[0]) ?? [];
+  return isKnownTask(id) ? [`Changed the schedule: ${catalogue.tasks.names[id]}`] : null;
+}
+
 function userUpdated(facts: Facts): Part[] {
   const user = facts.user();
   const clauses: Part[][] = [];
@@ -454,7 +462,8 @@ const ACTIONS: Record<string, (facts: Facts) => Part[]> = {
   "server.email_tested": (facts) => say`Tested sending email${tested(facts)}`,
   "server.logo_deleted": () => ["Removed the logo"],
   "server.logo_updated": () => ["Changed the logo"],
-  "server.settings_updated": (facts) => changed(facts, SETTING_CHANGES, "Changed the settings"),
+  "server.settings_updated": (facts) =>
+    scheduleChanged(facts) ?? changed(facts, SETTING_CHANGES, "Changed the settings"),
   "server.storage_tested": (facts) => say`Tested the file storage${tested(facts)}`,
   "setup.completed": (facts) =>
     facts.text("company")
@@ -462,6 +471,10 @@ const ACTIONS: Record<string, (facts: Facts) => Part[]> = {
       : ["Set up the server"],
   "backup.created": () => ["Backup finished"],
   "backup.failed": () => ["Backup failed"],
+  "check_files.damaged": (facts) => {
+    const damaged = facts.number("damaged");
+    return [damaged === undefined ? "Found damaged files" : `Found ${damagedText(damaged)}`];
+  },
   "restore.completed": () => ["Restored the server from a backup"],
   "restore.failed": () => ["Could not restore the server from a backup"],
 };

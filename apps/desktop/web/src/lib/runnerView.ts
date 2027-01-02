@@ -63,7 +63,7 @@ export function hasConnected(runner: Runner): boolean {
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** "Today", "Yesterday" or "14 Dec 2026". */
+/** "Today", "Yesterday", "Tomorrow" or "14 Dec 2026". */
 function dayText(date: Date, now: Date): string {
   const midnight = (value: Date, back = 0) =>
     new Date(value.getFullYear(), value.getMonth(), value.getDate() - back).getTime();
@@ -72,6 +72,9 @@ function dayText(date: Date, now: Date): string {
   }
   if (midnight(date) === midnight(now, 1)) {
     return "Yesterday";
+  }
+  if (midnight(date) === midnight(now, -1)) {
+    return "Tomorrow";
   }
   return `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
 }

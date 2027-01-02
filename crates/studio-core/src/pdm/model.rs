@@ -2286,6 +2286,63 @@ pub struct AdminJobFailure {
     pub message: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminTaskList {
+    pub tasks: Vec<AdminTask>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminTask {
+    pub id: String,
+    /// `None` when it cannot be changed.
+    pub schedule: Option<AdminTaskSchedule>,
+    /// Also while it waits for another task.
+    pub running: bool,
+    /// The last run that is over.
+    pub last_run: Option<AdminTaskRun>,
+    pub next_run_at: Option<String>,
+    /// Why it cannot run, such as `no_backup_folder`.
+    pub unavailable: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminTaskSchedule {
+    /// `never`, `day` or `sunday`.
+    pub every: String,
+    /// `HH:MM` on the clock of the company.
+    pub at: String,
+    /// Only for the backup.
+    pub keep: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminTaskRun {
+    pub started_at: String,
+    pub finished_at: String,
+    /// `ok` or `failed`.
+    pub result: String,
+    pub error: Option<String>,
+    pub summary: Option<AdminTaskSummary>,
+}
+
+/// Each task fills in its own part.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminTaskSummary {
+    pub size_bytes: Option<i64>,
+    pub files: Option<i64>,
+    pub damaged: Option<i64>,
+    pub deleted: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SaveTaskScheduleRequest {
+    pub every: String,
+    pub at: String,
+    /// Needed for the backup, and refused for the others.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keep: Option<u32>,
+}
+
 /// The part of `GET /api/v1/admin/settings` that Studio needs for users.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct AdminSettings {

@@ -18,6 +18,7 @@ describe("AdminMenu", () => {
       "Projects",
       "Settings",
       "Runners",
+      "Tasks",
       "Activity",
       "Server",
     ]);

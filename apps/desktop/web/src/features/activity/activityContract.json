@@ -16,6 +16,7 @@
   "auth.user_updated": { "group": "users", "details": ["userId", "username", "oldUsername", "changedUsername", "oldEmail", "changedEmail", "oldRole", "role", "projectLimitOwn", "projectLimit"] },
   "backup.created": { "group": "server", "details": ["inventoryHash", "formatVersion"] },
   "backup.failed": { "group": "server", "details": ["code"] },
+  "check_files.damaged": { "group": "server", "details": ["files", "damaged"] },
   "issue.attachment_added": { "group": "projects", "details": ["workItemId", "number", "attachmentId", "path", "contentType", "sizeBytes"] },
   "issue.attachment_deleted": { "group": "projects", "details": ["workItemId", "number", "attachmentId", "path", "contentType", "sizeBytes"] },
   "issue.body_edited": { "group": "projects", "details": ["workItemId", "number", "oldLength", "newLength"] },
