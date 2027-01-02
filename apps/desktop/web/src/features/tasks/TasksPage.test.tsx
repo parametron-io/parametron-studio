@@ -212,6 +212,9 @@ it("puts every result into words", () => {
   expect(sentence(failed("not_enough_space"))).toBe("Not enough space. Nothing was deleted.");
   expect(sentence(failed("interrupted"))).toBe("Interrupted when the server stopped");
   expect(sentence(failed("no_backup_folder"))).toBe("The server could not use the backup folder");
+  for (const code of ["backup_object_missing", "backup_object_corrupt"]) {
+    expect(sentence(failed(code))).toBe("A stored file could not be read. Run Check stored files.");
+  }
   expect(resultOf(failed("storage_failed"))).toEqual({
     text: "Failed",
     bad: true,

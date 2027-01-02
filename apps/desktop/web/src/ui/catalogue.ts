@@ -708,7 +708,7 @@ export const catalogue = {
       clear_notifications: "Clear old notifications",
     },
     descriptions: {
-      backup: "Saves the database, all versions and local files to the backup folder.",
+      backup: "Saves the database, all versions and all files to the backup folder.",
       recovery: "Completes check-ins and merges that were cut off, and frees expired locks.",
       notifications: "Delivers waiting notifications, emails and webhooks.",
       check_files: "Compares every stored file with its fingerprint to find damage early.",
@@ -746,6 +746,8 @@ export const catalogue = {
       not_enough_space: "Not enough space. Nothing was deleted.",
       interrupted: "Interrupted when the server stopped",
       no_backup_folder: "The server could not use the backup folder",
+      backup_object_missing: "A stored file could not be read. Run Check stored files.",
+      backup_object_corrupt: "A stored file could not be read. Run Check stored files.",
     },
     /** On the server page. */
     lastFailed: "{time}, failed",

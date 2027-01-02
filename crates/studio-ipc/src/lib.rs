@@ -942,7 +942,6 @@ pub struct AdminActivityResponse {
     pub more: bool,
 }
 
-/// A project as administrators see it. Missing limits mean no limit.
 /// A run of a task that is over. Each task fills in its own numbers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1015,6 +1014,7 @@ pub struct AdminTaskScheduleRequest {
     pub schedule: AdminTaskScheduleIpc,
 }
 
+/// A project as administrators see it. Missing limits mean no limit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminProjectIpc {
