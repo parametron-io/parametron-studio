@@ -168,3 +168,67 @@ jobs:
       - name: Run Clippy on a test build
         if: ${{ !cancelled() && steps.scope.outputs.run_tests == 'true' }}
         run: cargo clippy --workspace --all-targets --features studio-desktop/test-build -- -D warnings
+
+  windows-web:
+    name: Windows web build
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Determine test scope
+        id: scope
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" != "pull_request" ]]; then
+            echo "run_tests=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          MERGE_BASE=$(git merge-base "$PR_BASE_SHA" "$PR_HEAD_SHA")
+          changed=$(git diff --no-renames --name-only "$MERGE_BASE" "$PR_HEAD_SHA" -- \
+            apps/desktop/web \
+            .github/workflows/test-suite.yml)
+          if [[ -n "$changed" ]]; then
+            echo "run_tests=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run_tests=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Skip the web build
+        if: steps.scope.outputs.run_tests != 'true'
+        shell: bash
+        run: echo "Nothing changed in the web part; the Windows build is not required."
+
+      # The same versions as in release.yml.
+      - name: Set up Node.js
+        if: steps.scope.outputs.run_tests == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Set up pnpm
+        if: steps.scope.outputs.run_tests == 'true'
+        uses: pnpm/action-setup@v4
+        with:
+          version: "12.9.0"
+
+      - name: Install frontend dependencies
+        if: steps.scope.outputs.run_tests == 'true'
+        run: pnpm --dir apps/desktop/web install --frozen-lockfile
+
+      - name: Check types
+        if: steps.scope.outputs.run_tests == 'true'
+        run: pnpm --dir apps/desktop/web typecheck
+
+      - name: Build
+        if: steps.scope.outputs.run_tests == 'true'
+        run: pnpm --dir apps/desktop/web build

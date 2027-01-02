@@ -181,6 +181,7 @@ REQUIRED_FILES = (
     "scripts/smoke_release_artifact.py",
     "scripts/stage_release_assets.py",
     "scripts/test_build_release.py",
+    "scripts/test_check_repository.py",
     "scripts/test_stage_release_assets.py",
     "scripts/__init__.py",
 )
@@ -194,6 +195,26 @@ RELEASE_FILES = (
 )
 TEST_BUILD_PATTERN = re.compile(r"test-build|--(all-)?features|[\"']-f[\"']|\"features\"")
 
+MODULE_SUFFIXES = (".ts", ".tsx", ".js", ".jsx")
+
+
+def name_clashes(files: list[str]) -> list[str]:
+    """Files that are one file, or one module, where upper and lower case are the same."""
+    errors: list[str] = []
+    paths: dict[str, str] = {}
+    modules: dict[str, str] = {}
+    for file in sorted(files):
+        same = paths.setdefault(file.lower(), file)
+        if same != file:
+            errors.append(f"{same} and {file} differ only in upper and lower case")
+            continue
+        stem, suffix = os.path.splitext(file.lower())
+        if suffix in MODULE_SUFFIXES:
+            same = modules.setdefault(stem, file)
+            if same != file:
+                errors.append(f"{same} and {file} are the same module on Windows")
+    return errors
+
 
 def main() -> int:
     errors: list[str] = []
@@ -202,6 +223,7 @@ def main() -> int:
             errors.append(f"missing required bootstrap file: {relative}")
 
     markdown_files: list[Path] = []
+    files: list[str] = []
     ignored_directories = {
         ".git",
         ".direnv",
@@ -213,10 +235,12 @@ def main() -> int:
     for directory, dirnames, filenames in os.walk(ROOT):
         dirnames[:] = sorted(name for name in dirnames if name not in ignored_directories)
         for filename in sorted(filenames):
+            files.append((Path(directory) / filename).relative_to(ROOT).as_posix())
             if filename.endswith(".md"):
                 markdown_files.append(Path(directory) / filename)
     if not markdown_files:
         errors.append("no Markdown files found")
+    errors.extend(name_clashes(files))
 
     for path in markdown_files:
         text = path.read_text(encoding="utf-8")

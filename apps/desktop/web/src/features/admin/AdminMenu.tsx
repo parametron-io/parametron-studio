@@ -2,7 +2,7 @@ import { Fragment } from "react";
 
 import type { AdminRoute } from "../../shell/route";
 import { catalogue } from "../../ui";
-import { ADMIN_MENU, adminPageOf, type AdminMenuEntry } from "./adminMenu";
+import { ADMIN_MENU, adminPageOf, type AdminMenuEntry } from "./adminPages";
 import "./admin.css";
 
 export function AdminMenu({
