@@ -13,7 +13,7 @@ design of the runner pages stays in [docs/design/runners](../design/runners/mock
 
 ## Decision
 
-- **The menu has only pages that exist** (`features/admin/adminMenu.ts`). A new page
+- **The menu has only pages that exist** (`features/admin/adminPages.ts`). A new page
   adds its entry there. The order is Overview, Users, Projects, Settings | Runners,
   Webhooks, Tasks | Activity, Server. A group without entries has no line.
 - **"Admin" opens the first page,** and later the page that was open last on the same

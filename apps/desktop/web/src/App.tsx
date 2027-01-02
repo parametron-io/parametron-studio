@@ -5,7 +5,7 @@ import { ToastHost } from "./components/ToastHost";
 import { AdminMenu } from "./features/admin/AdminMenu";
 import { ActivityPage } from "./features/activity/ActivityPage";
 import { AdminDenied } from "./features/admin/AdminPage";
-import { FIRST_ADMIN_ROUTE } from "./features/admin/adminMenu";
+import { FIRST_ADMIN_ROUTE } from "./features/admin/adminPages";
 import { ServerPage } from "./features/admin/ServerPage";
 import { ProjectsPages } from "./features/adminProjects/ProjectsPages";
 import { OverviewPage } from "./features/overview/OverviewPage";

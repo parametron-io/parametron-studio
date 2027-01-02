@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { AdminMenu } from "./AdminMenu";
-import { ADMIN_MENU, type AdminMenuEntry, type AdminPageName } from "./adminMenu";
+import { ADMIN_MENU, type AdminMenuEntry, type AdminPageName } from "./adminPages";
 
 const entry = (title: string): AdminMenuEntry => ({
   page: title as AdminPageName,

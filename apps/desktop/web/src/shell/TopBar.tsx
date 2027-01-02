@@ -1,7 +1,7 @@
 import markOnDark from "../assets/brand/parametron-mark-on-dark.svg";
 import markOnLight from "../assets/brand/parametron-mark-on-light.svg";
 import type { ServerStatus } from "../lib/requestStatus";
-import { ADMIN_MENU, adminPageOf } from "../features/admin/adminMenu";
+import { ADMIN_MENU, adminPageOf } from "../features/admin/adminPages";
 import { catalogue } from "../ui";
 import { isAdminRoute, type AdminRoute, type AppRoute } from "./route";
 import { BackIcon, BellIcon, SettingsIcon, UserIcon } from "./ShellIcons";

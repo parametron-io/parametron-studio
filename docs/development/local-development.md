@@ -66,6 +66,10 @@ cargo test --workspace --no-fail-fast
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
+When a file of the web part changed, CI also runs its `typecheck` and `build` on Windows.
+There `adminMenu.ts` and `AdminMenu.tsx` would be one module, so `check_repository.py`
+refuses names that differ only in upper and lower case or in the ending.
+
 `cargo build --workspace` compiles the Tauri desktop binary for the host
 platform and is the default CI build smoke. Linux primary packaging is verified
 with `scripts/build_release.py --bundles deb` (requires host `dpkg-deb`);
