@@ -18,7 +18,7 @@ async fn the_pages_get_what_the_server_says() {
     let (base_url, _handle) = start_server(|_, path| {
         let answer = match path {
             "/api/v1/admin/jobs?limit=50" => format!(
-                r#"{{"jobs":[{{"id":41,"status":"failed",{PLACES},"runner":{{"id":3,"name":"lab"}},"workflow_name":"w","commit_sha":"c","created_at":"a","started_at":"b","finished_at":"d","failure":{{"code":"x","message":"m"}},"can_cancel":false,"can_retry":true}}],"next_before":41,"counts":{{"queued":2,"running":1,"passed":0,"failed":1,"canceled":0}}}}"#
+                r#"{{"jobs":[{{"id":41,"status":"failed",{PLACES},"runner":{{"id":3,"name":"lab"}},"workflow_name":"w","commit_sha":"c","created_at":"a","queued_at":"q","started_at":"b","finished_at":"d","failure":{{"code":"x","message":"m"}},"can_cancel":false,"can_retry":true}}],"next_before":41,"counts":{{"queued":2,"running":1,"passed":0,"failed":1,"canceled":0}}}}"#
             ),
             "/api/v1/admin/activity?limit=50&group=projects&q=mert" => format!(
                 r#"{{"events":[{{"id":9,"at":"a","action":"repo.checkin","group":"projects","actor":{{"id":2,"username":"mert"}},{PLACES},"details":{{"branch":"main"}}}},{{"id":8,"at":"a","action":"backup.created","group":"server","actor":null,"project":null,"repository":null,"details":{{}}}}],"next_before":null}}"#
@@ -43,7 +43,7 @@ async fn the_pages_get_what_the_server_says() {
         json!({
             "items": [{
                 "id": 41, "status": "failed", "project": project, "repository": repository,
-                "runner": {"id": 3, "name": "lab"}, "createdAt": "a", "startedAt": "b",
+                "runner": {"id": 3, "name": "lab"}, "createdAt": "a", "queuedAt": "q", "startedAt": "b",
                 "finishedAt": "d", "failure": {"code": "x", "message": "m"},
                 "canCancel": false, "canRetry": true
             }],

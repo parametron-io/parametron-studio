@@ -15,12 +15,16 @@ export interface AdminProject {
   storageUsedBytes: number;
   storageLimitBytes?: number;
   lastChangeAt?: string;
+  /** Repositories that a deactivated user has checked out. */
+  blockedRepositories: number;
 }
 
 export interface RepositoryHolder {
   userId: number;
   username: string;
   since: string;
+  /** The user is deactivated. */
+  disabled: boolean;
 }
 
 export interface AdminRepository {

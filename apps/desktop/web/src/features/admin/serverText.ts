@@ -1,4 +1,4 @@
-import type { AdminServer, AdminServerUsage } from "../../lib/adminServer";
+import type { AdminServer, AdminServerState, AdminServerUsage } from "../../lib/adminServer";
 import { sizeText } from "../../lib/limits";
 import { dateText, momentText } from "../../lib/runnerView";
 import { normalizeVersion, versionsMismatch } from "../../lib/versions";
@@ -6,6 +6,14 @@ import { catalogue } from "../../ui";
 import { fill } from "./adminText";
 
 const text = catalogue.adminServer;
+
+export const STATE_DOTS: Record<AdminServerState, string> = {
+  working: "",
+  not_working: "admin-dot-bad",
+  not_checked: "admin-dot-open",
+  not_set_up: "admin-dot-open",
+  unknown: "admin-dot-open",
+};
 
 export type ServerBox = keyof typeof text.boxes;
 
@@ -88,7 +96,8 @@ function studio(studioVersion: string, serverVersion: string | undefined): strin
   });
 }
 
-function kind(name: string | undefined): string {
+/** "S3" or "SQLite" */
+export function kind(name: string | undefined): string {
   return name && Object.hasOwn(text.types, name)
     ? text.types[name as keyof typeof text.types]
     : orUnknown(name);

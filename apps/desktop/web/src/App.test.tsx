@@ -467,9 +467,28 @@ describe("App shell and PDM connection/auth boundary", () => {
       });
     });
 
-    it("begins with the users, and a new own name asks the server who is signed in", async () => {
+    it("begins with the overview, which leads to the other pages", async () => {
       render(<App />);
       fireEvent.click(await button("Admin"));
+      // There is only one person, so the server is new.
+      const title = await screen.findByRole("heading", { name: "Welcome to your new server" });
+      expect(title).toHaveFocus();
+      const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+      expect(breadcrumb).toHaveTextContent(/^Admin\/Overview$/);
+      expect(within(menu()).getByRole("button", { name: "Overview" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      fireEvent.click(await button("Open settings"));
+      await waitFor(() => expect(breadcrumb).toHaveTextContent(/^Admin\/Settings$/));
+      fireEvent.click(await button("Back"));
+      await waitFor(() => expect(breadcrumb).toHaveTextContent(/^Admin\/Overview$/));
+    });
+
+    it("asks the server who is signed in after a new own name", async () => {
+      render(<App />);
+      fireEvent.click(await button("Admin"));
+      fireEvent.click(await button("Users"));
       await waitFor(() => expect(screen.getByRole("heading", { name: "Users" })).toHaveFocus());
       fireEvent.click(await button(admin.username));
       await waitFor(() =>
@@ -563,6 +582,7 @@ describe("App shell and PDM connection/auth boundary", () => {
       const projects = within(menu()).getByRole("button", { name: "Projects" });
       const settings = within(menu()).getByRole("button", { name: "Settings" });
       expect(within(menu()).getAllByRole("button")).toEqual([
+        within(menu()).getByRole("button", { name: "Overview" }),
         users,
         projects,
         settings,
@@ -678,12 +698,12 @@ describe("App shell and PDM connection/auth boundary", () => {
         fireEvent.click(await button("Back"));
         await answer("Leave without saving");
         await waitFor(() =>
-          expect(within(menu()).getByRole("button", { name: "Users" })).toHaveAttribute(
+          expect(within(menu()).getByRole("button", { name: "Overview" })).toHaveAttribute(
             "aria-current",
             "page",
           ),
         );
-        expect(window.history.state).toMatchObject({ studioRoute: { name: "users" } });
+        expect(window.history.state).toMatchObject({ studioRoute: { name: "overview" } });
       });
 
       it("asks before signing out", async () => {

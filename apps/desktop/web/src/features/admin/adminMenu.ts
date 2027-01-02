@@ -2,6 +2,7 @@ import type { AdminRoute } from "../../shell/route";
 import { catalogue } from "../../ui";
 
 export type AdminPageName =
+  | "overview"
   | "users"
   | "projects"
   | "settings"
@@ -19,11 +20,11 @@ export interface AdminMenuEntry {
 }
 
 /**
- * The menu of the admin area. Only pages that exist are in it. The order is
- * Overview, Users, Projects, Settings | Runners, Webhooks, Tasks | Activity, Server.
+ * The menu of the admin area. The first page is the one that "Admin" opens.
  */
 export const ADMIN_MENU: AdminMenuEntry[][] = [
   [
+    { page: "overview", title: catalogue.overview.menu, route: { name: "overview" } },
     { page: "users", title: catalogue.users.title, route: { name: "users" } },
     {
       page: "projects",
@@ -50,6 +51,7 @@ export const ADMIN_MENU: AdminMenuEntry[][] = [
 export const FIRST_ADMIN_ROUTE: AdminRoute = ADMIN_MENU.flat()[0].route;
 
 const PAGES: Record<AdminRoute["name"], AdminPageName> = {
+  overview: "overview",
   users: "users",
   user: "users",
   admin_projects: "projects",

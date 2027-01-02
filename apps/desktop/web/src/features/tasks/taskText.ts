@@ -7,6 +7,9 @@ import { fill } from "../admin/adminText";
 
 const text = catalogue.tasks;
 
+/** Why the backup cannot run. */
+export const NO_FOLDER = "no_backup_folder";
+
 export type TaskId = keyof typeof text.names;
 
 /** The server has exactly these five. */
@@ -118,6 +121,11 @@ export function keepChoices(keep: number): number[] {
 export function timeOf(typed: string): string | null {
   const match = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(typed.trim());
   return match ? `${match[1].padStart(2, "0")}:${match[2]}` : null;
+}
+
+/** Why a task cannot be started. */
+export function unavailableText({ unavailable }: AdminTask): string | undefined {
+  return unavailable === NO_FOLDER ? text.noFolder : unavailable ? text.unavailable : undefined;
 }
 
 const problems: Record<string, string> = text.problems;

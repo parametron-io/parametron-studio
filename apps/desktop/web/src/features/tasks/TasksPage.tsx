@@ -1,61 +1,29 @@
-import { Fragment, useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
+import { Fragment, useId, useState, type RefObject } from "react";
 
-import {
-  adminTaskRun,
-  adminTasksList,
-  type AdminTask,
-  type AdminTasks,
-  type TaskSchedule,
-} from "../../lib/adminTasks";
+import type { AdminTask, AdminTasks, TaskSchedule } from "../../lib/adminTasks";
 import type { AuthConnectionRequest } from "../../lib/ipc";
-import { errorCodeOf } from "../../lib/requestStatus";
-import { showToast } from "../../lib/toast";
 import { ErrorDetails, ErrorNote, catalogue } from "../../ui";
 import { AdminPage, type AdminView } from "../admin/AdminPage";
 import { ActionButton, CopyButton } from "../admin/AdminParts";
 import { adminPageStatus } from "../admin/adminStatus";
 import { fill } from "../admin/adminText";
-import { useAdminData } from "../admin/useAdminData";
-import { useRequest } from "../admin/useRequest";
 import { ScheduleDialog } from "./ScheduleDialog";
 import {
   BACKUP_LINES,
-  isKnownTask,
+  NO_FOLDER,
   isOtherClock,
   lastRunText,
   nextRunText,
   resultOf,
   scheduleText,
-  taskProblemText,
+  unavailableText,
   type TaskId,
 } from "./taskText";
+import { isKnown, useTasks, type KnownTask } from "./useTasks";
 import "./tasks.css";
 
 const text = catalogue.tasks;
 const PAGE_INTERVAL_MS = 15000;
-/** While a task runs that can take long. */
-const RUNNING_INTERVAL_MS = 3000;
-/** The list of the server can be this old about the backup folder. */
-const FOLDER_MEMORY_MS = 30000;
-const NO_FOLDER = "no_backup_folder";
-
-type KnownTask = AdminTask & { id: TaskId };
-
-const isKnown = (task: AdminTask): task is KnownTask => isKnownTask(task.id);
-
-/** What happened to the task that was started last, for screen readers. */
-interface News {
-  id: TaskId;
-  kind: "starting" | "isRunning" | "noFolder";
-}
-
-/** It is still so. */
-const isNews = ({ id, kind }: News, task: AdminTask) =>
-  task.id === id && (kind === "isRunning" ? task.running : task.unavailable === NO_FOLDER);
-
-function withTask(list: AdminTasks, id: string, update: (task: AdminTask) => AdminTask) {
-  return { ...list, tasks: list.tasks.map((task) => (task.id === id ? update(task) : task)) };
-}
 
 function LastRun({ task, now }: { task: AdminTask; now: Date }) {
   const result = task.lastRun && resultOf(task.lastRun);
@@ -127,98 +95,24 @@ export function TasksPage({
   onForbidden: () => void;
 }) {
   const statusId = useId();
-  /** Until then a refused backup counts more than the list. */
-  const noFolderUntilRef = useRef(0);
-  const load = useCallback(async () => {
-    const list = await adminTasksList(connection);
-    return Date.now() < noFolderUntilRef.current
-      ? withTask(list, "backup", (task) => ({ ...task, unavailable: NO_FOLDER }))
-      : list;
-  }, [connection]);
-  const [running, setRunning] = useState(false);
-  const { data, error, refresh, change } = useAdminData({
-    load,
+  const { data, error, refresh, start, saved, starting, startError, news } = useTasks(connection, {
     enabled: authenticated && isInstanceAdmin,
-    interval: running ? RUNNING_INTERVAL_MS : PAGE_INTERVAL_MS,
+    interval: PAGE_INTERVAL_MS,
     onAnswer,
     onForbidden,
   });
-  // The fixed tasks are done in a moment and start again all the time.
-  const nextRunning = data?.tasks.some((task) => task.schedule && task.running) ?? false;
-  if (running !== nextRunning) {
-    setRunning(nextRunning);
-  }
-
-  const [news, setNews] = useState<News>();
   const [editing, setEditing] = useState<{ id: TaskId; schedule: TaskSchedule } | null>(null);
-  const runRequest = useRequest("admin-task-run", taskProblemText);
-
-  /** Tasks that were started here and are not done yet. */
-  const startedRef = useRef(new Set<string>());
-  useEffect(() => {
-    for (const task of data?.tasks ?? []) {
-      if (isKnown(task) && !task.running && startedRef.current.delete(task.id)) {
-        const failed = task.lastRun?.result === "failed";
-        showToast(fill(failed ? text.didFail : text.finished, { name: text.names[task.id] }));
-      }
-    }
-  }, [data]);
 
   const status = adminPageStatus({ authenticated, isInstanceAdmin, offline, error });
   const { paused } = status;
   const now = new Date();
-
-  const start = (id: TaskId) => {
-    const name = text.names[id];
-    const started = () => {
-      startedRef.current.add(id);
-      setNews({ id, kind: "isRunning" });
-      change((list) => withTask(list, id, (task) => ({ ...task, running: true })));
-      void refresh();
-    };
-    setNews({ id, kind: "starting" });
-    void runRequest.run(
-      fill(text.runFailed, { name }),
-      () => adminTaskRun({ connection, task: id }),
-      started,
-      (problem) => {
-        const code = errorCodeOf(problem);
-        if (code === "task_running") {
-          // Someone else was faster. That is what was wanted.
-          started();
-          return true;
-        }
-        if (code === NO_FOLDER) {
-          noFolderUntilRef.current = Date.now() + FOLDER_MEMORY_MS;
-          setNews({ id, kind: "noFolder" });
-          change((list) => withTask(list, id, (task) => ({ ...task, unavailable: NO_FOLDER })));
-          return true;
-        }
-        setNews(undefined);
-        void refresh();
-        return false;
-      },
-    );
-  };
-
-  const saved = (answer: AdminTask) => {
-    setEditing(null);
-    showToast(text.saved);
-    change((list) =>
-      withTask(list, answer.id, (task) => ({
-        ...answer,
-        unavailable: answer.unavailable ?? task.unavailable,
-      })),
-    );
-    void refresh();
-  };
 
   const row = (task: KnownTask, timeZone: string) => {
     const name = text.names[task.id];
     const { schedule } = task;
     const runs = schedule ? scheduleText(schedule) : text.fixed[task.id as keyof typeof text.fixed];
     const noFolder = task.unavailable === NO_FOLDER;
-    const reason = noFolder ? text.noFolder : task.unavailable ? text.unavailable : undefined;
+    const reason = unavailableText(task);
     return (
       <Fragment key={task.id}>
         <tr>
@@ -247,7 +141,7 @@ export function TasksPage({
                 reason={
                   reason ?? (task.running ? fill(text.isRunning, { name }) : undefined)
                 }
-                busyId={runRequest.busy ? statusId : undefined}
+                busyId={starting ? statusId : undefined}
                 aria-label={`${task.running ? text.running : text.runNow}: ${name}`}
                 onClick={() => start(task.id)}
               >
@@ -284,11 +178,9 @@ export function TasksPage({
     body: (
       <>
         <span className="admin-hidden" role="status" id={statusId}>
-          {news &&
-            (news.kind === "starting" || tasks.some((task) => isNews(news, task))) &&
-            fill(text[news.kind], { name: text.names[news.id] })}
+          {news}
         </span>
-        {runRequest.error && <ErrorNote error={runRequest.error} />}
+        {startError && <ErrorNote error={startError} />}
         <section className="admin-box">
           <table className="admin-table admin-list tasks-table">
             <thead>
@@ -332,7 +224,10 @@ export function TasksPage({
           timeZone={data.timeZone}
           paused={paused}
           onClose={() => setEditing(null)}
-          onSaved={saved}
+          onSaved={(task) => {
+            setEditing(null);
+            saved(task);
+          }}
         />
       )}
     </>

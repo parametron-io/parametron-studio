@@ -77,6 +77,7 @@ design manifest live in `parametron-docs`:
 | Admin jobs and activity: long lists, sentences, cancel and try again | [ADR 0046](../decisions/0046-admin-jobs-activity.md) |
 | Admin tasks: what the server does by itself, run now and schedules | [ADR 0047](../decisions/0047-admin-tasks-page.md) |
 | Admin webhooks: list, new and edit, secret, test, on and off | [ADR 0048](../decisions/0048-admin-webhooks-page.md) |
+| Admin overview: health, needs attention, last backup, first steps | [ADR 0049](../decisions/0049-admin-overview-page.md) |
 | Phase closure audit checklist and validation evidence | [Phase Closure Audit](phase-closure-audit.md) |
 | Future 3D/Office/PDF viewer and PR approval extension boundaries | [Future Viewer and Approval Boundaries](future-viewers-and-approvals.md) |
 

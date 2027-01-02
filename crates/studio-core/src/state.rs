@@ -85,6 +85,8 @@ pub struct BrowserSelection {
 pub struct StudioState {
     pub working_on: Vec<WorkingOnEntry>,
     pub browser_selection: Option<BrowserSelection>,
+    /// Addresses of the servers whose settings page was opened here.
+    pub settings_seen: Vec<String>,
 }
 
 /// File layout of `state.json`.
@@ -96,6 +98,8 @@ struct StateFile {
     working_on: Vec<WorkingOnEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     browser_selection: Option<BrowserSelection>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    settings_seen: Vec<String>,
 }
 
 impl StudioState {
@@ -112,6 +116,7 @@ impl StudioState {
             .map(|file| Self {
                 working_on: file.working_on,
                 browser_selection: file.browser_selection,
+                settings_seen: file.settings_seen,
             }))
     }
 
@@ -121,6 +126,7 @@ impl StudioState {
             version: STATE_VERSION,
             working_on: self.working_on,
             browser_selection: self.browser_selection,
+            settings_seen: self.settings_seen,
         })
         .map_err(|_| StateError::Encode)?;
         data.push(b'\n');
@@ -199,6 +205,7 @@ mod tests {
                 selected_file: "parts/a.FCStd".into(),
                 commit_sha: None,
             }),
+            settings_seen: vec!["https://pdm.example.test".into()],
         }
     }
 
@@ -225,6 +232,17 @@ mod tests {
         assert_eq!(
             json["browserSelection"]["connectionKey"],
             "https://pdm.example.test|alice"
+        );
+        assert_eq!(json["settingsSeen"][0], "https://pdm.example.test");
+    }
+
+    #[test]
+    fn file_of_an_older_studio_has_seen_no_settings() {
+        let home = Home::new("older");
+        home.write(r#"{"version":1,"workingOn":[]}"#);
+        assert_eq!(
+            StudioState::load(&home.path()),
+            Ok(Some(StudioState::default()))
         );
     }
 

@@ -7,9 +7,11 @@ import {
   LEGACY_BROWSER_SELECTION_STORAGE_KEY,
   LEGACY_WORKING_ON_STORAGE_KEY,
   loadStudioState,
+  rememberSettingsSeen,
   resetStudioState,
   studioState,
   updateStudioState,
+  wereSettingsSeen,
   type StudioState,
   type WorkingOnEntry,
 } from "./studioState";
@@ -107,6 +109,19 @@ describe("studio state", () => {
       expect(window.localStorage.getItem(LEGACY_WORKING_ON_STORAGE_KEY)).toBeNull(),
     );
     expect(file?.workingOn).toHaveLength(1);
+  });
+
+  it("remembers for each server that its settings were opened", async () => {
+    await loadStudioState();
+    expect(wereSettingsSeen(server)).toBe(false);
+    rememberSettingsSeen(server);
+    rememberSettingsSeen(server);
+    await vi.waitFor(() => expect(file?.settingsSeen).toEqual([server]));
+    expect(calls("state_save")).toHaveLength(1);
+    resetStudioState();
+    await loadStudioState();
+    expect(wereSettingsSeen(server)).toBe(true);
+    expect(wereSettingsSeen("https://other.example")).toBe(false);
   });
 
   it("does not bring the old list back over an existing file", async () => {

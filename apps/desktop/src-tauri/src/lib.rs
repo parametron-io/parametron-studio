@@ -3600,6 +3600,7 @@ fn map_state_ipc(state: StudioState) -> StudioStateIpc {
                 selected_file: selection.selected_file,
                 commit_sha: selection.commit_sha,
             }),
+        settings_seen: state.settings_seen,
     }
 }
 
@@ -3632,6 +3633,7 @@ fn map_state_core(state: StudioStateIpc) -> StudioState {
             selected_file: selection.selected_file,
             commit_sha: selection.commit_sha,
         }),
+        settings_seen: state.settings_seen,
     }
 }
 
@@ -6109,7 +6111,7 @@ mod tests {
         };
         assert_eq!(state_load_impl(&state).expect("first load").state, None);
 
-        let json = r#"{"state":{"workingOn":[{"connectionKey":"https://pdm.example.test|alice","projectSlug":"alpha","repoSlug":"part","repoId":7,"projectName":"Alpha","repoName":"Part","branch":"main","workspacePath":"/work/alpha/part","lockGroupId":"group-1","lockExpiresAt":"later","checkedOutAt":"now"}],"browserSelection":{"connectionKey":"https://pdm.example.test|alice","projectSlug":"alpha","repoSlug":"part","branch":"main","mode":"history","treePath":"parts","selectedFile":"parts/a.FCStd","commitSha":"abc"}}}"#;
+        let json = r#"{"state":{"workingOn":[{"connectionKey":"https://pdm.example.test|alice","projectSlug":"alpha","repoSlug":"part","repoId":7,"projectName":"Alpha","repoName":"Part","branch":"main","workspacePath":"/work/alpha/part","lockGroupId":"group-1","lockExpiresAt":"later","checkedOutAt":"now"}],"browserSelection":{"connectionKey":"https://pdm.example.test|alice","projectSlug":"alpha","repoSlug":"part","branch":"main","mode":"history","treePath":"parts","selectedFile":"parts/a.FCStd","commitSha":"abc"},"settingsSeen":["https://pdm.example.test"]}}"#;
         let request: StateSaveRequest = serde_json::from_str(json).expect("request");
         state_save_impl(&state, request.clone()).expect("save");
         let loaded = state_load_impl(&state).expect("load").state;

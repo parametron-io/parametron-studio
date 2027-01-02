@@ -1,0 +1,170 @@
+/* Sizes follow docs/design/admin/mockup.html. */
+.overview-health {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.overview-health button {
+  display: block;
+  padding: 15px 16px;
+  border: 0;
+  border-left: 1px solid var(--soft);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.overview-health button:first-child {
+  border-left: 0;
+}
+
+.overview-health button:hover,
+.overview-fact:hover {
+  background: var(--surface);
+}
+
+:is(.overview-health button, .overview-fact):focus-visible {
+  outline-offset: -2px;
+}
+
+.overview-health b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 3px 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.overview-name,
+.overview-small {
+  color: var(--muted);
+}
+
+.overview-name {
+  display: block;
+}
+
+.overview-small {
+  font-size: 13px;
+}
+
+.overview-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 18px;
+}
+
+.overview-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The buttons have one width and stand in one line. */
+.overview-row {
+  display: grid;
+  grid-template-columns: 9px minmax(0, 1fr) 136px;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 11px 16px;
+  border-top: 1px solid var(--soft);
+}
+
+.overview-row:first-child {
+  border-top: 0;
+}
+
+.overview-row h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.overview-row .ui-button {
+  width: 100%;
+  padding-inline: 8px;
+}
+
+.overview-row > .admin-muted {
+  text-align: center;
+}
+
+.overview-columns .admin-message h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.overview-fact {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 16px;
+  border: 0;
+  border-top: 1px solid var(--soft);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+header + .overview-fact {
+  border-top: 0;
+}
+
+.overview-fact > span {
+  flex: 1;
+}
+
+.overview-fact b {
+  font-weight: 700;
+}
+
+.overview-bar {
+  display: block;
+  height: 6px;
+  min-width: 70px;
+  margin-top: 5px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.overview-bar i {
+  display: block;
+  height: 100%;
+  background: var(--mint);
+}
+
+.overview-bar .overview-bar-warn {
+  background: var(--warn);
+}
+
+@media (max-width: 860px) {
+  .overview-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .overview-health {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .overview-health button:nth-child(3) {
+    border-left: 0;
+  }
+
+  .overview-health button:nth-child(n + 3) {
+    border-top: 1px solid var(--soft);
+  }
+}

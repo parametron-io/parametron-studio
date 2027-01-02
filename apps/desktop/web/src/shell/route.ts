@@ -15,6 +15,8 @@ export type AppRoute =
     }
   | { name: "notifications" }
   | { name: "settings" }
+  /** The first page of the admin area. */
+  | { name: "overview" }
   | { name: "users" }
   | { name: "user"; userId: number; username: string }
   /** For administrators. `projects` are those of the signed-in person. */
@@ -63,13 +65,14 @@ export type AdminRoute =
   | UserRoute
   | AdminProjectRoute
   | RunnerRoute
-  | Extract<AppRoute, { name: "server_settings" | "webhooks" | "tasks" | "activity" | "server" }>;
+  | Extract<AppRoute, { name: "overview" | "server_settings" | "webhooks" | "tasks" | "activity" | "server" }>;
 
 export function isAdminRoute(route: AppRoute): route is AdminRoute {
   return (
     isUserRoute(route) ||
     isAdminProjectRoute(route) ||
     isRunnerRoute(route) ||
+    route.name === "overview" ||
     route.name === "server_settings" ||
     route.name === "webhooks" ||
     route.name === "tasks" ||
@@ -82,6 +85,7 @@ const PLAIN_ROUTES = [
   "projects",
   "notifications",
   "settings",
+  "overview",
   "users",
   "admin_projects",
   "server_settings",

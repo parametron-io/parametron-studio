@@ -107,6 +107,8 @@ REQUIRED_MARKERS = [
     ("apps/desktop/web/src/features/runners/JobsList.tsx", ["aria-expanded", "aria-label", "role=\"status\"", "scope=\"col\""]),
     ("apps/desktop/web/src/features/activity/ActivityPage.tsx", ["catalogue.activity", "headingRef", "aria-pressed", "scope=\"col\""]),
     ("apps/desktop/web/src/features/tasks/TasksPage.tsx", ["catalogue.tasks", "headingRef", "aria-label", "role=\"status\"", "scope=\"col\""]),
+    ("apps/desktop/web/src/features/overview/OverviewPage.tsx", ["catalogue.overview", "headingRef", "role=\"status\""]),
+    ("apps/desktop/web/src/features/overview/OverviewParts.tsx", ["aria-label", "aria-busy", "aria-hidden"]),
     ("apps/desktop/web/src/features/tasks/ScheduleDialog.tsx", ["ErrorNote", "timeRef.current?.focus()"]),
     ("apps/desktop/web/src/features/webhooks/WebhooksPage.tsx", ["catalogue.webhooks", "headingRef", "aria-label", "role=\"switch\"", "scope=\"col\""]),
     ("apps/desktop/web/src/features/webhooks/WebhookDialog.tsx", ["ErrorNote", "<fieldset", "<legend", "first?.focus()"]),

@@ -25,6 +25,7 @@ import {
 } from "../../lib/adminSettings";
 import type { AuthConnectionRequest } from "../../lib/ipc";
 import { readLogo } from "../../lib/serverSetup";
+import { resetStudioState, wereSettingsSeen } from "../../lib/studioState";
 import type { SetupCompany } from "../../lib/setup";
 import { catalogue } from "../../ui";
 import { ServerSettingsPage } from "./ServerSettingsPage";
@@ -727,4 +728,16 @@ describe("the time zone", () => {
     expect(field).toHaveValue("Europe/Istanbul");
     expect(screen.queryByText(text.unsavedOne)).not.toBeInTheDocument();
   });
+});
+
+it("remembers that the settings of this server were opened, once they are there", async () => {
+  resetStudioState();
+  const loading = new Promise<AdminSettings>(() => undefined);
+  vi.mocked(adminSettingsGet).mockReturnValueOnce(loading);
+  const waiting = render(<Harness />);
+  expect(wereSettingsSeen(connection.baseUrl)).toBe(false);
+  waiting.unmount();
+  await open();
+  expect(wereSettingsSeen(connection.baseUrl)).toBe(true);
+  resetStudioState();
 });

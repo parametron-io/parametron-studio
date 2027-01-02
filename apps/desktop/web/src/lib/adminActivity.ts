@@ -18,6 +18,8 @@ export interface AdminJob {
   repository: AdminPlace;
   runner?: { id: number; name: string };
   createdAt: string;
+  /** Since when it waits. Missing with an older server. */
+  queuedAt?: string;
   startedAt?: string;
   finishedAt?: string;
   failure?: { code: string; message: string };

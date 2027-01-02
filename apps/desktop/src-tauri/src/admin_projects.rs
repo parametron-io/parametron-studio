@@ -39,6 +39,7 @@ fn map_project(project: AdminProject) -> AdminProjectIpc {
         storage_used_bytes: project.storage_used_bytes,
         storage_limit_bytes: project.storage_limit_bytes,
         last_change_at: project.last_change_at,
+        blocked_repositories: project.blocked_repositories,
     }
 }
 
@@ -61,6 +62,7 @@ fn map_repository(repository: AdminProjectRepository) -> AdminProjectRepositoryI
                 user_id: entry.user_id,
                 username: entry.user,
                 since: entry.since,
+                disabled: entry.disabled,
             })
             .collect(),
     }
