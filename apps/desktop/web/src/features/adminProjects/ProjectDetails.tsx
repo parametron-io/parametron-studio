@@ -447,7 +447,7 @@ export function ProjectDetails({
             <button
               {...common("askAgain")}
               type="button"
-              className="settings-switch"
+              className="admin-switch"
               role="switch"
               aria-checked={shown.askAgain}
               aria-labelledby={`${controlId("askAgain")}-label`}

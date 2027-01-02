@@ -327,6 +327,9 @@ const tested = (facts: Facts) => (facts.value("ok") === false ? ", it does not w
 const bytes = (value: unknown) => (typeof value === "number" ? sizeText(value) : "no limit");
 const branchOf = (facts: Facts) => facts.named("branch");
 
+const webhookMessage = (facts: Facts) =>
+  facts.text("eventType") === "test" ? "a test" : "a message";
+
 const ACTIONS: Record<string, (facts: Facts) => Part[]> = {
   "auth.api_token_created": (facts) => say`Made the access token${facts.named("name")}`,
   "auth.api_token_revoked": (facts) =>
@@ -465,6 +468,22 @@ const ACTIONS: Record<string, (facts: Facts) => Part[]> = {
   "server.settings_updated": (facts) =>
     scheduleChanged(facts) ?? changed(facts, SETTING_CHANGES, "Changed the settings"),
   "server.storage_tested": (facts) => say`Tested the file storage${tested(facts)}`,
+  "server.webhook_created": (facts) => say`Added the webhook${facts.named("name")}`,
+  "server.webhook_deleted": (facts) => say`Removed the webhook${facts.named("name")}`,
+  "server.webhook_delivered": (facts) =>
+    say`Delivered ${webhookMessage(facts)} to the webhook${facts.named("name")}`,
+  "server.webhook_failed": (facts) =>
+    say`Could not deliver ${webhookMessage(facts)} to the webhook${facts.named("name")}`,
+  "server.webhook_updated": (facts) => {
+    const changes = facts.list("changedFields");
+    const verb =
+      changes.length !== 1 || changes[0] !== "enabled"
+        ? "Changed"
+        : facts.is("enabled")
+          ? "Turned on"
+          : "Turned off";
+    return say`${verb} the webhook${facts.named("name")}`;
+  },
   "setup.completed": (facts) =>
     facts.text("company")
       ? say`Set up the server for ${facts.text("company")}`

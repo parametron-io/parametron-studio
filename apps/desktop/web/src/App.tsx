@@ -13,6 +13,7 @@ import { ServerSettingsPage } from "./features/serverSettings/ServerSettingsPage
 import { LeaveDialog } from "./features/serverSettings/SettingsParts";
 import { TasksPage } from "./features/tasks/TasksPage";
 import { UsersPages } from "./features/users/UsersPages";
+import { WebhooksPage } from "./features/webhooks/WebhooksPage";
 import { NotificationInbox } from "./features/notifications/NotificationInbox";
 import { describeNotificationError } from "./lib/notificationErrors";
 import type { ErrorView } from "./lib/errors";
@@ -1547,6 +1548,8 @@ export function App() {
                   studioVersion={studioVersionValue}
                   onOpenTasks={() => navigate({ name: "tasks" })}
                 />
+              ) : route.name === "webhooks" ? (
+                <WebhooksPage key={connection.baseUrl} {...adminPageProps} />
               ) : route.name === "tasks" ? (
                 <TasksPage key={connection.baseUrl} {...adminPageProps} />
               ) : route.name === "server_settings" ? (

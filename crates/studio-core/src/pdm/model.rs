@@ -2343,6 +2343,70 @@ pub struct SaveTaskScheduleRequest {
     pub keep: Option<u32>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminWebhookList {
+    pub webhooks: Vec<AdminWebhook>,
+}
+
+/// A webhook for every project. An address often has a key in it, so Debug
+/// output redacts it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminWebhook {
+    pub id: i64,
+    pub name: String,
+    pub url: SecretString,
+    pub events: Vec<String>,
+    pub enabled: bool,
+    pub has_secret: bool,
+    pub last_delivery: Option<AdminWebhookDelivery>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminWebhookDelivery {
+    pub at: String,
+    /// `delivered`, `failed` or `waiting`.
+    pub status: String,
+    /// Also while it waits for another try.
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CreateAdminWebhookRequest {
+    pub name: String,
+    pub url: SecretString,
+    pub events: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub secret: Option<SecretString>,
+}
+
+/// Only what changes is sent.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct UpdateAdminWebhookRequest {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<SecretString>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub events: Option<Vec<String>>,
+    /// `Some(None)` is sent as `null`: removes the secret.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub secret: Option<Option<SecretString>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminWebhookTestResult {
+    pub ok: bool,
+    pub error: Option<AdminWebhookTestError>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AdminWebhookTestError {
+    pub code: String,
+    pub message: String,
+}
+
 /// The part of `GET /api/v1/admin/settings` that Studio needs for users.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct AdminSettings {

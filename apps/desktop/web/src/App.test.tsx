@@ -567,6 +567,7 @@ describe("App shell and PDM connection/auth boundary", () => {
         projects,
         settings,
         entry,
+        within(menu()).getByRole("button", { name: "Webhooks" }),
         within(menu()).getByRole("button", { name: "Tasks" }),
         activity,
         server,
