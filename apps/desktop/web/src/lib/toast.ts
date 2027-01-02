@@ -31,6 +31,10 @@ export function showToast(
   const detail: ToastMessage = { id: nextToastId++, kind, message: message.trim(), action };
   window.dispatchEvent(new CustomEvent(TOAST_EVENT, { detail, cancelable: true }));
   const dismiss = () => {
+    // The page, or the test that showed it, can be gone by now.
+    if (typeof window === "undefined") {
+      return;
+    }
     window.dispatchEvent(new CustomEvent(TOAST_DISMISS_EVENT, { detail: { id: detail.id } }));
   };
   if (durationMs > 0) {

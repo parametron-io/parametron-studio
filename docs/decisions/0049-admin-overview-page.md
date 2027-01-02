@@ -24,8 +24,11 @@ the server has no request for a summary.
 - A runner that needs an update gets no work, so it counts as a runner with a
   problem. An archived project takes no check-ins, so a full one is left out. So is a
   webhook that is off.
-- With fewer than two people or no project the page shows the first steps. The account
-  of the server itself is not a person. Email is done when it is set up, also before
+- The first steps are shown as long as there is no project. With the first project the
+  normal page comes, also when the admin is the only user: one person can use a server
+  alone and has to see a failed backup. "Backups are off" is a row there.
+- "Add the first person" is done with a second person. The account of the server itself
+  is not one. Email is done when it is set up, also before
   the first message was sent.
 - "Review the settings" is done when the Settings page of this server has loaded once.
   `state.json` keeps the address of the server in `settingsSeen`.

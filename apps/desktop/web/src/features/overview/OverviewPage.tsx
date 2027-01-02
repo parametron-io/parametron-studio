@@ -140,8 +140,8 @@ export function OverviewPage({
   const tasks = useTasks(connection, options);
 
   const people = users.data && peopleOf(users.data).length;
-  const fresh =
-    (people !== null && people < 2) || (projects.data !== null && projects.data.projects.length === 0);
+  // One person can use a server alone, so only the projects count.
+  const fresh = projects.data?.projects.length === 0;
   // Only the dialog for the first project needs them.
   const settings = useAdminData({
     ...options,
@@ -370,8 +370,8 @@ export function OverviewPage({
     ),
   });
 
-  // Until both are there it is not known which of the two pages it is.
-  const undecided = !fresh && (isPending(users) || isPending(projects));
+  // Until the projects are there it is not known which of the two pages it is.
+  const undecided = isPending(projects);
   const loaded = all.some(({ data }) => data);
   const view =
     status.denied || undecided || !loaded ? null : fresh ? freshView() : fullView();

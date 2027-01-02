@@ -834,7 +834,7 @@ describe("a new server", () => {
     await refresh();
     expect(states()["File storage works"]).toBe("Open server");
     expect(states()["Set up email"]).toBe("See how");
-    // With a second person and a project it is the page of every day.
+    // With the first project it is the page of every day.
     answers.projects = [conveyor()];
     await refresh();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Server overview");
@@ -846,8 +846,25 @@ describe("a new server", () => {
     expect(states()["Review the settings"]).toBe("Open settings");
   });
 
-  it("adds the first person, and keeps the password in view while the page changes", async () => {
+  it("is over with the first project, also for someone who works alone", async () => {
+    await open();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(text.newTitle);
+    const lastRun = ran({ result: "failed", error: "not_enough_space" });
     answers.projects = [conveyor()];
+    answers.tasks = [backup({ lastRun })];
+    await refresh();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Server overview");
+    expect(button("Users 1")).toBeVisible();
+    expect(titles()).toEqual(["The last backup failed"]);
+  });
+
+  it("stays with more people while there is no project", async () => {
+    answers.users = [account, elif, can];
+    await open();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(text.newTitle);
+  });
+
+  it("adds the first person, and keeps the password in view while the page changes", async () => {
     vi.mocked(adminUserOptions).mockResolvedValue({
       role: "member",
       minPasswordLength: 8,
@@ -858,6 +875,8 @@ describe("a new server", () => {
     vi.mocked(adminPasswordNew).mockResolvedValue("correct-horse-7");
     vi.mocked(adminUserCreate).mockImplementation(async () => {
       answers.users = [account, elif, can];
+      // Someone else creates the first project at the same time.
+      answers.projects = [conveyor()];
       return { id: 5, email: "not_requested" };
     });
     await open();
@@ -872,6 +891,7 @@ describe("a new server", () => {
     fireEvent.submit(dialog().getByLabelText("Email").closest("form") as HTMLFormElement);
     await pass();
     expect(adminUserCreate).toHaveBeenCalledOnce();
+    await refresh();
     expect(screen.getByRole("heading", { level: 1, hidden: true })).toHaveTextContent(
       "Server overview",
     );

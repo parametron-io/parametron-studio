@@ -9,6 +9,7 @@ vi.mock("./lib/adminSettings", () => ({
   adminSettingsLogo: vi.fn(),
   adminSettingsSave: vi.fn(),
 }));
+vi.mock("./lib/adminProjects", () => ({ adminProjectsList: vi.fn(), adminProjectGet: vi.fn() }));
 vi.mock("./lib/adminUsers", () => ({
   adminUsersList: vi.fn(),
   adminUserOptions: vi.fn(),
@@ -151,6 +152,7 @@ import { diagnosticsExport, reportFrontendError } from "./lib/diagnostics";
 import { adminServerGet } from "./lib/adminServer";
 import { adminTasksList } from "./lib/adminTasks";
 import { adminSettingsGet, adminSettingsSave } from "./lib/adminSettings";
+import { adminProjectsList } from "./lib/adminProjects";
 import {
   adminUserGet,
   adminUserOptions,
@@ -468,9 +470,10 @@ describe("App shell and PDM connection/auth boundary", () => {
     });
 
     it("begins with the overview, which leads to the other pages", async () => {
+      vi.mocked(adminProjectsList).mockResolvedValue([]);
       render(<App />);
       fireEvent.click(await button("Admin"));
-      // There is only one person, so the server is new.
+      // There is no project, so the server is new.
       const title = await screen.findByRole("heading", { name: "Welcome to your new server" });
       expect(title).toHaveFocus();
       const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
