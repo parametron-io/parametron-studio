@@ -3,6 +3,7 @@ mod admin_projects;
 mod admin_settings;
 mod admin_tasks;
 mod admin_users;
+mod admin_webhooks;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -4014,6 +4015,11 @@ pub fn run() {
             admin_tasks::admin_tasks_list,
             admin_tasks::admin_task_run,
             admin_tasks::admin_task_schedule,
+            admin_webhooks::admin_webhooks_list,
+            admin_webhooks::admin_webhook_create,
+            admin_webhooks::admin_webhook_update,
+            admin_webhooks::admin_webhook_delete,
+            admin_webhooks::admin_webhook_test,
             admin_projects::admin_projects_list,
             admin_projects::admin_project_get,
             admin_projects::admin_project_create,

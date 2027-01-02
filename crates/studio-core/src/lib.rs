@@ -11,6 +11,7 @@ pub mod admin_server;
 pub mod admin_settings;
 pub mod admin_tasks;
 pub mod admin_users;
+pub mod admin_webhooks;
 pub mod auth;
 pub mod browse;
 pub mod cache;

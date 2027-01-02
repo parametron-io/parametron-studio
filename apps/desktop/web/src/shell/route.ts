@@ -27,6 +27,7 @@ export type AppRoute =
   | { name: "jobs" }
   | { name: "runner_add" }
   | { name: "runner"; runnerId: number; runnerName: string }
+  | { name: "webhooks" }
   | { name: "tasks" }
   | { name: "activity" }
   | { name: "server" };
@@ -62,7 +63,7 @@ export type AdminRoute =
   | UserRoute
   | AdminProjectRoute
   | RunnerRoute
-  | Extract<AppRoute, { name: "server_settings" | "tasks" | "activity" | "server" }>;
+  | Extract<AppRoute, { name: "server_settings" | "webhooks" | "tasks" | "activity" | "server" }>;
 
 export function isAdminRoute(route: AppRoute): route is AdminRoute {
   return (
@@ -70,6 +71,7 @@ export function isAdminRoute(route: AppRoute): route is AdminRoute {
     isAdminProjectRoute(route) ||
     isRunnerRoute(route) ||
     route.name === "server_settings" ||
+    route.name === "webhooks" ||
     route.name === "tasks" ||
     route.name === "activity" ||
     route.name === "server"
@@ -86,6 +88,7 @@ const PLAIN_ROUTES = [
   "runners",
   "jobs",
   "runner_add",
+  "webhooks",
   "tasks",
   "activity",
   "server",

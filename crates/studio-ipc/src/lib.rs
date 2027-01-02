@@ -1014,6 +1014,120 @@ pub struct AdminTaskScheduleRequest {
     pub schedule: AdminTaskScheduleIpc,
 }
 
+/// A webhook for every project. The secret never comes back from the server.
+/// Debug output redacts the address, which often has a key in it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminWebhookIpc {
+    pub id: i64,
+    pub name: String,
+    pub url: String,
+    pub events: Vec<String>,
+    pub enabled: bool,
+    pub has_secret: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_delivery: Option<AdminWebhookDeliveryIpc>,
+}
+
+impl fmt::Debug for AdminWebhookIpc {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AdminWebhookIpc")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("url", &"[REDACTED]")
+            .field("events", &self.events)
+            .field("enabled", &self.enabled)
+            .field("has_secret", &self.has_secret)
+            .field("last_delivery", &self.last_delivery)
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminWebhookDeliveryIpc {
+    pub at: String,
+    /// `delivered`, `failed` or `waiting`.
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// Debug output redacts address and secret.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminWebhookCreateRequest {
+    pub connection: AuthConnectionRequest,
+    pub name: String,
+    pub url: String,
+    pub events: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret: Option<String>,
+}
+
+impl fmt::Debug for AdminWebhookCreateRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AdminWebhookCreateRequest")
+            .field("connection", &self.connection)
+            .field("name", &self.name)
+            .field("url", &"[REDACTED]")
+            .field("events", &self.events)
+            .field("secret", &self.secret.as_ref().map(|_| "[REDACTED]"))
+            .finish()
+    }
+}
+
+/// What is missing stays as it is. Debug output redacts address and secret.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminWebhookUpdateRequest {
+    pub connection: AuthConnectionRequest,
+    pub webhook_id: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub events: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret: Option<String>,
+    /// Instead of `secret`.
+    #[serde(default)]
+    pub remove_secret: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+}
+
+impl fmt::Debug for AdminWebhookUpdateRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AdminWebhookUpdateRequest")
+            .field("connection", &self.connection)
+            .field("webhook_id", &self.webhook_id)
+            .field("name", &self.name)
+            .field("url", &self.url.as_ref().map(|_| "[REDACTED]"))
+            .field("events", &self.events)
+            .field("secret", &self.secret.as_ref().map(|_| "[REDACTED]"))
+            .field("remove_secret", &self.remove_secret)
+            .field("enabled", &self.enabled)
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminWebhookRequest {
+    pub connection: AuthConnectionRequest,
+    pub webhook_id: i64,
+}
+
+/// Without `error` the message was delivered.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminWebhookTestResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
 /// A project as administrators see it. Missing limits mean no limit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

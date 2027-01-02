@@ -48,7 +48,7 @@ interface DialogProps {
 }
 
 /** Cancel, and one button that does it. While it works the dialog stays. */
-function Ask({
+export function Ask({
   title,
   action,
   danger = false,

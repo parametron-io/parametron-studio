@@ -1,0 +1,43 @@
+/* Sizes follow docs/design/admin/mockup.html. */
+.webhooks-address {
+  overflow-wrap: anywhere;
+}
+
+.webhooks-small {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* A long reason leaves the room to the address. */
+.webhooks-table .webhooks-small {
+  max-width: 170px;
+}
+
+.webhooks-table .admin-actions {
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+}
+
+.webhooks-table .webhooks-error td {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.admin-table .webhooks-error:hover {
+  background: none;
+}
+
+.webhooks-events {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.webhooks-events legend {
+  margin-bottom: 6px;
+  padding: 0;
+}

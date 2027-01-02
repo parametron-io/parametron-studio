@@ -193,6 +193,43 @@ describe("activity text", () => {
     ],
     ["Tested the file storage, it does not work", "server.storage_tested", { ok: false }],
     ["Tested sending email", "server.email_tested", { ok: true }],
+    ["Added the webhook “Team chat”", "server.webhook_created", { name: "Team chat" }],
+    ["Removed the webhook “Team chat”", "server.webhook_deleted", { name: "Team chat" }],
+    [
+      "Changed the webhook “Team chat”",
+      "server.webhook_updated",
+      { name: "Team chat", changedFields: ["name", "secret"], enabled: true },
+    ],
+    [
+      "Turned on the webhook “Team chat”",
+      "server.webhook_updated",
+      { name: "Team chat", changedFields: ["enabled"], enabled: true },
+    ],
+    [
+      "Turned off the webhook “Team chat”",
+      "server.webhook_updated",
+      { name: "Team chat", changedFields: ["enabled"], enabled: false },
+    ],
+    [
+      "Delivered a message to the webhook “Team chat”",
+      "server.webhook_delivered",
+      { name: "Team chat", eventType: "pr.merged" },
+    ],
+    [
+      "Delivered a test to the webhook “Team chat”",
+      "server.webhook_delivered",
+      { name: "Team chat", eventType: "test" },
+    ],
+    [
+      "Could not deliver a message to the webhook “Team chat”",
+      "server.webhook_failed",
+      { name: "Team chat", eventType: "job.failed", failureCode: "webhook_timeout" },
+    ],
+    [
+      "Could not deliver a test to the webhook “Team chat”",
+      "server.webhook_failed",
+      { name: "Team chat", eventType: "test", error: "webhook returned status 500" },
+    ],
     ["Set up the server for ACME", "setup.completed", { company: "ACME" }],
   ])("says: %s", (text, action, details) => {
     expect(sentence(action, details)).toBe(text);

@@ -116,6 +116,10 @@ Projects/project/repository pages, Settings, profile dialog, route history).
 - `admin_tasks_list`, `admin_task_run`, `admin_task_schedule`: the five tasks that
   the server does by itself, for instance administrators; see
   [ADR 0047](../decisions/0047-admin-tasks-page.md).
+- `admin_webhooks_list`, `admin_webhook_create`, `admin_webhook_update`,
+  `admin_webhook_delete`, `admin_webhook_test`: the webhooks for every project, for
+  instance administrators. The secret goes only to the server; see
+  [ADR 0048](../decisions/0048-admin-webhooks-page.md).
 - `auth_change_password`: replaces the password of the signed-in user, for
   instance a temporary one; see [ADR 0042](../decisions/0042-first-password.md).
 - `auth_login`: PDM username/password login (`POST /api/v1/auth/login`) stores

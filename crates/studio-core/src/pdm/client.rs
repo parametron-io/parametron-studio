@@ -35,6 +35,7 @@ const ADMIN_USERS_PATH: &str = "/api/v1/admin/users";
 const ADMIN_PROJECTS_PATH: &str = "/api/v1/admin/projects";
 const ADMIN_SETTINGS_PATH: &str = "/api/v1/admin/settings";
 const ADMIN_TASKS_PATH: &str = "/api/v1/admin/tasks";
+const ADMIN_WEBHOOKS_PATH: &str = "/api/v1/admin/webhooks";
 const ADMIN_LOGO_PATH: &str = "/api/v1/admin/settings/logo";
 
 /// The server answers a test within 30 seconds. The rest is for a slow network.
@@ -2172,6 +2173,50 @@ impl PdmClient {
     ) -> Result<AdminTask, PdmError> {
         let path = format!("{ADMIN_TASKS_PATH}/{}/schedule", encode_segment(task));
         self.put_json(&path, request).await
+    }
+
+    pub async fn admin_webhooks(&self) -> Result<AdminWebhookList, PdmError> {
+        self.get_json(ADMIN_WEBHOOKS_PATH).await
+    }
+
+    pub async fn create_admin_webhook(
+        &self,
+        request: &CreateAdminWebhookRequest,
+    ) -> Result<AdminWebhook, PdmError> {
+        self.post_json(ADMIN_WEBHOOKS_PATH, request).await
+    }
+
+    pub async fn update_admin_webhook(
+        &self,
+        webhook: i64,
+        request: &UpdateAdminWebhookRequest,
+    ) -> Result<AdminWebhook, PdmError> {
+        self.patch_json(&format!("{ADMIN_WEBHOOKS_PATH}/{webhook}"), request)
+            .await
+    }
+
+    pub async fn delete_admin_webhook(&self, webhook: i64) -> Result<Value, PdmError> {
+        self.send_json(
+            Method::DELETE,
+            &format!("{ADMIN_WEBHOOKS_PATH}/{webhook}"),
+            &[],
+            None::<&()>,
+            RequestAuth::Bearer,
+            false,
+        )
+        .await
+    }
+
+    /// Sent once. The server waits up to 20 seconds for the other side.
+    pub async fn test_admin_webhook(
+        &self,
+        webhook: i64,
+    ) -> Result<AdminWebhookTestResult, PdmError> {
+        let path = format!("{ADMIN_WEBHOOKS_PATH}/{webhook}/test");
+        let url = self.config.endpoint_url(&path, &[])?;
+        let limit = Some(ADMIN_TEST_LIMIT);
+        self.send_once(&Method::POST, url, None, RequestAuth::Bearer, limit)
+            .await
     }
 
     /// Sent once. The server answers after the email, which can take long, and

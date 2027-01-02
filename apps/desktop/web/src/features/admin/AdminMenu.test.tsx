@@ -18,6 +18,7 @@ describe("AdminMenu", () => {
       "Projects",
       "Settings",
       "Runners",
+      "Webhooks",
       "Tasks",
       "Activity",
       "Server",

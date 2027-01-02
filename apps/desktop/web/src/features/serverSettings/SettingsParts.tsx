@@ -114,7 +114,7 @@ export function Setting({
       {typeof value === "boolean" ? (
         <button
           type="button"
-          className="settings-switch"
+          className="admin-switch"
           role="switch"
           aria-checked={value}
           aria-labelledby={`${id}-label`}
