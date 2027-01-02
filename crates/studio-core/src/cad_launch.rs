@@ -1704,11 +1704,19 @@ mod tests {
         );
         assert!(outcome.pid > 0);
         let deadline = Instant::now() + Duration::from_secs(3);
-        while !output.exists() {
-            assert!(Instant::now() < deadline, "fake launcher did not run");
+        // The file is there before the launcher has written all of it.
+        let captured = loop {
+            if let Ok(text) = fs::read_to_string(&output) {
+                if text.contains("ENV=") {
+                    break text;
+                }
+            }
+            assert!(
+                Instant::now() < deadline,
+                "fake launcher did not write output"
+            );
             std::thread::sleep(Duration::from_millis(20));
-        }
-        let captured = fs::read_to_string(&output).expect("launch output");
+        };
         assert!(captured.contains(&format!("ARG={}", outcome.args[1])));
 
         let missing_binary = CadLaunchService::for_test_environment(
