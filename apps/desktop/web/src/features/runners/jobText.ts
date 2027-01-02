@@ -37,7 +37,7 @@ function durationText(from: string, now: Date): string {
 
 export function jobTime(job: AdminJob, now: Date): string {
   if (job.status === "queued") {
-    const time = durationText(job.createdAt, now);
+    const time = durationText(job.queuedAt ?? job.createdAt, now);
     return time ? fill(text.waitingFor, { time }) : text.justNow;
   }
   if (job.status === "running" && job.startedAt) {

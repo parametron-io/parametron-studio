@@ -8,6 +8,7 @@ import { AdminDenied } from "./features/admin/AdminPage";
 import { FIRST_ADMIN_ROUTE } from "./features/admin/adminMenu";
 import { ServerPage } from "./features/admin/ServerPage";
 import { ProjectsPages } from "./features/adminProjects/ProjectsPages";
+import { OverviewPage } from "./features/overview/OverviewPage";
 import { RunnersPages } from "./features/runners/RunnersPages";
 import { ServerSettingsPage } from "./features/serverSettings/ServerSettingsPage";
 import { LeaveDialog } from "./features/serverSettings/SettingsParts";
@@ -1541,7 +1542,14 @@ export function App() {
                 onProjects={() => navigate({ name: "projects" })}
               />
             ) : isAdminRoute(route) ? (
-              route.name === "server" ? (
+              route.name === "overview" ? (
+                <OverviewPage
+                  key={connection.baseUrl}
+                  {...adminPageProps}
+                  currentUserId={auth?.user?.id}
+                  onNavigate={navigate}
+                />
+              ) : route.name === "server" ? (
                 <ServerPage
                   {...adminPageProps}
                   userEmail={auth?.user?.email ?? ""}

@@ -21,7 +21,7 @@ async fn the_pages_get_what_the_server_says() {
                 format!(r#"{{"projects":[{PROJECT}}}],"total":1}}"#)
             }
             ("GET", "/api/v1/admin/projects/gearbox") => format!(
-                r#"{PROJECT},"approvals":1,"ask_again":false,"repository_list":[{{"id":7,"slug":"housing","name":"housing","size_bytes":9,"visibility":"private","visibility_follows_project":false,"max_file_bytes":null,"delete_merged_branch":true,"archived":false,"last_change_at":null,"checked_out":[{{"user_id":3,"user":"mert.demir","since":"s","disabled":false}}]}}]}}"#
+                r#"{PROJECT},"approvals":1,"ask_again":false,"repository_list":[{{"id":7,"slug":"housing","name":"housing","size_bytes":9,"visibility":"private","visibility_follows_project":false,"max_file_bytes":null,"delete_merged_branch":true,"archived":false,"last_change_at":null,"checked_out":[{{"user_id":3,"user":"mert.demir","since":"s","disabled":true}}]}}]}}"#
             ),
             ("GET", "/api/v1/projects/gearbox") => {
                 r#"{"id":1,"slug":"gearbox","name":"Gearbox","configRepoId":70}"#.to_string()
@@ -38,7 +38,8 @@ async fn the_pages_get_what_the_server_says() {
     let project = json!({
         "id": 1, "slug": "gearbox", "name": "Gearbox",
         "owner": {"id": 2, "username": "selin.oz"}, "visibility": "internal", "archived": false,
-        "repositories": 1, "storageUsedBytes": 5, "storageLimitBytes": 20, "lastChangeAt": "l"
+        "repositories": 1, "storageUsedBytes": 5, "storageLimitBytes": 20, "lastChangeAt": "l",
+        "blockedRepositories": 1
     });
     let page: AdminProjectRequest = request(&base_url, json!({"project": "gearbox"}));
     let list = admin_projects_list_impl(&state, page.connection.clone())
@@ -57,7 +58,9 @@ async fn the_pages_get_what_the_server_says() {
                 "id": 7, "slug": "housing", "name": "housing", "sizeBytes": 9,
                 "visibility": "private", "visibilityFollowsProject": false,
                 "deleteMergedBranch": true, "archived": false,
-                "checkedOut": [{"userId": 3, "username": "mert.demir", "since": "s"}]
+                "checkedOut": [
+                    {"userId": 3, "username": "mert.demir", "since": "s", "disabled": true}
+                ]
             }]
         })
     );

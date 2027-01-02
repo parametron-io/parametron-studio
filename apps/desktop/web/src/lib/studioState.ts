@@ -40,6 +40,8 @@ export interface SavedBrowserSelection extends BrowserSelection {
 export interface StudioState {
   workingOn: WorkingOnEntry[];
   browserSelection?: SavedBrowserSelection;
+  /** Addresses of the servers whose settings page was opened here. */
+  settingsSeen?: string[];
 }
 
 export interface StateLoadResponse {
@@ -175,6 +177,17 @@ export function updateStudioState(change: Partial<StudioState>): void {
   current = { ...current, ...change };
   changed = true;
   void writeThrough();
+}
+
+/** The settings page of this server was opened on this computer. */
+export function wereSettingsSeen(serverUrl: string): boolean {
+  return current.settingsSeen?.includes(serverUrl) ?? false;
+}
+
+export function rememberSettingsSeen(serverUrl: string): void {
+  if (!wereSettingsSeen(serverUrl)) {
+    updateStudioState({ settingsSeen: [...(current.settingsSeen ?? []), serverUrl] });
+  }
 }
 
 /** Start again from nothing, as after closing Studio. For tests. */

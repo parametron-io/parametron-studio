@@ -2267,6 +2267,8 @@ pub struct AdminJob {
     pub repository: AdminPlace,
     pub runner: Option<AdminJobRunner>,
     pub created_at: String,
+    /// Since when it waits. An older server does not send it.
+    pub queued_at: Option<String>,
     pub started_at: Option<String>,
     pub finished_at: Option<String>,
     pub failure: Option<AdminJobFailure>,
@@ -2458,6 +2460,9 @@ pub struct AdminProject {
     /// `None` is no limit.
     pub storage_limit_bytes: Option<i64>,
     pub last_change_at: Option<String>,
+    /// Repositories that a deactivated user has checked out.
+    #[serde(default)]
+    pub blocked_repositories: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -2471,6 +2476,9 @@ pub struct AdminProjectCheckedOut {
     pub user_id: i64,
     pub user: String,
     pub since: String,
+    /// The user is deactivated.
+    #[serde(default)]
+    pub disabled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

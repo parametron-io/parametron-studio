@@ -76,6 +76,7 @@ const project = (
   id,
   slug: name.toLowerCase().replace(" ", "-"),
   name,
+  blockedRepositories: 0,
   owner: { id: owner.id, username: owner.username },
   visibility: "private",
   archived: false,
@@ -108,7 +109,12 @@ const repository = (
   checkedOut: [],
   ...more,
 });
-const holder = (user: AdminUser) => ({ userId: user.id, username: user.username, since: today() });
+const holder = (user: AdminUser) => ({
+  userId: user.id,
+  username: user.username,
+  since: today(),
+  disabled: user.disabled,
+});
 const belt = repository(10, "belt-drive", { checkedOut: [holder(mert)] });
 const roller = repository(11, "roller-set", { sizeBytes: 3 * GB });
 

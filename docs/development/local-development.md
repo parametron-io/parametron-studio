@@ -471,7 +471,8 @@ Workspace working trees/metadata live under
 directly under that folder, `.parametron-workspace.json` metadata alongside);
 legacy file/dependency workspaces keep their `files/` subfolder. The local
 Working on list and the last browser selection are non-secret data in
-`~/.parametron/studio/state.json`, keyed by server+username. The file can be
+`~/.parametron/studio/state.json`, keyed by server+username. `settingsSeen` in the
+same file lists the servers whose Settings page was opened here. The file can be
 deleted while Studio is closed; see
 [ADR 0027](../decisions/0027-remembered-state-in-state-json.md).
 Change detection is base-relative and ignores CAD backups centrally

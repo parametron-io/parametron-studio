@@ -31,6 +31,7 @@ import { adminPageStatus } from "./adminStatus";
 import { fill } from "./adminText";
 import {
   EMAIL_LINES,
+  STATE_DOTS,
   detailsText,
   emailProblem,
   serverLines,
@@ -45,14 +46,6 @@ const PAGE_INTERVAL_MS = 15000;
 
 /** These do not say that no email was sent: the answer came too late to know. */
 const MAYBE_SENT = new Set(["smtp_timeout", "smtp_data_failed"]);
-
-const DOTS: Record<AdminServerState, string> = {
-  working: "",
-  not_working: "admin-dot-bad",
-  not_checked: "admin-dot-open",
-  not_set_up: "admin-dot-open",
-  unknown: "admin-dot-open",
-};
 
 export interface ServerPageProps {
   connection: AuthConnectionRequest;
@@ -96,7 +89,7 @@ function Facts({ status, lines }: { status?: AdminServerState; lines: ServerLine
           <dt>{text.lines.status}</dt>
           <dd>
             <span className="admin-status">
-              <i className={`admin-dot ${DOTS[status]}`} aria-hidden="true" />
+              <i className={`admin-dot ${STATE_DOTS[status]}`} aria-hidden="true" />
               {text.status[status]}
             </span>
           </dd>

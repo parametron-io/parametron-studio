@@ -11,6 +11,7 @@ import {
 } from "../../lib/adminSettings";
 import type { AuthConnectionRequest } from "../../lib/ipc";
 import { errorCodeOf } from "../../lib/requestStatus";
+import { rememberSettingsSeen } from "../../lib/studioState";
 import { logoBase64, readLogo } from "../../lib/serverSetup";
 import type { SetupCompany } from "../../lib/setup";
 import { showToast } from "../../lib/toast";
@@ -176,6 +177,14 @@ export function ServerSettingsPage({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [revision]);
+
+  const loaded = data !== null;
+  useEffect(() => {
+    if (loaded) {
+      // A step for a new server on the overview.
+      rememberSettingsSeen(connection.baseUrl);
+    }
+  }, [loaded, connection.baseUrl]);
 
   const status = adminPageStatus({ authenticated, isInstanceAdmin, offline, error });
   const { paused } = status;

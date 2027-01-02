@@ -887,6 +887,9 @@ pub struct AdminJobIpc {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runner: Option<AdminJobRunnerIpc>,
     pub created_at: String,
+    /// Since when it waits. Absent with an older server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queued_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1146,6 +1149,8 @@ pub struct AdminProjectIpc {
     pub storage_limit_bytes: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_change_at: Option<String>,
+    /// Repositories that a deactivated user has checked out.
+    pub blocked_repositories: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1160,6 +1165,8 @@ pub struct AdminProjectCheckedOutIpc {
     pub user_id: i64,
     pub username: String,
     pub since: String,
+    /// The user is deactivated.
+    pub disabled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2986,6 +2993,9 @@ pub struct StudioStateIpc {
     pub working_on: Vec<WorkingOnEntryIpc>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub browser_selection: Option<BrowserSelectionIpc>,
+    /// Addresses of the servers whose settings page was opened here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub settings_seen: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

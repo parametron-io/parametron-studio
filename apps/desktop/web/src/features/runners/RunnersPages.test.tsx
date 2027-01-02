@@ -776,6 +776,18 @@ describe("jobs", () => {
     expect(screen.getByRole("cell", { name: text })).toBeInTheDocument();
   });
 
+  it("counts from the last time the job began to wait", async () => {
+    const createdAt = "2026-12-28T13:00:00Z";
+    answer([
+      job(3, "queued", { createdAt, queuedAt: "2026-12-31T13:59:30Z" }),
+      job(2, "queued", { createdAt, queuedAt: "2026-12-31T13:53:00Z" }),
+      // An older server does not say it.
+      job(1, "queued", { createdAt }),
+    ]);
+    await open(JOBS);
+    expect(rows().map((row) => row[3])).toEqual(["Just now", "Waiting for 7 min", "Waiting for 3 days"]);
+  });
+
   it("opens a failed job to the reason", async () => {
     answer([
       job(3, "failed", { failure: { code: "engine_failed", message: "the part has no body" } }),

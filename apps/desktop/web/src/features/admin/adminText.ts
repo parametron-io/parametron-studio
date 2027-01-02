@@ -1,6 +1,6 @@
 /** "Today 11:40" as it stands inside a sentence. */
 export function inSentence(time: string): string {
-  return /^(Today|Yesterday|Just now|Never)/.test(time)
+  return /^(Today|Yesterday|Tomorrow|Just now|Never)/.test(time)
     ? time.charAt(0).toLowerCase() + time.slice(1)
     : time;
 }

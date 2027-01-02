@@ -184,7 +184,11 @@ describe("activity text", () => {
     ["Tried job #41 again", "job.requeued", { jobId: 41, reason: "" }],
     ["Lost the connection to lab-runner", "runner.offline", { runnerId: 7, name: "lab-runner" }],
     ["Reached lab-runner again", "runner.online", { runnerId: 7, name: "lab-runner" }],
+    // Older entries have no name. The runner can be known from the list, or be gone.
     ["Made a new key for lab-runner", "runner.credential_rotated", { runnerId: 7 }],
+    ["Gave old-runner its key", "runner.credential_issued", { runnerId: 9, name: "old-runner" }],
+    ["Took the key from old-runner", "runner.credential_revoked", { runnerId: 9, name: "old-runner" }],
+    ["Made a new key for old-runner", "runner.credential_rotated", { runnerId: 9, name: "old-runner" }],
     ["Merged pull request #12", "pr.merged", { number: 12 }],
     [
       "Renamed issue #3 to “Shaft”",

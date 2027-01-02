@@ -99,9 +99,11 @@ async fn jobs_come_in_parts() {
 async fn the_end_of_a_list_is_known() {
     let server = server_with(20);
     let client = client(&server);
+    // This is an older server, which does not say since when a job waits.
     for part in [Part::Newest, Part::DownTo(1)] {
         let (jobs, _) = admin_jobs(&client, part).await.expect("jobs");
         assert_eq!((jobs.items.len(), jobs.more), (20, false), "{part:?}");
+        assert_eq!(jobs.items[0].queued_at, None);
     }
     let empty = server_with(0);
     let (jobs, _) = admin_jobs(&self::client(&empty), Part::Newest)

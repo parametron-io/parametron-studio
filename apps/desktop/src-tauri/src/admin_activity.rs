@@ -34,6 +34,7 @@ fn map_job(job: AdminJob) -> AdminJobIpc {
             name: runner.name,
         }),
         created_at: job.created_at,
+        queued_at: job.queued_at,
         started_at: job.started_at,
         finished_at: job.finished_at,
         failure: job.failure.map(|failure| AdminJobFailureIpc {

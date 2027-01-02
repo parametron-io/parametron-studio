@@ -14,6 +14,7 @@ describe("AdminMenu", () => {
   it("has only the pages that exist, and no line for a group without them", () => {
     render(<AdminMenu route={{ name: "runners" }} onNavigate={vi.fn()} />);
     expect(ADMIN_MENU.flat().map(({ title }) => title)).toEqual([
+      "Overview",
       "Users",
       "Projects",
       "Settings",
